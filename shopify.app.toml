@@ -1,0 +1,34 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "f2672d7d361eaeb2045a4c2433b13580"
+name = "cod-form"
+application_url = "https://example.com"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
+include_config_on_deploy = true
+
+[webhooks]
+api_version = "2027-01"
+
+# TEMPORARILY DISABLED while using --use-localhost (restore later)
+# [[webhooks.subscriptions]]
+# uri = "/webhooks/app/scopes_update"
+# topics = [ "app/scopes_update" ]
+#
+# [[webhooks.subscriptions]]
+# uri = "/webhooks/app/uninstalled"
+# topics = [ "app/uninstalled" ]
+
+[access_scopes]
+scopes = "read_products,write_orders,write_app_proxy"
+
+[auth]
+redirect_urls = [ "https://example.com/api/auth" ]
+
+# TEMPORARILY DISABLED while using --use-localhost (restore later)
+# [app_proxy]
+# url = "https://example.com/proxy"
+# subpath = "cod"
+# prefix = "apps"

@@ -1,0 +1,86 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
+// enough when changing adapters.
+// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+datasource db {
+  provider = "sqlite"
+  url      = "file:dev.sqlite"
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+model FormTemplate {
+  id        String   @id @default(cuid())
+  shop      String
+  name      String
+  isDefault Boolean  @default(false)
+  config    String
+  updatedAt DateTime @updatedAt
+  @@index([shop])
+}
+
+model TemplateProduct {
+  id         String @id @default(cuid())
+  shop       String
+  templateId String
+  productId  String
+  @@unique([shop, productId])
+}
+
+model ShippingRate {
+  id         String @id @default(cuid())
+  shop       String
+  wilayaCode Int
+  homePrice  Int
+  deskPrice  Int
+  @@unique([shop, wilayaCode])
+}
+
+model CodOrder {
+  id             String   @id @default(cuid())
+  shop           String
+  shopifyOrderId String
+  orderName      String
+  status         String   @default("new")
+  customerName   String
+  phone          String
+  wilayaCode     Int
+  commune        String
+  address        String
+  deliveryType   String
+  total          Int
+  createdAt      DateTime @default(now())
+  @@index([shop, createdAt])
+}
+
+model Blocked {
+  id    String @id @default(cuid())
+  shop  String
+  type  String
+  value String
+  @@unique([shop, type, value])
+}
