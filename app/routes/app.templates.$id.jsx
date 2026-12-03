@@ -11,6 +11,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { getTemplate, saveTemplate } from "../models/template.server";
 import { defaultConfig } from "../lib/defaultConfig";
+import { publishConfig } from "../models/publish.server";
 
 /* ---------- server: load and save ---------- */
 
@@ -28,7 +29,7 @@ export const loader = async ({ request, params }) => {
 };
 
 export const action = async ({ request, params }) => {
-  const { session } = await authenticate.admin(request);
+  const { session, admin } = await authenticate.admin(request);
   const form = await request.formData();
   const name = String(form.get("name") || "Template").slice(0, 80);
 
@@ -43,6 +44,19 @@ export const action = async ({ request, params }) => {
   }
 
   await saveTemplate(session.shop, params.id, name, config);
+
+  // the default template is published to the storefront
+  const saved = await getTemplate(session.shop, params.id);
+  if (saved?.isDefault) {
+    try {
+      await publishConfig(admin, config);
+    } catch (error) {
+      return {
+        ok: false,
+        error: `Saved, but publishing to the storefront failed: ${error.message}`,
+      };
+    }
+  }
   return { ok: true };
 };
 
@@ -347,6 +361,10 @@ export default function TemplateBuilder() {
     if (fetcher.data?.ok) {
       setSavedSnapshot(pendingSnapshot.current);
       shopify.toast.show("Saved");
+    } else if (fetcher.data?.ok === false) {
+      shopify.toast.show(fetcher.data.error || "Could not save", {
+        isError: true,
+      });
     }
   }, [fetcher.data, shopify]);
 

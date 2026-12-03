@@ -12,14 +12,13 @@ include_config_on_deploy = true
 [webhooks]
 api_version = "2027-01"
 
-# TEMPORARILY DISABLED while using --use-localhost (restore later)
-# [[webhooks.subscriptions]]
-# uri = "/webhooks/app/scopes_update"
-# topics = [ "app/scopes_update" ]
-#
-# [[webhooks.subscriptions]]
-# uri = "/webhooks/app/uninstalled"
-# topics = [ "app/uninstalled" ]
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
 
 [access_scopes]
 scopes = "read_products,write_orders,write_app_proxy"
@@ -27,8 +26,7 @@ scopes = "read_products,write_orders,write_app_proxy"
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]
 
-# TEMPORARILY DISABLED while using --use-localhost (restore later)
-# [app_proxy]
-# url = "https://example.com/proxy"
-# subpath = "cod"
-# prefix = "apps"
+[app_proxy]
+url = "https://example.com/proxy"
+subpath = "cod"
+prefix = "apps"

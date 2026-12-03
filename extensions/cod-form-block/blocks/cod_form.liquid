@@ -1,0 +1,33 @@
+{%- assign cfg = app.metafields.cod.config.value -%}
+
+{%- if cfg == blank -%}
+  {%- if request.design_mode -%}
+    <p style="padding: 12px; border: 1px dashed #999;">
+      COD form: open the app, then press Save on your default template to publish it.
+    </p>
+  {%- endif -%}
+{%- elsif product.id -%}
+    <div
+    class="cod-form-root"
+    {{ block.shopify_attributes }}
+    data-config="{{ cfg | escape }}"
+    data-product-id="{{ product.id }}"
+    data-currency="{{ shop.currency }}"
+    data-proxy="/apps/cod"
+    data-variants-id="cod-variants-{{ block.id }}"
+  ></div>
+  <script type="application/json" id="cod-variants-{{ block.id }}">
+    {{ product.variants | json }}
+  </script>
+  <link rel="stylesheet" href="{{ 'cod-form.css' | asset_url }}">
+  <script src="{{ 'cod-locations.js' | asset_url }}" defer></script>
+  <script src="{{ 'cod-form.js' | asset_url }}" defer></script>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "COD Form",
+  "target": "section",
+  "settings": []
+}
+{% endschema %}

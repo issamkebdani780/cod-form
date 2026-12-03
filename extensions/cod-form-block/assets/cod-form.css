@@ -1,0 +1,220 @@
+.cod-form-root {
+  margin: 16px 0;
+  font-family: inherit;
+}
+
+.cod-form {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  color: #111;
+  background: var(--cod-bg, #fff);
+  border: var(--cod-border-width, 1px) solid var(--cod-border-color, #e5e7eb);
+  border-radius: var(--cod-radius, 8px);
+  box-shadow: 0 var(--cod-shadow, 1px) calc(var(--cod-shadow, 1px) * 4)
+    rgba(0, 0, 0, 0.15);
+}
+
+.cod-title {
+  margin: 0;
+  text-align: center;
+  font-size: 1.25rem;
+}
+
+.cod-subtitle {
+  margin: 4px 0 14px;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.cod-field {
+  margin-bottom: 10px;
+}
+
+.cod-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+}
+
+.cod-star {
+  color: #d82c0d;
+}
+
+.cod-form input[type="text"],
+.cod-form input[type="tel"],
+.cod-form select,
+.cod-form textarea {
+  display: block;
+  width: 100%;
+  height: var(--cod-field-height, 50px);
+  box-sizing: border-box;
+  padding: 0 12px;
+  font-size: 16px; /* 16px stops iOS from zooming into the field */
+  color: #111;
+  background: #fff;
+  border: var(--cod-field-border, 1px) solid var(--cod-border-color, #e5e7eb);
+  border-radius: var(--cod-field-radius, 12px);
+}
+
+.cod-form textarea {
+  height: auto;
+  min-height: 80px;
+  padding: 10px 12px;
+}
+
+.cod-form select:disabled {
+  opacity: 0.6;
+}
+
+.cod-error {
+  min-height: 0;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: #d82c0d;
+}
+
+.cod-variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cod-pill {
+  padding: 8px 16px;
+  font-size: 0.9rem;
+  color: #111;
+  background: #fff;
+  border: 1px solid #999;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.cod-pill.is-active {
+  color: #fff;
+  background: #111;
+  border-color: #111;
+}
+
+.cod-pill:disabled {
+  opacity: 0.4;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.cod-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 8px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+}
+
+.cod-qty button {
+  width: 32px;
+  height: 32px;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: #111;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.cod-qty-count {
+  min-width: 20px;
+  text-align: center;
+}
+
+.cod-total {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0;
+  font-size: 1rem;
+}
+
+.cod-message {
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+  color: #d82c0d;
+  text-align: center;
+}
+
+.cod-submit,
+.cod-trigger {
+  display: block;
+  width: 100%;
+  height: var(--cod-field-height, 50px);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--cod-button-color, #fff);
+  background: var(--cod-button-bg, #111);
+  border: 0;
+  border-radius: var(--cod-field-radius, 12px);
+  cursor: pointer;
+}
+
+.cod-submit:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.cod-thanks {
+  padding: 24px 8px;
+  text-align: center;
+  font-size: 1.1rem;
+}
+
+/* honeypot: hidden from people, visible to bots */
+.cod-hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+/* popup mode */
+.cod-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.cod-overlay[hidden] {
+  display: none;
+}
+
+.cod-dialog {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  margin: auto;
+}
+
+.cod-close {
+  position: absolute;
+  top: -12px;
+  inset-inline-end: -4px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: #111;
+  background: #fff;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+body.cod-lock {
+  overflow: hidden;
+}
