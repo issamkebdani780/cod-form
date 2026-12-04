@@ -218,3 +218,59 @@
 body.cod-lock {
   overflow: hidden;
 }
+
+/* delivery type (home / stop desk) and the price summary */
+.cod-delivery {
+  display: grid;
+  gap: 8px;
+}
+
+.cod-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 0.95rem;
+  background: #fff;
+  border: var(--cod-field-border, 1px) solid var(--cod-border-color, #e5e7eb);
+  border-radius: var(--cod-field-radius, 12px);
+  cursor: pointer;
+}
+
+.cod-option input {
+  margin: 0;
+}
+
+.cod-option-label {
+  flex: 1;
+}
+
+.cod-option-price {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cod-option.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cod-row {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0 0;
+  font-size: 0.95rem;
+}
+
+.cod-row + .cod-total {
+  margin-top: 6px;
+}
+
+/* product options: one row per option (Color, Size...) */
+.cod-option-row {
+  margin-bottom: 10px;
+}
+
+.cod-option-row:last-child {
+  margin-bottom: 0;
+}

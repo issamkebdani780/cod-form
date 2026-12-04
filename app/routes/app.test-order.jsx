@@ -13,6 +13,8 @@ const MESSAGES = {
   product: "The product or variant was not found.",
   unavailable: "This product is out of stock.",
   blocked: "This phone number is blocked.",
+  area: "We do not deliver to this wilaya (no price set on the Shipping fees page).",
+  desk: "Stop desk delivery is not available for this commune.",
   duplicate:
     "An order with this phone number was placed in the last 10 minutes. Use a different number to test again.",
 };
@@ -162,7 +164,12 @@ export default function TestOrder() {
             <Field label="Wilaya code" name="wilayaCode" defaultValue="16" />
             <Field label="Wilaya name" name="wilayaName" defaultValue="Alger" />
             <Field label="Commune" name="commune" defaultValue="Alger Centre" />
-            <Field label="Address" name="address" defaultValue="Rue de test 12" />
+            <Field
+              label="Custom field (optional)"
+              name="custom"
+              defaultValue="Call me after 5 pm"
+            />
+            <input type="hidden" name="customLabel" value="Note" />
             <Field
               label="Quantity"
               name="quantity"

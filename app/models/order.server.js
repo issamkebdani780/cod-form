@@ -1,4 +1,5 @@
 import prisma from "../db.server";
+import { communeHasStopDesk } from "./shipping.server";
 
 // Algerian mobile numbers: 05 / 06 / 07 + 8 digits (also +213 / 213)
 const PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
@@ -6,7 +7,7 @@ const PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
 // The same phone number cannot place a second order within this window
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 
-// Used for wilayas without a price, until the Shipping Fees page exists (Sprint 1.6)
+// Shipping price while the merchant has not set any prices on the Shipping fees page
 const DEFAULT_SHIPPING = 0;
 
 export class OrderError extends Error {
@@ -58,8 +59,12 @@ export async function createCodOrder({ admin, shop, input, ip }) {
   const commune = clean(input.commune, 80);
   if (!commune) throw new OrderError("commune");
 
+  // the form no longer asks for an address: the delivery address is the
+  // wilaya + commune (an older page may still send "address" or "note")
   const address = clean(input.address, 300);
-  const note = clean(input.note, 500);
+  const custom = clean(input.custom, 300);
+  const customLabel = clean(input.customLabel, 60) || "Custom field";
+  const note = custom ? `${customLabel}: ${custom}` : clean(input.note, 500);
   const quantity = Math.min(99, Math.max(1, parseInt(input.quantity, 10) || 1));
   const deliveryType = input.deliveryType === "desk" ? "desk" : "home";
 
@@ -110,14 +115,26 @@ export async function createCodOrder({ admin, shop, input, ip }) {
   const currencyCode = variantJson.data.shop.currencyCode;
 
   // 5. shipping price, from our database
-  const rate = await prisma.shippingRate.findUnique({
-    where: { shop_wilayaCode: { shop, wilayaCode } },
-  });
-  const shipping = rate
-    ? deliveryType === "desk"
-      ? rate.deskPrice
-      : rate.homePrice
-    : DEFAULT_SHIPPING;
+  //    - no prices saved yet  -> free shipping (the app is not configured yet)
+  //    - prices saved         -> the wilaya must have a price, and a stop desk
+  //                              needs a stop desk price and a commune with a desk
+  const rateCount = await prisma.shippingRate.count({ where: { shop } });
+  let shipping = DEFAULT_SHIPPING;
+  if (rateCount > 0) {
+    const rate = await prisma.shippingRate.findUnique({
+      where: { shop_wilayaCode: { shop, wilayaCode } },
+    });
+    if (!rate) throw new OrderError("area");
+
+    if (deliveryType === "desk") {
+      if (rate.deskPrice < 0 || !communeHasStopDesk(wilayaCode, commune)) {
+        throw new OrderError("desk");
+      }
+      shipping = rate.deskPrice;
+    } else {
+      shipping = rate.homePrice;
+    }
+  }
 
   // 6. create the order in Shopify, payment pending (cash on delivery)
   const [firstName, ...lastNames] = name.split(/\s+/);
@@ -150,6 +167,7 @@ export async function createCodOrder({ admin, shop, input, ip }) {
       { key: "wilaya", value: wilayaName },
       { key: "commune", value: commune },
       { key: "delivery_type", value: deliveryType },
+      ...(custom ? [{ key: customLabel, value: custom }] : []),
     ],
   };
 

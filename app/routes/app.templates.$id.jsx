@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   useFetcher,
   useLoaderData,
-  useNavigate,
   useRouteError,
 } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
@@ -64,14 +63,23 @@ export const action = async ({ request, params }) => {
 
 const LOCKED = ["name", "phone", "wilaya", "commune"];
 const TYPE_NAMES = {
-  name: "Full name",
+  name: "First name",
   phone: "Phone",
   wilaya: "Wilaya",
   commune: "Commune",
-  address: "Address",
-  variant: "Variant selector",
+  delivery: "Shipping method",
+  variant: "Variant",
   quantity: "Quantity",
-  note: "Note",
+  custom: "Custom field",
+};
+
+const HINTS = {
+  variant:
+    "Used only when a product has a single option. With several options (for example Color and Size) each option is shown on its own line with its own name.",
+  delivery:
+    "Home delivery or stop desk, with the prices from Shipping fees. Hide it to offer home delivery only.",
+  custom:
+    "One extra field. Rename it as you like (note, gift message...). The answer is saved in the order note. Hidden until you tick Show.",
 };
 
 const inputStyle = {
@@ -228,21 +236,31 @@ function PreviewField({ el, fieldStyle }) {
     );
   } else if (el.type === "variant") {
     control = (
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {["XL", "L", "M", "S"].map((s, i) => (
-          <span
-            key={s}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 999,
-              border: "1px solid #999",
-              background: i === 3 ? "#111" : "#fff",
-              color: i === 3 ? "#fff" : "#111",
-              fontSize: 14,
-            }}
-          >
-            {s}
-          </span>
+      <div>
+        {[
+          ["Color", ["Brown", "Black"]],
+          ["Size", ["43", "42", "41"]],
+        ].map(([optionName, values]) => (
+          <div key={optionName} style={{ marginBottom: 8 }}>
+            <div style={{ fontSize: 13, marginBottom: 4 }}>{optionName}</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {values.map((v, i) => (
+                <span
+                  key={v}
+                  style={{
+                    padding: "8px 16px",
+                    borderRadius: 999,
+                    border: "1px solid #999",
+                    background: i === 0 ? "#111" : "#fff",
+                    color: i === 0 ? "#fff" : "#111",
+                    fontSize: 14,
+                  }}
+                >
+                  {v}
+                </span>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
     );
@@ -264,6 +282,28 @@ function PreviewField({ el, fieldStyle }) {
         <span>+</span>
       </div>
     );
+  } else if (el.type === "delivery") {
+    control = (
+      <div style={{ display: "grid", gap: 8 }}>
+        {["Home delivery", "Stop desk"].map((label, i) => (
+          <div
+            key={label}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              border: "1px solid #ccc",
+              borderRadius: 8,
+              padding: "10px 12px",
+              fontSize: 14,
+            }}
+          >
+            <input type="radio" readOnly checked={i === 0} />
+            <span>{label}</span>
+          </div>
+        ))}
+      </div>
+    );
   } else {
     control = (
       <input readOnly placeholder={el.placeholder} style={fieldStyle} />
@@ -272,7 +312,13 @@ function PreviewField({ el, fieldStyle }) {
 
   return (
     <div style={{ marginBottom: 10 }}>
-      <div style={{ fontSize: 14, marginBottom: 4 }}>
+      <div
+        style={{
+          fontSize: 14,
+          marginBottom: 4,
+          display: el.type === "variant" ? "none" : "block",
+        }}
+      >
         {el.label}
         {el.required && <span style={{ color: "#d82c0d" }}> *</span>}
       </div>
@@ -339,7 +385,6 @@ export default function TemplateBuilder() {
   const { template } = useLoaderData();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
-  const navigate = useNavigate();
   const saveBarId = "template-save-bar";
 
   const [name, setName] = useState(template.name);
@@ -401,12 +446,6 @@ export default function TemplateBuilder() {
     setConfig(s.config);
   };
 
-  const goBack = async (event) => {
-    event.preventDefault();
-    await shopify.saveBar.leaveConfirmation();
-    navigate("/app");
-  };
-
   const setTop = (key, value) => setConfig((c) => ({ ...c, [key]: value }));
   const setGroup = (group, key, value) =>
     setConfig((c) => ({ ...c, [group]: { ...c[group], [key]: value } }));
@@ -432,7 +471,7 @@ export default function TemplateBuilder() {
   ];
 
   return (
-    <s-page heading={name || "Template"}>
+    <s-page heading="Form builder">
       <ui-save-bar id={saveBarId}>
         <button variant="primary" onClick={save}>
           Save
@@ -440,9 +479,6 @@ export default function TemplateBuilder() {
         <button onClick={discard}>Discard</button>
       </ui-save-bar>
 
-      <s-link slot="breadcrumb-actions" href="/app" onClick={goBack}>
-        Templates
-      </s-link>
       <s-button
         slot="primary-action"
         onClick={save}
@@ -451,8 +487,7 @@ export default function TemplateBuilder() {
         Save
       </s-button>
 
-      <s-section heading="Template">
-        <TextInput label="Template name" value={name} onChange={setName} />
+      <s-section>
         <s-stack direction="inline" gap="small">
           {tabs.map(([key, label]) => (
             <s-button
@@ -528,6 +563,17 @@ export default function TemplateBuilder() {
                     value={el.label}
                     onChange={(v) => updateEl(el.id, { label: v })}
                   />
+                  {HINTS[el.id] && (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: "#6d7175",
+                        margin: "-6px 0 10px",
+                      }}
+                    >
+                      {HINTS[el.id]}
+                    </div>
+                  )}
                   {el.placeholder !== undefined && (
                     <TextInput
                       label="Placeholder"
@@ -665,7 +711,6 @@ export default function TemplateBuilder() {
               { value: "message", label: "Show a thank-you message only" },
               { value: "page", label: "Redirect to a specific page" },
               { value: "whatsapp", label: "Redirect to WhatsApp" },
-              { value: "shopify", label: "Shopify order status page" },
             ]}
           />
           {config.thankYou.mode === "message" && (

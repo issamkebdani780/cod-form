@@ -1,8 +1,10 @@
-// Publishes the default form template to the storefront.
-// The config is stored in an app-data metafield on the app installation,
-// and the theme app extension reads it with: app.metafields.cod.config.value
+// Publishes data to the storefront.
+// Values are stored in app-data metafields on the app installation, and the
+// theme app extension reads them in Liquid:
+//   app.metafields.cod.config.value   (the default form template)
+//   app.metafields.cod.rates.value    (shipping prices per wilaya)
 
-export async function publishConfig(admin, config) {
+async function publishMetafield(admin, key, value) {
   const idResponse = await admin.graphql(
     `#graphql
     query CodAppInstallation {
@@ -16,7 +18,7 @@ export async function publishConfig(admin, config) {
 
   const response = await admin.graphql(
     `#graphql
-    mutation CodPublishConfig($metafields: [MetafieldsSetInput!]!) {
+    mutation CodPublish($metafields: [MetafieldsSetInput!]!) {
       metafieldsSet(metafields: $metafields) {
         metafields {
           id
@@ -33,9 +35,9 @@ export async function publishConfig(admin, config) {
           {
             ownerId: installationId,
             namespace: "cod",
-            key: "config",
+            key,
             type: "multi_line_text_field",
-            value: JSON.stringify(config),
+            value: JSON.stringify(value),
           },
         ],
       },
@@ -47,4 +49,13 @@ export async function publishConfig(admin, config) {
   if (errors.length > 0) {
     throw new Error(errors[0].message);
   }
+}
+
+export function publishConfig(admin, config) {
+  return publishMetafield(admin, "config", config);
+}
+
+// rates: { "16": { home: 450, desk: 300 }, "12": { home: 900, desk: null } }
+export function publishRates(admin, rates) {
+  return publishMetafield(admin, "rates", rates);
 }

@@ -7,15 +7,20 @@
     </p>
   {%- endif -%}
 {%- elsif product.id -%}
-    <div
+  <div
     class="cod-form-root"
     {{ block.shopify_attributes }}
     data-config="{{ cfg | escape }}"
+    data-rates="{{ app.metafields.cod.rates.value | escape }}"
     data-product-id="{{ product.id }}"
     data-currency="{{ shop.currency }}"
     data-proxy="/apps/cod"
     data-variants-id="cod-variants-{{ block.id }}"
+    data-options-id="cod-options-{{ block.id }}"
   ></div>
+  <script type="application/json" id="cod-options-{{ block.id }}">
+    {{ product.options | json }}
+  </script>
   <script type="application/json" id="cod-variants-{{ block.id }}">
     {{ product.variants | json }}
   </script>

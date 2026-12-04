@@ -16,7 +16,8 @@ export default function App() {
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
-        <s-link href="/app">Form templates</s-link>
+        <s-link href="/app">Form builder</s-link>
+        <s-link href="/app/shipping">Shipping fees</s-link>
         <s-link href="/app/test-order">Test order</s-link>
       </s-app-nav>
       <Outlet />
@@ -24,6 +25,7 @@ export default function App() {
   );
 }
 
+// Shopify needs React Router to catch some thrown responses, so that their headers are included in the response.
 export function ErrorBoundary() {
   return boundary.error(useRouteError());
 }
