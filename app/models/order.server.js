@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import { communeHasStopDesk } from "./shipping.server";
 
@@ -39,6 +40,50 @@ function toGid(type, value) {
   return `gid://shopify/${type}/${id}`;
 }
 
+const MAX_IMAGE_BYTES = 1_000_000; // the browser shrinks photos far below this
+
+// Accepts only a real JPEG, PNG or WEBP (checked by its first bytes, not by what
+// the browser claims). Returns { mime, bytes } or null.
+function decodeImage(dataUrl) {
+  const text = String(dataUrl || "");
+  const marker = ";base64,";
+  const cut = text.indexOf(marker);
+  if (!text.startsWith("data:image/") || cut === -1) return null;
+
+  const mime = text.slice(5, cut);
+  if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) return null;
+
+  const bytes = Buffer.from(text.slice(cut + marker.length), "base64");
+  if (bytes.length < 12 || bytes.length > MAX_IMAGE_BYTES) return null;
+
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng =
+    bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+  const isWebp =
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  const matches =
+    (mime === "image/jpeg" && isJpeg) ||
+    (mime === "image/png" && isPng) ||
+    (mime === "image/webp" && isWebp);
+  return matches ? { mime, bytes } : null;
+}
+
+// the merchant's current custom field settings (a photo is only accepted when
+// that field is switched on and set to "Image upload")
+async function customFieldOf(shop) {
+  const template = await prisma.formTemplate.findFirst({
+    where: { shop, isDefault: true },
+  });
+  if (!template) return null;
+  try {
+    const config = JSON.parse(template.config);
+    return config.elements.find((e) => e.id === "custom") || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Validates the form data and creates a pending-payment (COD) order in Shopify.
  * Prices are never taken from the browser: shipping comes from our database
@@ -62,7 +107,7 @@ export async function createCodOrder({ admin, shop, input, ip }) {
   // the form no longer asks for an address: the delivery address is the
   // wilaya + commune (an older page may still send "address" or "note")
   const address = clean(input.address, 300);
-  const custom = clean(input.custom, 300);
+  const custom = clean(input.custom, 600);
   const customLabel = clean(input.customLabel, 60) || "Custom field";
   const note = custom ? `${customLabel}: ${custom}` : clean(input.note, 500);
   const quantity = Math.min(99, Math.max(1, parseInt(input.quantity, 10) || 1));
@@ -136,6 +181,24 @@ export async function createCodOrder({ admin, shop, input, ip }) {
     }
   }
 
+  // 5b. the photo from the custom field: stored by the app, linked in the order
+  let imageToken = null;
+  let imageUrl = "";
+  if (input.customImage) {
+    const field = await customFieldOf(shop);
+    if (field && field.visible && field.type === "image") {
+      const image = decodeImage(input.customImage);
+      if (!image) throw new OrderError("image");
+      imageToken = randomBytes(24).toString("base64url");
+      await prisma.upload.create({
+        data: { shop, token: imageToken, mime: image.mime, data: image.bytes },
+      });
+      imageUrl = `${process.env.SHOPIFY_APP_URL || ""}/files/${imageToken}`;
+    }
+  }
+  const customValue = imageUrl || custom;
+  const orderNote = customValue ? `${customLabel}: ${customValue}` : note;
+
   // 6. create the order in Shopify, payment pending (cash on delivery)
   const [firstName, ...lastNames] = name.split(/\s+/);
   const shopifyPhone = toE164(phone);
@@ -143,7 +206,7 @@ export async function createCodOrder({ admin, shop, input, ip }) {
     phone: shopifyPhone,
     tags: ["COD", "cod-form"],
     financialStatus: "PENDING",
-    note,
+    note: orderNote,
     lineItems: [{ variantId: variantGid, quantity }],
     shippingAddress: {
       firstName,
@@ -167,7 +230,7 @@ export async function createCodOrder({ admin, shop, input, ip }) {
       { key: "wilaya", value: wilayaName },
       { key: "commune", value: commune },
       { key: "delivery_type", value: deliveryType },
-      ...(custom ? [{ key: customLabel, value: custom }] : []),
+      ...(customValue ? [{ key: customLabel, value: customValue }] : []),
     ],
   };
 
@@ -198,6 +261,10 @@ export async function createCodOrder({ admin, shop, input, ip }) {
 
   if (!created || userErrors.length > 0) {
     console.error("orderCreate failed:", JSON.stringify(json.errors ?? userErrors));
+    if (imageToken) {
+      // no order was created, so the photo is not kept
+      await prisma.upload.deleteMany({ where: { token: imageToken } });
+    }
     throw new OrderError(
       "shopify",
       userErrors[0]?.message || "Shopify could not create the order",

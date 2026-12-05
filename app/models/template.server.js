@@ -1,5 +1,5 @@
 import prisma from "../db.server";
-import { defaultConfig } from "../lib/defaultConfig";
+import { CUSTOM_FIELD_TYPES, defaultConfig } from "../lib/defaultConfig";
 
 const FIELD_IDS = defaultConfig.elements.map((e) => e.id);
 
@@ -17,8 +17,23 @@ export function normalizeConfig(config) {
     const after = previous
       ? elements.findIndex((e) => e.id === previous.id)
       : -1;
-    elements.splice(after >= 0 ? after + 1 : elements.length, 0, { ...def });
+    elements.splice(
+      after >= 0 ? after + 1 : elements.length,
+      0,
+      JSON.parse(JSON.stringify(def)),
+    );
   });
+
+  // the custom field: a known type and a clean list of choices
+  const custom = elements.find((e) => e.id === "custom");
+  if (custom) {
+    if (!CUSTOM_FIELD_TYPES.includes(custom.type)) custom.type = "text";
+    if (!Array.isArray(custom.options)) custom.options = [];
+    if (typeof custom.optionsText !== "string") {
+      custom.optionsText = custom.options.join("\n");
+    }
+    if (typeof custom.placeholder !== "string") custom.placeholder = "";
+  }
 
   const thankYou = { ...defaultConfig.thankYou, ...config.thankYou };
   if (thankYou.mode === "shopify") thankYou.mode = "message";

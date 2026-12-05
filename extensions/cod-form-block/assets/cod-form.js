@@ -10,6 +10,9 @@
       blocked: "تعذر إتمام الطلب",
       duplicate: "لقد أرسلت طلباً مؤخراً، سنتصل بك قريباً",
       unavailable: "هذا المنتج غير متوفر حالياً",
+      number: "أدخل رقماً صحيحاً",
+      image: "تعذر استخدام هذه الصورة، اختر صورة JPG أو PNG أو WEBP",
+      yes: "نعم",
       area: "التوصيل غير متوفر في ولايتك حالياً",
       desk: "التوصيل إلى المكتب غير متوفر في هذه البلدية",
       shipping: "التوصيل",
@@ -27,6 +30,9 @@
       blocked: "Impossible de passer la commande",
       duplicate: "Vous avez déjà passé une commande récemment, nous vous contacterons bientôt",
       unavailable: "Ce produit n'est plus disponible",
+      number: "Entrez un nombre valide",
+      image: "Cette image ne peut pas être utilisée (JPG, PNG ou WEBP)",
+      yes: "Oui",
       area: "Livraison indisponible dans votre wilaya",
       desk: "Le stop desk n'est pas disponible dans cette commune",
       shipping: "Livraison",
@@ -44,6 +50,9 @@
       blocked: "Your order could not be placed",
       duplicate: "You already placed an order recently, we will contact you soon",
       unavailable: "This product is currently unavailable",
+      number: "Enter a valid number",
+      image: "This image cannot be used (use JPG, PNG or WEBP)",
+      yes: "Yes",
       area: "We do not deliver to your wilaya",
       desk: "Stop desk is not available in this commune",
       shipping: "Shipping",
@@ -57,6 +66,49 @@
 
   // Algerian mobile numbers: 05 / 06 / 07 + 8 digits (also +213 / 213)
   var PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
+  var NUMBER_RE = /^-?\d+([.,]\d+)?$/;
+  var formCounter = 0;
+
+  // reads a photo chosen by the customer and shrinks it (max 1280 px, JPEG)
+  function readImage(file, done) {
+    if (
+      !/^image\/(jpeg|png|webp)$/.test(file.type) ||
+      file.size > 12 * 1024 * 1024
+    ) {
+      done("invalid");
+      return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function () {
+      done("read");
+    };
+    reader.onload = function () {
+      var original = reader.result;
+      var img = new Image();
+      img.onerror = function () {
+        done("read");
+      };
+      img.onload = function () {
+        try {
+          var scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff"; // transparent PNGs become white
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          done(null, canvas.toDataURL("image/jpeg", 0.82));
+        } catch (e) {
+          // it could not be shrunk: only a small original is accepted
+          if (original.length <= 900000) done(null, original);
+          else done("invalid");
+        }
+      };
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
+  }
 
   function el(tag, props, children) {
     var node = document.createElement(tag);
@@ -217,6 +269,9 @@
 
       var fields = {}; // element id -> input / select / textarea
       var errors = {}; // element id -> error element
+      var getters = {}; // element id -> function giving its answer as text
+      var pickedImages = {}; // element id -> function giving the photo (data URL)
+      var formUid = ++formCounter;
       var communePlaceholder = "";
       var totalValue = el("strong");
       var shippingValue = el("span");
@@ -503,6 +558,111 @@
       });
       form.appendChild(honeypot);
 
+      // radio buttons ("choose one") or checkboxes ("choose several")
+      function buildChoices(item) {
+        var several = item.type === "checkboxes";
+        var group = el("div", { class: "cod-choices" });
+        (item.options || []).forEach(function (option) {
+          var input = el("input", {
+            type: several ? "checkbox" : "radio",
+            name: "cod-" + formUid + "-" + item.id,
+            value: option,
+          });
+          group.appendChild(
+            el("label", { class: "cod-choice" }, [
+              input,
+              el("span", { text: option }),
+            ]),
+          );
+        });
+        getters[item.id] = function () {
+          return [].slice
+            .call(group.querySelectorAll("input"))
+            .filter(function (input) {
+              return input.checked;
+            })
+            .map(function (input) {
+              return input.value;
+            })
+            .join(", ");
+        };
+        return group;
+      }
+
+      // one box to tick (yes / no); its label sits next to the box
+      function buildSingleCheckbox(item) {
+        var box = el("input", { type: "checkbox" });
+        var line = el("label", { class: "cod-choice" }, [
+          box,
+          el("span", { text: item.label }),
+        ]);
+        if (item.required) {
+          line.appendChild(el("span", { class: "cod-star", text: " *" }));
+        }
+        getters[item.id] = function () {
+          return box.checked ? t.yes : "";
+        };
+        return line;
+      }
+
+      // a photo upload: the picture is shrunk in the browser and sent with the order
+      function buildImagePicker(item) {
+        var holder = el("div", { class: "cod-image" });
+        var input = el("input", {
+          type: "file",
+          accept: "image/jpeg,image/png,image/webp",
+          class: "cod-file",
+        });
+        var preview = el("div", { class: "cod-image-preview" });
+        var status = el("div", { class: "cod-error" });
+        var picked = null;
+
+        function clear() {
+          picked = null;
+          input.value = "";
+          preview.innerHTML = "";
+        }
+
+        input.addEventListener("change", function () {
+          status.textContent = "";
+          var file = input.files && input.files[0];
+          if (!file) {
+            clear();
+            return;
+          }
+          readImage(file, function (error, dataUrl) {
+            if (error) {
+              clear();
+              status.textContent = t.image;
+              return;
+            }
+            picked = dataUrl;
+            preview.innerHTML = "";
+            preview.appendChild(el("img", { src: dataUrl, alt: "" }));
+            preview.appendChild(
+              el("button", {
+                type: "button",
+                class: "cod-image-remove",
+                text: "×",
+                "aria-label": "Remove",
+                onclick: clear,
+              }),
+            );
+          });
+        });
+
+        holder.appendChild(input);
+        holder.appendChild(preview);
+        holder.appendChild(status);
+        getters[item.id] = function () {
+          return picked ? "image" : "";
+        };
+        pickedImages[item.id] = function () {
+          return picked;
+        };
+        return holder;
+      }
+
       config.elements
         .filter(function (item) {
           return item.visible;
@@ -536,6 +696,29 @@
             });
           } else if (item.type === "textarea") {
             control = el("textarea", { rows: "3", placeholder: placeholder });
+          } else if (item.type === "number") {
+            control = el("input", {
+              type: "text",
+              inputmode: "decimal",
+              placeholder: placeholder,
+              autocomplete: "off",
+              dir: "ltr",
+            });
+          } else if (item.type === "select") {
+            control = el("select", {}, [
+              el("option", { value: "", text: placeholder }),
+            ]);
+            (item.options || []).forEach(function (option) {
+              control.appendChild(el("option", { value: option, text: option }));
+            });
+            control.selectedIndex = 0;
+          } else if (item.type === "radio" || item.type === "checkboxes") {
+            control = buildChoices(item);
+          } else if (item.type === "checkbox") {
+            wrap.removeChild(label);
+            control = buildSingleCheckbox(item);
+          } else if (item.type === "image") {
+            control = buildImagePicker(item);
           } else if (item.type === "wilaya") {
             control = el("select", {}, [
               el("option", { value: "", text: placeholder }),
@@ -616,6 +799,7 @@
       form.appendChild(submit);
 
       function value(id) {
+        if (getters[id]) return getters[id]();
         return fields[id] ? fields[id].value.trim() : "";
       }
 
@@ -642,6 +826,8 @@
               !PHONE_RE.test(v.replace(/[\s.-]/g, ""))
             ) {
               problem = t.phone;
+            } else if (item.type === "number" && v && !NUMBER_RE.test(v)) {
+              problem = t.number;
             }
             errors[item.id].textContent = problem;
             if (problem) ok = false;
@@ -679,6 +865,9 @@
         if (honeypot.value) return; // a bot filled the hidden field
         if (!validate()) return;
 
+        var customItem = config.elements.find(function (e) {
+          return e.id === "custom";
+        });
         var payload = {
           productId: root.dataset.productId,
           variantId: state.variantId,
@@ -688,13 +877,10 @@
           wilayaCode: Number(value("wilaya")) || null,
           wilayaName: selectedText(fields.wilaya),
           commune: value("commune"),
-          custom: value("custom"),
-          customLabel:
-            (
-              config.elements.find(function (e) {
-                return e.id === "custom";
-              }) || {}
-            ).label || "",
+          custom:
+            customItem && customItem.type === "image" ? "" : value("custom"),
+          customLabel: (customItem && customItem.label) || "",
+          customImage: pickedImages.custom ? pickedImages.custom() : undefined,
           deliveryType: state.deliveryType,
         };
 
@@ -724,6 +910,7 @@
               "unavailable",
               "area",
               "desk",
+              "image",
             ];
             message.textContent =
               known.indexOf(err.message) !== -1 ? t[err.message] : t.error;

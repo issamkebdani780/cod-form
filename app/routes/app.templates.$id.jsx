@@ -9,7 +9,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { getTemplate, saveTemplate } from "../models/template.server";
-import { defaultConfig } from "../lib/defaultConfig";
+import { CUSTOM_FIELD_TYPES, defaultConfig } from "../lib/defaultConfig";
 import { publishConfig } from "../models/publish.server";
 
 /* ---------- server: load and save ---------- */
@@ -73,13 +73,38 @@ const TYPE_NAMES = {
   custom: "Custom field",
 };
 
+const CUSTOM_TYPE_LABELS = {
+  text: "Text (one line)",
+  textarea: "Long text",
+  number: "Number",
+  select: "Dropdown list",
+  radio: "Choose one (radio buttons)",
+  checkboxes: "Choose several (checkboxes)",
+  checkbox: "Single checkbox (yes / no)",
+  image: "Image upload",
+};
+const CHOICE_TYPES = ["select", "radio", "checkboxes"];
+const PLACEHOLDER_TYPES = ["text", "textarea", "number", "select"];
+
+// "Small\nMedium\nLarge" -> ["Small", "Medium", "Large"] (max 20 choices)
+function parseOptions(raw) {
+  const list = [];
+  String(raw)
+    .split("\n")
+    .forEach((line) => {
+      const value = line.trim().slice(0, 80);
+      if (value && !list.includes(value)) list.push(value);
+    });
+  return list.slice(0, 20);
+}
+
 const HINTS = {
   variant:
     "Used only when a product has a single option. With several options (for example Color and Size) each option is shown on its own line with its own name.",
   delivery:
     "Home delivery or stop desk, with the prices from Shipping fees. Hide it to offer home delivery only.",
   custom:
-    "One extra field. Rename it as you like (note, gift message...). The answer is saved in the order note. Hidden until you tick Show.",
+    "One extra field. Choose what it collects (text, number, choices, a checkbox or a photo) and rename it as you like. The answer is saved in the order note. Hidden until you tick Show.",
 };
 
 const inputStyle = {
@@ -228,11 +253,67 @@ function PreviewField({ el, fieldStyle }) {
         style={{ ...fieldStyle, height: 80, padding: 10 }}
       />
     );
-  } else if (el.type === "wilaya" || el.type === "commune") {
+  } else if (
+    el.type === "wilaya" ||
+    el.type === "commune" ||
+    el.type === "select"
+  ) {
     control = (
       <select disabled style={fieldStyle}>
         <option>{el.placeholder}</option>
       </select>
+    );
+  } else if (el.type === "radio" || el.type === "checkboxes") {
+    const sample =
+      el.options && el.options.length ? el.options : ["Option 1", "Option 2"];
+    control = (
+      <div>
+        {sample.map((option) => (
+          <label
+            key={option}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              border: "1px solid #ddd",
+              borderRadius: 8,
+              padding: "8px 12px",
+              marginBottom: 6,
+              fontSize: 14,
+            }}
+          >
+            <input
+              type={el.type === "radio" ? "radio" : "checkbox"}
+              disabled
+            />
+            {option}
+          </label>
+        ))}
+      </div>
+    );
+  } else if (el.type === "checkbox") {
+    control = (
+      <label
+        style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}
+      >
+        <input type="checkbox" disabled />
+        {el.label}
+      </label>
+    );
+  } else if (el.type === "image") {
+    control = (
+      <div
+        style={{
+          border: "1px dashed #999",
+          borderRadius: 8,
+          padding: 12,
+          fontSize: 13,
+          color: "#6d7175",
+          textAlign: "center",
+        }}
+      >
+        Upload image
+      </div>
     );
   } else if (el.type === "variant") {
     control = (
@@ -316,7 +397,8 @@ function PreviewField({ el, fieldStyle }) {
         style={{
           fontSize: 14,
           marginBottom: 4,
-          display: el.type === "variant" ? "none" : "block",
+          display:
+            el.type === "variant" || el.type === "checkbox" ? "none" : "block",
         }}
       >
         {el.label}
@@ -574,7 +656,58 @@ export default function TemplateBuilder() {
                       {HINTS[el.id]}
                     </div>
                   )}
-                  {el.placeholder !== undefined && (
+                  {el.id === "custom" && (
+                    <>
+                      <SelectInput
+                        label="Field type"
+                        value={el.type}
+                        onChange={(v) => updateEl("custom", { type: v })}
+                        options={CUSTOM_FIELD_TYPES.map((value) => ({
+                          value,
+                          label: CUSTOM_TYPE_LABELS[value],
+                        }))}
+                      />
+                      {CHOICE_TYPES.includes(el.type) && (
+                        <label
+                          style={{
+                            display: "block",
+                            marginBottom: 12,
+                            fontSize: 13,
+                          }}
+                        >
+                          <div style={{ marginBottom: 4 }}>
+                            Choices (one per line, up to 20)
+                          </div>
+                          <textarea
+                            style={{ ...inputStyle, minHeight: 90 }}
+                            value={el.optionsText ?? ""}
+                            onChange={(e) =>
+                              updateEl("custom", {
+                                optionsText: e.target.value,
+                                options: parseOptions(e.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                      )}
+                      {el.type === "image" && (
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: "#6d7175",
+                            margin: "-6px 0 10px",
+                          }}
+                        >
+                          The customer picks a photo. It is shrunk in the
+                          browser, stored by the app, and its link is added to
+                          the order note.
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {el.placeholder !== undefined &&
+                    (el.id !== "custom" ||
+                      PLACEHOLDER_TYPES.includes(el.type)) && (
                     <TextInput
                       label="Placeholder"
                       value={el.placeholder}

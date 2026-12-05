@@ -1,3 +1,15 @@
+// the kinds of answer the custom field can collect
+export const CUSTOM_FIELD_TYPES = [
+  "text",
+  "textarea",
+  "number",
+  "select",
+  "radio",
+  "checkboxes",
+  "checkbox",
+  "image",
+];
+
 export const defaultConfig = {
   appearance: "direct", // direct | popup
   language: "ar",
@@ -60,9 +72,11 @@ export const defaultConfig = {
     {
       // one extra field the merchant can rename (a note, a size, a gift message...)
       id: "custom",
-      type: "text",
+      type: "text", // one of CUSTOM_FIELD_TYPES
       label: "معلومات إضافية",
       placeholder: "",
+      options: [], // for select / radio / checkboxes
+      optionsText: "", // the same list as typed in the builder, one per line
       required: false,
       visible: false,
     },

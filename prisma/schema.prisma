@@ -84,3 +84,14 @@ model Blocked {
   value String
   @@unique([shop, type, value])
 }
+
+model Upload {
+  id        String   @id @default(cuid())
+  shop      String
+  token     String   @unique
+  mime      String
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([shop])
+}
