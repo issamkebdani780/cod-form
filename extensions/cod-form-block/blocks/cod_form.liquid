@@ -1,4 +1,6 @@
 {%- assign cfg = app.metafields.cod.config.value -%}
+{%- assign shipping = app.metafields.cod.shipping.value -%}
+{%- assign locations = app.metafields.cod.locations.value -%}
 
 {%- if cfg == blank -%}
   {%- if request.design_mode -%}
@@ -11,12 +13,13 @@
     class="cod-form-root"
     {{ block.shopify_attributes }}
     data-config="{{ cfg | escape }}"
-    data-rates="{{ app.metafields.cod.rates.value | escape }}"
     data-product-id="{{ product.id }}"
     data-currency="{{ shop.currency }}"
     data-proxy="/apps/cod"
     data-variants-id="cod-variants-{{ block.id }}"
     data-options-id="cod-options-{{ block.id }}"
+    data-shipping-id="cod-shipping-{{ block.id }}"
+    data-locations-id="cod-locations-{{ block.id }}"
   ></div>
   <script type="application/json" id="cod-options-{{ block.id }}">
     {{ product.options | json }}
@@ -24,6 +27,12 @@
   <script type="application/json" id="cod-variants-{{ block.id }}">
     {{ product.variants | json }}
   </script>
+  {%- comment -%}
+    Delivery settings and the company's wilayas / communes. The app writes them
+    with "<", ">" and "&" already escaped, so they are safe to print here.
+  {%- endcomment -%}
+  <script type="application/json" id="cod-shipping-{{ block.id }}">{{ shipping }}</script>
+  <script type="application/json" id="cod-locations-{{ block.id }}">{{ locations }}</script>
   <link rel="stylesheet" href="{{ 'cod-form.css' | asset_url }}">
   <script src="{{ 'cod-locations.js' | asset_url }}" defer></script>
   <script src="{{ 'cod-form.js' | asset_url }}" defer></script>

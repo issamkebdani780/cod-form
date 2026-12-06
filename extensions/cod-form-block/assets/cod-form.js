@@ -210,14 +210,41 @@
     var lang = MESSAGES[config.language] ? config.language : "en";
     var t = MESSAGES[lang];
     var currency = root.dataset.currency;
-    var locations = window.COD_LOCATIONS || [];
-    var rates = {};
-    try {
-      rates = JSON.parse(root.dataset.rates || "{}") || {};
-    } catch (e) {
-      rates = {};
+    function readJson(id, fallback) {
+      try {
+        var node = id ? document.getElementById(id) : null;
+        var parsed = node ? JSON.parse(node.textContent) : null;
+        return parsed === null || parsed === undefined ? fallback : parsed;
+      } catch (e) {
+        return fallback;
+      }
     }
+
+    // the wilayas and communes of the merchant's delivery company (published by
+    // the app); the built-in list is only used when no company is connected
+    var locations = readJson(root.dataset.locationsId, null);
+    if (!Array.isArray(locations) || !locations.length) {
+      locations = window.COD_LOCATIONS || [];
+    }
+    // delivery settings: { mode, labels: { home, desk }, rates: { "16": { home, desk } } }
+    // a price of null means "not offered"
+    var shipping = readJson(root.dataset.shippingId, null);
+    var rates = shipping && shipping.rates ? shipping.rates : {};
     var hasRates = Object.keys(rates).length > 0;
+    var globalHome = false; // home delivery offered somewhere
+    var globalDesk = false; // stop desk offered somewhere
+    Object.keys(rates).forEach(function (code) {
+      if (rates[code].home !== null && rates[code].home !== undefined) {
+        globalHome = true;
+      }
+      if (rates[code].desk !== null && rates[code].desk !== undefined) {
+        globalDesk = true;
+      }
+    });
+    var homeText =
+      (shipping && shipping.labels && shipping.labels.home) || t.homeLabel;
+    var deskText =
+      (shipping && shipping.labels && shipping.labels.desk) || t.deskLabel;
     var d = config.design;
 
     // design tokens, inherited by the trigger button and the form
@@ -251,6 +278,7 @@
       options: [],
     };
     state.options = optionsUsable ? variantOptions(firstVariant).slice() : [];
+    if (globalDesk && !globalHome) state.deliveryType = "desk";
 
     function currentVariant() {
       return (
@@ -306,14 +334,30 @@
         );
       }
 
-      // null = unknown yet (no wilaya chosen)
+      function homeOffered() {
+        var rate = currentRate();
+        return !!(rate && rate.home !== null && rate.home !== undefined);
+      }
+
+      // the customer's choice when it is possible, otherwise the first possible method
+      function selectedMethod() {
+        var homeOk = homeOffered();
+        var deskOk = deskAvailable();
+        if (state.deliveryType === "desk" && deskOk) return "desk";
+        if (state.deliveryType === "home" && homeOk) return "home";
+        if (homeOk) return "home";
+        if (deskOk) return "desk";
+        return null;
+      }
+
+      // null = not known yet (no wilaya chosen, or no commune with a stop desk yet)
       function shippingCost() {
         if (!hasRates) return 0;
         var rate = currentRate();
         if (!rate) return null;
-        return state.deliveryType === "desk" && deskAvailable()
-          ? rate.desk
-          : rate.home;
+        var method = selectedMethod();
+        if (method === null) return null;
+        return method === "desk" ? rate.desk : rate.home;
       }
 
       function money(amount) {
@@ -330,62 +374,71 @@
       }
 
       function renderDelivery() {
-        if (!deliveryBox) {
-          updateTotal();
-          return;
-        }
-        var rate = currentRate();
-        var deskOk = deskAvailable();
-        if (state.deliveryType === "desk" && !deskOk) {
-          state.deliveryType = "home";
-        }
-        deliveryBox.innerHTML = "";
-        [
-          {
-            type: "home",
-            label: t.homeLabel,
-            price: rate ? rate.home : null,
-            enabled: true,
-          },
-          {
-            type: "desk",
-            label: t.deskLabel,
-            price: rate ? rate.desk : null,
-            enabled: deskOk,
-          },
-        ].forEach(function (option) {
-          var input = el("input", {
-            type: "radio",
-            name: "cod-delivery",
-            value: option.type,
-            checked: state.deliveryType === option.type ? "checked" : false,
-            disabled: option.enabled ? false : "disabled",
-            onchange: function () {
-              state.deliveryType = option.type;
-              updateTotal();
-            },
-          });
-          var children = [
-            input,
-            el("span", { class: "cod-option-label", text: option.label }),
-          ];
-          if (!option.enabled) {
-            children.push(
-              el("span", { class: "cod-option-price", text: t.deskUnavailable }),
-            );
-          } else if (option.price !== null && option.price !== undefined) {
-            children.push(
-              el("span", { class: "cod-option-price", text: money(option.price) }),
-            );
+        if (deliveryBox) {
+          var rate = currentRate();
+          var method = selectedMethod();
+          if (method) state.deliveryType = method;
+          deliveryBox.innerHTML = "";
+
+          // what is offered in this wilaya (before a wilaya is chosen: what is offered anywhere)
+          var options = [];
+          var showHome = rate
+            ? rate.home !== null && rate.home !== undefined
+            : globalHome;
+          var showDesk = rate
+            ? rate.desk !== null && rate.desk !== undefined
+            : globalDesk;
+          if (showHome) {
+            options.push({
+              type: "home",
+              label: homeText,
+              price: rate ? rate.home : null,
+              enabled: true,
+            });
           }
-          deliveryBox.appendChild(
-            el(
-              "label",
-              { class: "cod-option" + (option.enabled ? "" : " is-disabled") },
-              children,
-            ),
-          );
-        });
+          if (showDesk) {
+            options.push({
+              type: "desk",
+              label: deskText,
+              price: rate ? rate.desk : null,
+              enabled: deskAvailable(),
+            });
+          }
+
+          options.forEach(function (option) {
+            var input = el("input", {
+              type: "radio",
+              name: "cod-delivery",
+              value: option.type,
+              checked: method === option.type ? "checked" : false,
+              disabled: option.enabled ? false : "disabled",
+              onchange: function () {
+                state.deliveryType = option.type;
+                updateTotal();
+              },
+            });
+            var children = [
+              input,
+              el("span", { class: "cod-option-label", text: option.label }),
+            ];
+            if (!option.enabled) {
+              children.push(
+                el("span", { class: "cod-option-price", text: t.deskUnavailable }),
+              );
+            } else if (option.price !== null && option.price !== undefined) {
+              children.push(
+                el("span", { class: "cod-option-price", text: money(option.price) }),
+              );
+            }
+            deliveryBox.appendChild(
+              el(
+                "label",
+                { class: "cod-option" + (option.enabled ? "" : " is-disabled") },
+                children,
+              ),
+            );
+          });
+        }
         updateTotal();
       }
 
@@ -400,7 +453,14 @@
         communeSelect.appendChild(
           el("option", { value: "", text: communePlaceholder }),
         );
-        (wilaya ? wilaya.communes : []).forEach(function (c) {
+        var list = wilaya ? wilaya.communes : [];
+        if (wilaya && hasRates && rates[wilaya.code]) {
+          var wilayaRate = rates[wilaya.code];
+          if (wilayaRate.home === null || wilayaRate.home === undefined) {
+            list = wilaya.desk || []; // only the stop desk is offered here
+          }
+        }
+        list.forEach(function (c) {
           communeSelect.appendChild(el("option", { value: c, text: c }));
         });
         communeSelect.selectedIndex = 0;
@@ -725,7 +785,15 @@
             ]);
             locations
               .filter(function (w) {
-                return !hasRates || rates[w.code];
+                if (!hasRates) return true;
+                var r = rates[w.code];
+                if (!r) return false;
+                if (r.home !== null && r.home !== undefined) return true;
+                return (
+                  r.desk !== null &&
+                  r.desk !== undefined &&
+                  (w.desk || []).length > 0
+                );
               })
               .forEach(function (w) {
                 control.appendChild(
@@ -741,7 +809,7 @@
             ]);
             control.addEventListener("change", renderDelivery);
           } else if (item.type === "delivery") {
-            if (!hasRates) return;
+            if (!hasRates || !(globalHome && globalDesk)) return;
             deliveryBox = el("div", { class: "cod-delivery" });
             wrap.appendChild(deliveryBox);
             form.appendChild(wrap);
@@ -881,7 +949,7 @@
             customItem && customItem.type === "image" ? "" : value("custom"),
           customLabel: (customItem && customItem.label) || "",
           customImage: pickedImages.custom ? pickedImages.custom() : undefined,
-          deliveryType: state.deliveryType,
+          deliveryType: selectedMethod() || state.deliveryType,
         };
 
         submit.disabled = true;

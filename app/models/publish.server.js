@@ -1,11 +1,16 @@
 // Publishes data to the storefront.
 // Values are stored in app-data metafields on the app installation, and the
 // theme app extension reads them in Liquid:
-//   app.metafields.cod.config.value   (the default form template)
-//   app.metafields.cod.rates.value    (shipping prices per wilaya)
+//   app.metafields.cod.config.value     the default form
+//   app.metafields.cod.shipping.value   delivery settings and prices per wilaya
+//   app.metafields.cod.locations.value  wilayas, communes and stop desks
+import { scriptSafeJson } from "../lib/shippingRules";
 
-async function publishMetafield(admin, key, value) {
-  const idResponse = await admin.graphql(
+// text metafields are limited to 64 KB
+const MAX_BYTES = 60000;
+
+async function installationId(admin) {
+  const response = await admin.graphql(
     `#graphql
     query CodAppInstallation {
       currentAppInstallation {
@@ -13,9 +18,12 @@ async function publishMetafield(admin, key, value) {
       }
     }`,
   );
-  const idJson = await idResponse.json();
-  const installationId = idJson.data.currentAppInstallation.id;
+  const json = await response.json();
+  return json.data.currentAppInstallation.id;
+}
 
+async function setMetafields(admin, entries) {
+  const ownerId = await installationId(admin);
   const response = await admin.graphql(
     `#graphql
     mutation CodPublish($metafields: [MetafieldsSetInput!]!) {
@@ -31,31 +39,65 @@ async function publishMetafield(admin, key, value) {
     }`,
     {
       variables: {
-        metafields: [
-          {
-            ownerId: installationId,
-            namespace: "cod",
-            key,
-            type: "multi_line_text_field",
-            value: JSON.stringify(value),
-          },
-        ],
+        metafields: entries.map(({ key, value }) => ({
+          ownerId,
+          namespace: "cod",
+          key,
+          type: "multi_line_text_field",
+          value,
+        })),
       },
     },
   );
-
   const json = await response.json();
   const errors = json.data?.metafieldsSet?.userErrors ?? [];
-  if (errors.length > 0) {
-    throw new Error(errors[0].message);
-  }
+  if (errors.length > 0) throw new Error(errors[0].message);
+}
+
+async function deleteMetafields(admin, keys) {
+  const ownerId = await installationId(admin);
+  await admin.graphql(
+    `#graphql
+    mutation CodUnpublish($metafields: [MetafieldIdentifierInput!]!) {
+      metafieldsDelete(metafields: $metafields) {
+        deletedMetafields {
+          key
+        }
+        userErrors {
+          message
+        }
+      }
+    }`,
+    {
+      variables: {
+        metafields: keys.map((key) => ({ ownerId, namespace: "cod", key })),
+      },
+    },
+  );
 }
 
 export function publishConfig(admin, config) {
-  return publishMetafield(admin, "config", config);
+  return setMetafields(admin, [{ key: "config", value: JSON.stringify(config) }]);
 }
 
-// rates: { "16": { home: 450, desk: 300 }, "12": { home: 900, desk: null } }
-export function publishRates(admin, rates) {
-  return publishMetafield(admin, "rates", rates);
+// shipping: { mode, labels, rates }   locations: [{ code, name, communes, desk }]
+export async function publishShipping(admin, { shipping, locations }) {
+  const entries = [{ key: "shipping", value: scriptSafeJson(shipping) }];
+  const hasLocations = Array.isArray(locations) && locations.length > 0;
+  if (hasLocations) {
+    const value = scriptSafeJson(locations);
+    if (Buffer.byteLength(value, "utf8") > MAX_BYTES) {
+      throw new Error(
+        "The list of communes is too large to publish to the storefront.",
+      );
+    }
+    entries.push({ key: "locations", value });
+  }
+  await setMetafields(admin, entries);
+  if (!hasLocations) await deleteMetafields(admin, ["locations"]);
+}
+
+// back to "nothing configured": the form uses its built-in list and free delivery
+export function clearShipping(admin) {
+  return deleteMetafields(admin, ["shipping", "locations"]);
 }

@@ -17,7 +17,7 @@ export default function App() {
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
         <s-link href="/app">Form builder</s-link>
-        <s-link href="/app/shipping">Shipping fees</s-link>
+        <s-link href="/app/shipping">Shipping &amp; delivery</s-link>
         <s-link href="/app/test-order">Test order</s-link>
       </s-app-nav>
       <Outlet />

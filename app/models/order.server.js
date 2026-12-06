@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
-import { communeHasStopDesk } from "./shipping.server";
+import {
+  communeAllowed,
+  communeHasDesk,
+  compileShipping,
+} from "../lib/shippingRules";
+import { loadShippingContext } from "./shipping.server";
 
 // Algerian mobile numbers: 05 / 06 / 07 + 8 digits (also +213 / 213)
 const PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
@@ -8,8 +13,6 @@ const PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
 // The same phone number cannot place a second order within this window
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 
-// Shipping price while the merchant has not set any prices on the Shipping fees page
-const DEFAULT_SHIPPING = 0;
 
 export class OrderError extends Error {
   constructor(code, detail) {
@@ -159,25 +162,36 @@ export async function createCodOrder({ admin, shop, input, ip }) {
   if (!variant.availableForSale) throw new OrderError("unavailable");
   const currencyCode = variantJson.data.shop.currencyCode;
 
-  // 5. shipping price, from our database
-  //    - no prices saved yet  -> free shipping (the app is not configured yet)
-  //    - prices saved         -> the wilaya must have a price, and a stop desk
-  //                              needs a stop desk price and a commune with a desk
-  const rateCount = await prisma.shippingRate.count({ where: { shop } });
-  let shipping = DEFAULT_SHIPPING;
-  if (rateCount > 0) {
-    const rate = await prisma.shippingRate.findUnique({
-      where: { shop_wilayaCode: { shop, wilayaCode } },
-    });
-    if (!rate) throw new OrderError("area");
-
-    if (deliveryType === "desk") {
-      if (rate.deskPrice < 0 || !communeHasStopDesk(wilayaCode, commune)) {
-        throw new OrderError("desk");
+  // 5. shipping price, from the merchant's delivery settings (never from the browser)
+  //    - nothing set up yet          -> free shipping (the app is not configured)
+  //    - free delivery, no company   -> free shipping to any wilaya
+  //    - otherwise the wilaya, the commune and the delivery method must be offered
+  const context = await loadShippingContext(shop);
+  let shipping = 0;
+  if (context.configured) {
+    const compiled = compileShipping(context);
+    if (!compiled.open) {
+      const entry = compiled.rates[wilayaCode];
+      if (!entry) throw new OrderError("area");
+      if (
+        context.locations.length > 0 &&
+        !communeAllowed(context.locations, wilayaCode, commune)
+      ) {
+        throw new OrderError("area");
       }
-      shipping = rate.deskPrice;
-    } else {
-      shipping = rate.homePrice;
+      if (deliveryType === "desk") {
+        if (
+          entry.desk === null ||
+          (compiled.knownDesks &&
+            !communeHasDesk(context.locations, wilayaCode, commune))
+        ) {
+          throw new OrderError("desk");
+        }
+        shipping = entry.desk;
+      } else {
+        if (entry.home === null) throw new OrderError("area");
+        shipping = entry.home;
+      }
     }
   }
 

@@ -95,3 +95,35 @@ model Upload {
 
   @@index([shop])
 }
+
+
+model Carrier {
+  id          String    @id @default(cuid())
+  shop        String    @unique
+  name        String
+  baseUrl     String
+  tokenCipher String
+  tokenHint   String
+  status      String    @default("connected")
+  lastSyncAt  DateTime?
+  syncError   String    @default("")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model CarrierData {
+  shop      String   @id
+  locations String
+  fees      String
+  desks     String
+  updatedAt DateTime @updatedAt
+}
+
+model ShippingSettings {
+  shop        String  @id
+  mode        String  @default("province")
+  homeEnabled Boolean @default(true)
+  deskEnabled Boolean @default(true)
+  homeLabel   String  @default("")
+  deskLabel   String  @default("")
+}
