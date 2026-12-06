@@ -1,6 +1,7 @@
 // Delivery settings and prices of a shop (what the merchant chose on the
 // Shipping & delivery page), and the publishing of them to the storefront.
 import prisma from "../db.server";
+import defaultAlgeria from "../data/default-algeria.json";
 import {
   DEFAULT_SETTINGS,
   NOT_OFFERED,
@@ -8,6 +9,20 @@ import {
   parsePrice,
 } from "../lib/shippingRules";
 import { clearShipping, publishShipping } from "./publish.server";
+
+export function getDefaultShippingSource() {
+  return {
+    name: "DHD (default)",
+    isDefault: true,
+    fees: defaultAlgeria.fees,
+    wilayas: defaultAlgeria.locations.map((w) => ({
+      code: w.code,
+      name: w.name,
+      communes: w.communes.length,
+      desks: w.desk.length,
+    })),
+  };
+}
 
 function safeParse(text, fallback) {
   try {
@@ -89,14 +104,18 @@ export async function loadShippingContext(shop) {
     prisma.shippingRate.findMany({ where: { shop } }),
     prisma.carrierData.findUnique({ where: { shop } }),
   ]);
+  const hasCarrierData = Boolean(dataRow);
   return {
     // nothing saved at all: the app has not been set up yet
     configured: Boolean(settingsRow || dataRow || rateRows.length),
+    hasCarrierData,
     settings: settingsRow
       ? pickSettings(settingsRow)
       : { ...DEFAULT_SETTINGS },
     rates: ratesFromRows(rateRows),
-    locations: dataRow ? safeParse(dataRow.locations, []) : [],
+    locations: dataRow
+      ? safeParse(dataRow.locations, [])
+      : defaultAlgeria.locations,
   };
 }
 
@@ -110,6 +129,6 @@ export async function publishShippingData(admin, shop) {
   const { mode, labels, rates } = compileShipping(context);
   await publishShipping(admin, {
     shipping: { mode, labels, rates },
-    locations: context.locations,
+    locations: context.hasCarrierData ? context.locations : [],
   });
 }

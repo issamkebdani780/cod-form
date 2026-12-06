@@ -12,6 +12,7 @@ import {
   syncCarrier,
 } from "../models/carrier.server";
 import {
+  getDefaultShippingSource,
   getRates,
   getSettings,
   publishShippingData,
@@ -59,6 +60,7 @@ export const loader = async ({ request }) => {
   ]);
   return {
     carrier,
+    defaultSource: carrier ? null : getDefaultShippingSource(),
     settings,
     rates,
     knownCarriers: KNOWN_CARRIERS.map(({ id, name }) => ({ id, name })),
@@ -410,19 +412,28 @@ function CarrierSection({ carrier, knownCarriers, firstTime }) {
 
 /* --------------------------------------------------------- delivery options */
 
-function startingRows(wilayas, rates) {
+function startingRows(wilayas, rates, defaultFees) {
+  const hasSavedRates = Object.keys(rates).length > 0;
   const rows = {};
   for (const w of wilayas) {
     const rate = rates[w.code];
-    rows[w.code] = {
-      home: rate && rate.home !== null ? String(rate.home) : "",
-      desk: rate && rate.desk !== null ? String(rate.desk) : "",
-    };
+    const fee = defaultFees?.[w.code];
+    if (hasSavedRates) {
+      rows[w.code] = {
+        home: rate && rate.home !== null ? String(rate.home) : "",
+        desk: rate && rate.desk !== null ? String(rate.desk) : "",
+      };
+    } else {
+      rows[w.code] = {
+        home: fee && fee.home > 0 ? String(fee.home) : "",
+        desk: fee && fee.desk > 0 && w.desks > 0 ? String(fee.desk) : "",
+      };
+    }
   }
   return rows;
 }
 
-function DeliveryOptions({ carrier, settings, rates }) {
+function DeliveryOptions({ source, settings, rates }) {
   const fetcher = useFetcher();
   const shopify = useAppBridge();
   const saveBarId = "shipping-save-bar";
@@ -433,7 +444,7 @@ function DeliveryOptions({ carrier, settings, rates }) {
     deskEnabled: settings.deskEnabled,
     homeLabel: settings.homeLabel,
     deskLabel: settings.deskLabel,
-    rows: startingRows(carrier.wilayas, rates),
+    rows: startingRows(source.wilayas, rates, source.fees),
   };
   const [form, setForm] = useState(initial);
   const [saved, setSaved] = useState(JSON.stringify(initial));
@@ -485,8 +496,8 @@ function DeliveryOptions({ carrier, settings, rates }) {
   const useCompanyPrices = () =>
     setForm((f) => {
       const rows = {};
-      for (const w of carrier.wilayas) {
-        const fee = carrier.fees[w.code];
+      for (const w of source.wilayas) {
+        const fee = source.fees[w.code];
         rows[w.code] = {
           home: fee && fee.home > 0 ? String(fee.home) : "",
           desk: fee && fee.desk > 0 && w.desks > 0 ? String(fee.desk) : "",
@@ -498,7 +509,7 @@ function DeliveryOptions({ carrier, settings, rates }) {
   const applyToAll = () =>
     setForm((f) => {
       const rows = {};
-      for (const w of carrier.wilayas) {
+      for (const w of source.wilayas) {
         const row = { ...f.rows[w.code] };
         if (bulk.home !== "") row.home = bulk.home;
         if (bulk.desk !== "" && w.desks > 0) row.desk = bulk.desk;
@@ -624,7 +635,9 @@ function DeliveryOptions({ carrier, settings, rates }) {
             }}
           >
             <button type="button" style={buttonStyle} onClick={useCompanyPrices}>
-              Use the company&apos;s prices
+              {source.isDefault
+                ? "Use default DHD prices"
+                : "Use the company's prices"}
             </button>
             <label style={{ fontSize: 13 }}>
               <div>Home price for all</div>
@@ -662,9 +675,9 @@ function DeliveryOptions({ carrier, settings, rates }) {
                 </tr>
               </thead>
               <tbody>
-                {carrier.wilayas.map((w) => {
+                {source.wilayas.map((w) => {
                   const row = form.rows[w.code] || { home: "", desk: "" };
-                  const fee = carrier.fees[w.code];
+                  const fee = source.fees[w.code];
                   return (
                     <tr key={w.code}>
                       <td>
@@ -710,7 +723,7 @@ function DeliveryOptions({ carrier, settings, rates }) {
             </table>
           </div>
           <div style={hintStyle}>
-            Company price: home / stop desk, as returned by {carrier.name}.
+            Company price: home / stop desk, as returned by {source.name}.
           </div>
         </s-section>
       )}
@@ -732,8 +745,9 @@ function DeliveryOptions({ carrier, settings, rates }) {
 /* -------------------------------------------------------------------- page */
 
 export default function ShippingPage() {
-  const { carrier, settings, rates, knownCarriers, firstTime } =
+  const { carrier, defaultSource, settings, rates, knownCarriers, firstTime } =
     useLoaderData();
+  const source = carrier || defaultSource;
 
   return (
     <s-page heading="Shipping & delivery">
@@ -742,21 +756,12 @@ export default function ShippingPage() {
         knownCarriers={knownCarriers}
         firstTime={firstTime}
       />
-      {carrier ? (
-        <DeliveryOptions
-          key={carrier.lastSyncAt || "new"}
-          carrier={carrier}
-          settings={settings}
-          rates={rates}
-        />
-      ) : (
-        <s-section>
-          <div style={hintStyle}>
-            Delivery methods and prices appear here once a delivery company is
-            connected.
-          </div>
-        </s-section>
-      )}
+      <DeliveryOptions
+        key={carrier?.lastSyncAt || "default"}
+        source={source}
+        settings={settings}
+        rates={rates}
+      />
     </s-page>
   );
 }
