@@ -27,9 +27,10 @@ export default function App() {
   return (
     <div className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>A short heading about [your app]</h1>
+        <h1 className={styles.heading}>COD Form for Shopify</h1>
         <p className={styles.text}>
-          A tagline about [your app] that describes your value proposition.
+          Add a fast cash-on-delivery order form to your product pages with
+          Algerian wilaya/commune shipping rates and Ecotrack carrier sync.
         </p>
         {showForm && (
           <Form className={styles.form} method="post">
@@ -45,18 +46,22 @@ export default function App() {
         )}
         <ul className={styles.list}>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Customizable COD form</strong>. Arabic RTL, French, and
+            English support with product variant rows and custom fields.
           </li>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Wilaya &amp; stop-desk pricing</strong>. Automatic shipping
+            rates and commune validation per wilaya.
           </li>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Ecotrack carrier integration</strong>. Upload confirmed
+            orders, print labels, and sync delivery statuses to Shopify.
           </li>
         </ul>
+        <p style={{ marginTop: 24, fontSize: 13 }}>
+          <a href="/privacy">Privacy Policy</a> &middot;{" "}
+          <a href="/support">Support</a>
+        </p>
       </div>
     </div>
   );
