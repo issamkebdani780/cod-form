@@ -69,12 +69,26 @@ model CodOrder {
   customerName   String
   phone          String
   wilayaCode     Int
+  wilayaName     String   @default("")
   commune        String
   address        String
+  productTitle   String   @default("")
+  variantTitle   String   @default("")
+  quantity       Int      @default(1)
   deliveryType   String
-  total          Int
+  shipping       Int      @default(0)
+  total            Int
+  note             String    @default("")
+  carrier          String    @default("")
+  trackingNumber   String    @default("")
+  carrierStatus    String    @default("")
+  carrierValidated Boolean   @default(false)
+  labelPrinted     Boolean   @default(false)
+  sentToCarrierAt  DateTime?
+  lastSyncedAt     DateTime?
   createdAt      DateTime @default(now())
   @@index([shop, createdAt])
+  @@index([shop, status])
 }
 
 model Blocked {

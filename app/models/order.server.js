@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import {
+  MANUAL_ORDER_STATUSES,
+  VALID_ORDER_STATUSES,
+} from "../lib/orders";
+import {
   communeAllowed,
   communeHasDesk,
   compileShipping,
@@ -12,7 +16,6 @@ const PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
 
 // The same phone number cannot place a second order within this window
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
-
 
 export class OrderError extends Error {
   constructor(code, detail) {
@@ -143,9 +146,11 @@ export async function createCodOrder({ admin, shop, input, ip }) {
     query CodVariant($id: ID!) {
       productVariant(id: $id) {
         id
+        title
         availableForSale
         product {
           id
+          title
         }
       }
       shop {
@@ -161,6 +166,9 @@ export async function createCodOrder({ admin, shop, input, ip }) {
   }
   if (!variant.availableForSale) throw new OrderError("unavailable");
   const currencyCode = variantJson.data.shop.currencyCode;
+  const productTitle = clean(variant.product.title, 200);
+  const rawVariantTitle = clean(variant.title, 120);
+  const variantTitle = rawVariantTitle === "Default Title" ? "" : rawVariantTitle;
 
   // 5. shipping price, from the merchant's delivery settings (never from the browser)
   //    - nothing set up yet          -> free shipping (the app is not configured)
@@ -294,12 +302,170 @@ export async function createCodOrder({ admin, shop, input, ip }) {
       customerName: name,
       phone,
       wilayaCode,
+      wilayaName,
       commune,
       address,
+      productTitle,
+      variantTitle,
+      quantity,
       deliveryType,
+      shipping,
       total: Math.round(Number(created.totalPriceSet.shopMoney.amount)),
+      note: clean(orderNote, 500),
     },
   });
 
   return { orderId: created.id, orderName: created.name };
+}
+
+/**
+ * Lists COD orders for the admin Orders page with search, filters, pagination,
+ * and per-status counts.
+ */
+export async function listOrders({
+  shop,
+  q = "",
+  status = "",
+  wilayaCode = 0,
+  deliveryType = "",
+  page = 1,
+  pageSize = 25,
+}) {
+  const safePageSize = Math.min(100, Math.max(1, Number(pageSize) || 25));
+  const safePage = Math.max(1, Number(page) || 1);
+
+  const where = { shop };
+
+  if (VALID_ORDER_STATUSES.includes(status)) {
+    where.status = status;
+  }
+
+  const wilayaNum = Number(wilayaCode);
+  if (Number.isInteger(wilayaNum) && wilayaNum > 0) {
+    where.wilayaCode = wilayaNum;
+  }
+
+  if (deliveryType === "home" || deliveryType === "desk") {
+    where.deliveryType = deliveryType;
+  }
+
+  const query = String(q || "").trim().slice(0, 100);
+  if (query) {
+    const digits = query.replace(/\D/g, "");
+    // Note: with PostgreSQL, add mode: "insensitive" to contains filters.
+    const or = [
+      { orderName: { contains: query } },
+      { customerName: { contains: query } },
+      { phone: { contains: query } },
+      { commune: { contains: query } },
+      { wilayaName: { contains: query } },
+      { productTitle: { contains: query } },
+    ];
+    if (digits && digits !== query) {
+      or.push({ phone: { contains: digits } });
+    }
+    where.OR = or;
+  }
+
+  const [totalCount, orders, grouped] = await Promise.all([
+    prisma.codOrder.count({ where }),
+    prisma.codOrder.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (safePage - 1) * safePageSize,
+      take: safePageSize,
+    }),
+    prisma.codOrder.groupBy({
+      by: ["status"],
+      where: { shop },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const statusCounts = { all: 0 };
+  for (const s of VALID_ORDER_STATUSES) statusCounts[s] = 0;
+  for (const row of grouped) {
+    statusCounts.all += row._count._all;
+    statusCounts[row.status] = row._count._all;
+  }
+
+  return {
+    orders,
+    totalCount,
+    statusCounts,
+    page: safePage,
+    pageSize: safePageSize,
+  };
+}
+
+/**
+ * Updates the status of a COD order belonging to the given shop.
+ */
+export async function updateOrderStatus({ shop, id, status }) {
+  if (!MANUAL_ORDER_STATUSES.includes(status)) {
+    throw new OrderError("status", "Invalid order status");
+  }
+  const existing = await prisma.codOrder.findFirst({
+    where: { id: String(id || ""), shop },
+    select: { id: true, trackingNumber: true },
+  });
+  if (!existing) return false;
+  if (existing.trackingNumber) {
+    throw new OrderError(
+      "status",
+      "Order is already with the delivery company. Use Manage to update or cancel it.",
+    );
+  }
+  await prisma.codOrder.update({
+    where: { id: existing.id },
+    data: { status },
+  });
+  return true;
+}
+
+/**
+ * Deletes an order from Shopify (via orderDelete) and removes its CodOrder row.
+ */
+export async function deleteCodOrder({ admin, shop, id }) {
+  const order = await prisma.codOrder.findFirst({
+    where: { id: String(id || ""), shop },
+  });
+  if (!order) return { ok: false, error: "Order not found." };
+  if (order.trackingNumber) {
+    return {
+      ok: false,
+      error: "Delete the parcel from the delivery company first.",
+    };
+  }
+
+  if (order.shopifyOrderId) {
+    const res = await admin.graphql(
+      `#graphql
+      mutation CodDeleteOrder($orderId: ID!) {
+        orderDelete(orderId: $orderId) {
+          deletedId
+          userErrors {
+            field
+            message
+          }
+        }
+      }`,
+      { variables: { orderId: order.shopifyOrderId } },
+    );
+    const json = await res.json();
+    const gqlErrors = json.errors ?? [];
+    const userErrors = json.data?.orderDelete?.userErrors ?? [];
+    if (gqlErrors.length > 0 || userErrors.length > 0) {
+      return {
+        ok: false,
+        error:
+          userErrors[0]?.message ||
+          gqlErrors[0]?.message ||
+          "Shopify could not delete this order.",
+      };
+    }
+  }
+
+  await prisma.codOrder.delete({ where: { id: order.id } });
+  return { ok: true, message: `Order ${order.orderName} deleted.` };
 }

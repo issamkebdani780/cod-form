@@ -200,6 +200,66 @@ export function buildLocations(wilayas, communes) {
     .filter((w) => w.communes.length > 0);
 }
 
+function formatValidationErrors(errors) {
+  if (!errors || typeof errors !== "object") return "";
+  return Object.values(errors)
+    .flat()
+    .filter(Boolean)
+    .join(" ");
+}
+
+function extractApiError(data, status) {
+  if (!data || typeof data !== "object") {
+    return `Carrier API returned HTTP ${status}`;
+  }
+  const fieldErrors = formatValidationErrors(data.errors);
+  if (fieldErrors) return fieldErrors;
+  if (data.message) return String(data.message);
+  return `Carrier API returned HTTP ${status}`;
+}
+
+// Seconds (or an HTTP date) from the Retry-After header, as milliseconds.
+function retryAfterMs(response, attempt) {
+  const header = response.headers?.get?.("retry-after");
+  const seconds = Number(header);
+  if (header && Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds, 60) * 1000;
+  }
+  const date = header ? Date.parse(header) : NaN;
+  if (Number.isFinite(date)) {
+    return Math.min(Math.max(date - Date.now(), 0), 60000);
+  }
+  return attempt * 4000;
+}
+
+function buildCreatePayload(order) {
+  const base = order.variantTitle
+    ? `${order.productTitle} (${order.variantTitle})`
+    : order.productTitle || "Order item";
+  // "quantite" is only read by the carrier for stock orders (stock=1), so the
+  // quantity goes in the product label for the driver to see
+  const quantity = Number(order.quantity || 1);
+  const productLabel = quantity > 1 ? `${base} x${quantity}` : base;
+
+  const payload = {
+    reference: String(order.orderName || order.id).replace(/^#/, ""),
+    nom_client: order.customerName,
+    telephone: order.phone,
+    adresse: order.address || order.commune,
+    commune: order.commune,
+    code_wilaya: Number(order.wilayaCode),
+    montant: Number(order.total),
+    produit: productLabel.slice(0, 255),
+    type: 1,
+    stop_desk: order.deliveryType === "desk" ? 1 : 0,
+  };
+
+  if (order.postalCode) payload.code_postal = order.postalCode;
+  if (order.note) payload.remarque = String(order.note).slice(0, 255);
+  if (order.fragile !== undefined) payload.fragile = order.fragile ? 1 : 0;
+  return payload;
+}
+
 /* ---------------------------------------------------------------------- client */
 
 export function createEcotrackClient({
@@ -217,14 +277,22 @@ export function createEcotrackClient({
   let hostChecked = false;
 
   // the company allows 50 requests per minute: wait and retry on "429"
-  async function request(path, query) {
+  async function request(
+    path,
+    query,
+    { method = "GET", body, accept, allowRedirect = false } = {},
+  ) {
     if (!hostChecked) {
       await assertPublicHost(host, lookup);
       hostChecked = true;
     }
     const url = new URL(base + path);
     for (const [key, value] of Object.entries(query || {})) {
-      url.searchParams.set(key, value);
+      if (Array.isArray(value)) {
+        for (const item of value) url.searchParams.append(key, String(item));
+      } else if (value !== undefined && value !== null && value !== "") {
+        url.searchParams.set(key, String(value));
+      }
     }
 
     let response;
@@ -233,11 +301,13 @@ export function createEcotrackClient({
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         response = await doFetch(url.toString(), {
-          method: "GET",
+          method,
           headers: {
-            Accept: "application/json",
+            Accept: accept || "application/json",
             Authorization: `Bearer ${token}`,
+            ...(body ? { "Content-Type": "application/json" } : {}),
           },
+          body: body ? JSON.stringify(body) : undefined,
           redirect: "manual",
           signal: controller.signal,
         });
@@ -247,15 +317,27 @@ export function createEcotrackClient({
         clearTimeout(timer);
       }
       if (response.status === 429 && attempt < 4) {
-        await wait(attempt * 4000);
+        await wait(retryAfterMs(response, attempt));
         continue;
       }
       break;
     }
-    if (response.status >= 300 && response.status < 400) {
+    if (!allowRedirect && response.status >= 300 && response.status < 400) {
       throw new CarrierError("redirect");
     }
     return response;
+  }
+
+  async function requestJson(method, path, { query, body } = {}) {
+    const response = await request(path, query, { method, body });
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { ok: response.ok, status: response.status, data, raw: text };
   }
 
   async function getJson(path, query) {
@@ -329,6 +411,305 @@ export function createEcotrackClient({
         }
       }
       return all;
+    },
+
+    /* ---------------------------------------------------- order operations */
+
+    async createOrder(order) {
+      const res = await requestJson("POST", "/api/v1/create/order", {
+        body: buildCreatePayload(order),
+      });
+      if (res.ok && res.data?.success === true && res.data?.tracking) {
+        return { ok: true, tracking: String(res.data.tracking) };
+      }
+      return {
+        ok: false,
+        error: extractApiError(res.data, res.status),
+        code: res.data?.error ?? null,
+      };
+    },
+
+    async createOrders(orders) {
+      const keyed = {};
+      orders.forEach((order, index) => {
+        keyed[String(index)] = buildCreatePayload(order);
+      });
+      const res = await requestJson("POST", "/api/v1/create/orders", {
+        body: { orders: keyed },
+      });
+      const resultsMap = res.data?.results;
+      if (!res.ok || !resultsMap || typeof resultsMap !== "object") {
+        return {
+          ok: false,
+          error: extractApiError(res.data, res.status),
+          results: {},
+        };
+      }
+      const parsed = {};
+      for (const [ref, entry] of Object.entries(resultsMap)) {
+        if (entry?.success === true && entry?.tracking) {
+          parsed[ref] = { ok: true, tracking: String(entry.tracking) };
+        } else {
+          const msg =
+            formatValidationErrors(entry) || entry?.message || "Failed";
+          parsed[ref] = { ok: false, error: msg };
+        }
+      }
+      return { ok: true, results: parsed };
+    },
+
+    async updateOrder(tracking, patch) {
+      const res = await requestJson("POST", "/api/v1/update/order", {
+        query: { tracking, ...patch },
+      });
+      if (res.ok && res.data?.success === true) {
+        return { ok: true, message: res.data.message || "Commande modifiée" };
+      }
+      return {
+        ok: false,
+        error: extractApiError(res.data, res.status),
+        code: res.data?.error ?? null,
+      };
+    },
+
+    async deleteOrder(tracking) {
+      const res = await requestJson("DELETE", "/api/v1/delete/order", {
+        query: { tracking },
+      });
+      const succeeded =
+        res.ok &&
+        res.data?.success !== false &&
+        !res.data?.error &&
+        !res.data?.errors;
+      if (succeeded) {
+        return {
+          ok: true,
+          message: res.data?.message || "Commande supprimée",
+        };
+      }
+      return {
+        ok: false,
+        error: extractApiError(res.data, res.status),
+        code: res.data?.error ?? null,
+      };
+    },
+
+    async validOrder(tracking, askCollection = 0) {
+      const res = await requestJson("POST", "/api/v1/valid/order", {
+        query: { tracking, ask_collection: askCollection ? 1 : 0 },
+      });
+      if (res.ok && res.data?.success === true) {
+        return { ok: true, message: res.data.message || "Commande expédiée" };
+      }
+      return { ok: false, error: extractApiError(res.data, res.status) };
+    },
+
+    // answers { "returned": "success" } or { "returned": "fail" }
+    async validReturns(trackings) {
+      const res = await requestJson("POST", "/api/v1/valid/returns", {
+        body: { trackings: trackings.filter(Boolean) },
+      });
+      if (res.ok && res.data?.returned === "success") {
+        return { ok: true, message: "Retours validés" };
+      }
+      return {
+        ok: false,
+        error:
+          res.data?.returned === "fail"
+            ? "No eligible parcel found (already received or not returned yet)."
+            : extractApiError(res.data, res.status),
+      };
+    },
+
+    async getOrderLabel(tracking) {
+      let response = await request(
+        "/api/v1/get/order/label",
+        { tracking, api_token: token },
+        {
+          accept: "application/pdf, application/json",
+          allowRedirect: true,
+        },
+      );
+
+      // Some Ecotrack carriers redirect /get/order/label to a signed PDF URL.
+      // Follow at most one HTTPS redirect after verifying the target host is public.
+      if (response.status >= 300 && response.status < 400) {
+        const loc = response.headers.get("location");
+        if (!loc) return { ok: false, error: "Label redirect missing location." };
+        const target = new URL(loc, base);
+        normalizeBaseUrl(target.origin);
+        await assertPublicHost(target.hostname, lookup);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          response = await doFetch(target.toString(), {
+            method: "GET",
+            headers: {
+              Accept: "application/pdf, application/json",
+              ...(target.hostname === host
+                ? { Authorization: `Bearer ${token}` }
+                : {}),
+            },
+            redirect: "manual",
+            signal: controller.signal,
+          });
+        } catch {
+          return { ok: false, error: "Could not download label PDF." };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      const contentType = response.headers.get("content-type") || "";
+      if (!response.ok) {
+        const text = await response.text();
+        let data = null;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch {
+          data = null;
+        }
+        return { ok: false, error: extractApiError(data, response.status) };
+      }
+      if (contentType.includes("application/json")) {
+        const data = await response.json();
+        if (data?.pdf) {
+          return {
+            ok: true,
+            contentType: "application/pdf",
+            bytes: Buffer.from(data.pdf, "base64"),
+          };
+        }
+        return { ok: false, error: extractApiError(data, response.status) };
+      }
+      return {
+        ok: true,
+        contentType: contentType || "application/pdf",
+        bytes: Buffer.from(await response.arrayBuffer()),
+      };
+    },
+
+    async addMaj(tracking, content) {
+      const res = await requestJson("POST", "/api/v1/add/maj", {
+        query: { tracking, content: String(content || "").slice(0, 255) },
+      });
+      if (res.ok && res.data?.success === true) {
+        return { ok: true, message: res.data.message || "Mise à jour ajoutée" };
+      }
+      return { ok: false, error: extractApiError(res.data, res.status) };
+    },
+
+    async getMaj(tracking) {
+      const res = await requestJson("GET", "/api/v1/get/maj", {
+        query: { tracking },
+      });
+      if (res.ok && Array.isArray(res.data)) {
+        return { ok: true, items: res.data };
+      }
+      return {
+        ok: false,
+        error: extractApiError(res.data, res.status),
+        items: [],
+      };
+    },
+
+    async askForOrderReturn(tracking) {
+      const res = await requestJson("POST", "/api/v1/ask/for/order/return", {
+        query: { tracking },
+      });
+      if (res.ok && res.data?.success === true) {
+        return { ok: true, message: res.data.message || "Retour demandé" };
+      }
+      return {
+        ok: false,
+        error: extractApiError(res.data, res.status),
+        code: res.data?.error ?? null,
+      };
+    },
+
+    async getTrackingInfo(tracking) {
+      const res = await requestJson("GET", "/api/v1/get/tracking/info", {
+        query: { tracking },
+      });
+      if (res.ok && res.data && !res.data.errors) {
+        return { ok: true, info: res.data };
+      }
+      return { ok: false, error: extractApiError(res.data, res.status) };
+    },
+
+    async getTrackingsInfo(trackings) {
+      const list = trackings.filter(Boolean);
+      const res = await requestJson("GET", "/api/v1/get/trackings/info", {
+        query: { "trackings[]": list },
+      });
+      if (res.ok && res.data && !res.data.errors) {
+        return { ok: true, data: res.data };
+      }
+      return { ok: false, error: extractApiError(res.data, res.status) };
+    },
+
+    async getOrders({ page = 1, startDate, endDate, tracking } = {}) {
+      const res = await requestJson("GET", "/api/v1/get/orders", {
+        query: {
+          page,
+          start_date: startDate,
+          end_date: endDate,
+          tracking,
+        },
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: extractApiError(res.data, res.status),
+          orders: [],
+        };
+      }
+      const rows = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray(res.data?.data)
+          ? res.data.data
+          : [];
+      return { ok: true, orders: rows };
+    },
+
+    async getOrdersStatus(trackings, statusFilter = "") {
+      const list = trackings.filter(Boolean);
+      if (list.length === 0) return { ok: true, statuses: {} };
+
+      const res = await requestJson("GET", "/api/v1/get/orders/status", {
+        query: {
+          api_token: token,
+          trackings: list.join(","),
+          ...(statusFilter ? { status: statusFilter } : {}),
+        },
+      });
+
+      if (
+        res.ok &&
+        res.data?.data &&
+        typeof res.data.data === "object" &&
+        !Array.isArray(res.data.data)
+      ) {
+        const statuses = {};
+        for (const tracking of list) {
+          const entry = res.data.data[tracking];
+          if (entry?.status) {
+            statuses[tracking] = String(entry.status).trim();
+          }
+        }
+        return { ok: true, statuses };
+      }
+
+      // fallback: /api/v1/get/orders?tracking=... one parcel at a time
+      // (slow because of the rate limit, so only for small batches)
+      const statuses = {};
+      for (const tracking of list.slice(0, 20)) {
+        const single = await this.getOrders({ tracking });
+        if (!single.ok) return { ok: false, error: single.error, statuses };
+        const match = single.orders.find((r) => r.tracking === tracking);
+        if (match?.status) statuses[tracking] = String(match.status).trim();
+      }
+      return { ok: true, statuses };
     },
   };
 }

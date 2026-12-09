@@ -21,7 +21,7 @@ api_version = "2027-01"
   topics = [ "app/uninstalled" ]
 
 [access_scopes]
-scopes = "read_products,write_orders,write_app_proxy"
+scopes = "read_products,write_orders,write_app_proxy,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders"
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]
