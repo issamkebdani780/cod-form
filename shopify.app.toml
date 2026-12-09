@@ -29,7 +29,7 @@ api_version = "2027-01"
   ]
 
 [access_scopes]
-scopes = "read_products,write_orders,write_app_proxy,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders"
+scopes = "read_products,write_orders,write_app_proxy,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_order_edits,write_order_edits"
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]

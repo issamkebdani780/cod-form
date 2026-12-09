@@ -469,3 +469,393 @@ export async function deleteCodOrder({ admin, shop, id }) {
   await prisma.codOrder.delete({ where: { id: order.id } });
   return { ok: true, message: `Order ${order.orderName} deleted.` };
 }
+
+/**
+ * Loads the current variant, quantity, and all available variants for an order's
+ * product from Shopify so the merchant can swap variants in EditOrderModal.
+ */
+export async function getOrderVariantOptions({ admin, shop, id }) {
+  const order = await prisma.codOrder.findFirst({
+    where: { id: String(id || ""), shop },
+    select: { id: true, shopifyOrderId: true, quantity: true },
+  });
+  if (!order || !order.shopifyOrderId) {
+    return { ok: false, error: "Order not found." };
+  }
+
+  const res = await admin.graphql(
+    `#graphql
+    query CodOrderLineVariants($id: ID!) {
+      order(id: $id) {
+        lineItems(first: 10) {
+          nodes {
+            id
+            quantity
+            variant {
+              id
+              title
+              product {
+                id
+                title
+                variants(first: 50) {
+                  nodes {
+                    id
+                    title
+                    availableForSale
+                    price
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }`,
+    { variables: { id: order.shopifyOrderId } },
+  );
+  const json = await res.json();
+  const lineItem = json.data?.order?.lineItems?.nodes?.find((li) => li.variant);
+  if (!lineItem?.variant?.product) {
+    return { ok: false, error: "Could not load product variants from Shopify." };
+  }
+
+  return {
+    ok: true,
+    currentVariantId: lineItem.variant.id,
+    currentQuantity: lineItem.quantity || order.quantity || 1,
+    variants: lineItem.variant.product.variants.nodes.map((v) => ({
+      id: v.id,
+      title: v.title === "Default Title" ? "Default" : v.title,
+      available: Boolean(v.availableForSale),
+      price: v.price,
+    })),
+  };
+}
+
+async function editOrderLineVariant(admin, orderId, newVariantId, newQty) {
+  try {
+    const beginRes = await admin.graphql(
+      `#graphql
+      mutation CodOrderEditBegin($id: ID!) {
+        orderEditBegin(id: $id) {
+          calculatedOrder {
+            id
+            lineItems(first: 20) {
+              nodes {
+                id
+                quantity
+                variant {
+                  id
+                }
+              }
+            }
+          }
+          userErrors {
+            field
+            message
+          }
+        }
+      }`,
+      { variables: { id: orderId } },
+    );
+    const beginJson = await beginRes.json();
+    const beginErrors =
+      beginJson.errors ?? beginJson.data?.orderEditBegin?.userErrors ?? [];
+    const calc = beginJson.data?.orderEditBegin?.calculatedOrder;
+    if (!calc || beginErrors.length > 0) {
+      return {
+        ok: false,
+        error:
+          beginErrors[0]?.message || "Could not start order edit in Shopify.",
+      };
+    }
+
+    const currentItem = calc.lineItems.nodes.find((li) => li.variant?.id);
+    if (!currentItem) {
+      return { ok: false, error: "Order line item not found in Shopify." };
+    }
+
+    const variantChanged =
+      newVariantId && currentItem.variant.id !== newVariantId;
+    const qtyChanged = currentItem.quantity !== newQty;
+    if (!variantChanged && !qtyChanged) {
+      return { ok: true, changed: false };
+    }
+
+    if (variantChanged) {
+      const removeRes = await admin.graphql(
+        `#graphql
+        mutation CodOrderEditRemove($id: ID!, $lineItemId: ID!) {
+          orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: 0) {
+            userErrors {
+              message
+            }
+          }
+        }`,
+        { variables: { id: calc.id, lineItemId: currentItem.id } },
+      );
+      const removeJson = await removeRes.json();
+      const removeErr =
+        removeJson.errors?.[0]?.message ||
+        removeJson.data?.orderEditSetQuantity?.userErrors?.[0]?.message;
+      if (removeErr) return { ok: false, error: removeErr };
+
+      const addRes = await admin.graphql(
+        `#graphql
+        mutation CodOrderEditAdd($id: ID!, $variantId: ID!, $quantity: Int!) {
+          orderEditAddVariant(
+            id: $id
+            variantId: $variantId
+            quantity: $quantity
+            allowDuplicates: false
+          ) {
+            userErrors {
+              message
+            }
+          }
+        }`,
+        { variables: { id: calc.id, variantId: newVariantId, quantity: newQty } },
+      );
+      const addJson = await addRes.json();
+      const addErr =
+        addJson.errors?.[0]?.message ||
+        addJson.data?.orderEditAddVariant?.userErrors?.[0]?.message;
+      if (addErr) return { ok: false, error: addErr };
+    } else if (qtyChanged) {
+      const qtyRes = await admin.graphql(
+        `#graphql
+        mutation CodOrderEditQty($id: ID!, $lineItemId: ID!, $quantity: Int!) {
+          orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: $quantity) {
+            userErrors {
+              message
+            }
+          }
+        }`,
+        {
+          variables: { id: calc.id, lineItemId: currentItem.id, quantity: newQty },
+        },
+      );
+      const qtyJson = await qtyRes.json();
+      const qtyErr =
+        qtyJson.errors?.[0]?.message ||
+        qtyJson.data?.orderEditSetQuantity?.userErrors?.[0]?.message;
+      if (qtyErr) return { ok: false, error: qtyErr };
+    }
+
+    const commitRes = await admin.graphql(
+      `#graphql
+      mutation CodOrderEditCommit($id: ID!) {
+        orderEditCommit(
+          id: $id
+          notifyCustomer: false
+          staffNote: "Updated via COD Form"
+        ) {
+          order {
+            id
+            totalPriceSet {
+              shopMoney {
+                amount
+              }
+            }
+          }
+          userErrors {
+            message
+          }
+        }
+      }`,
+      { variables: { id: calc.id } },
+    );
+    const commitJson = await commitRes.json();
+    const commitErr =
+      commitJson.errors?.[0]?.message ||
+      commitJson.data?.orderEditCommit?.userErrors?.[0]?.message;
+    if (commitErr) return { ok: false, error: commitErr };
+
+    const newTotal =
+      commitJson.data?.orderEditCommit?.order?.totalPriceSet?.shopMoney?.amount;
+    return {
+      ok: true,
+      changed: true,
+      total: newTotal !== undefined ? Math.round(Number(newTotal)) : null,
+    };
+  } catch (error) {
+    const msg = error?.message || "Could not edit order variant in Shopify.";
+    if (/write_order_edits/i.test(msg)) {
+      return {
+        ok: false,
+        error:
+          "Missing write_order_edits permission. Restart shopify app dev and accept the updated app permissions in Shopify Admin.",
+      };
+    }
+    return { ok: false, error: msg };
+  }
+}
+
+/**
+ * Updates an order's customer/shipping/note/variant info in Shopify
+ * and syncs the changes to our CodOrder record.
+ */
+export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
+  const order = await prisma.codOrder.findFirst({
+    where: { id: String(id || ""), shop },
+  });
+  if (!order) return { ok: false, error: "Order not found." };
+
+  const customerName = clean(input.customerName, 100);
+  if (!customerName) return { ok: false, error: "Full name is required." };
+
+  const phone = normalizePhone(input.phone);
+  if (!phone) {
+    return {
+      ok: false,
+      error: "Invalid phone number (use an Algerian mobile 05/06/07).",
+    };
+  }
+
+  const wilayaCode = Number(input.wilayaCode) || 0;
+  if (!wilayaCode) return { ok: false, error: "Select a wilaya." };
+  const wilayaName = clean(input.wilayaName, 80);
+
+  const commune = clean(input.commune, 80);
+  if (!commune) return { ok: false, error: "Select a commune." };
+
+  const address = clean(input.address, 300);
+  const note = clean(input.note, 500);
+  const deliveryType = input.deliveryType === "desk" ? "desk" : "home";
+  const newVariantId = clean(input.variantId, 120);
+  const originalVariantId = clean(input.originalVariantId, 120);
+  const newVariantTitle = clean(input.variantTitle, 120);
+  const newQuantity = Math.min(
+    99,
+    Math.max(1, parseInt(input.quantity, 10) || order.quantity || 1),
+  );
+  const originalQuantity = Number(input.originalQuantity) || order.quantity || 1;
+  const lineNeedsEdit =
+    Boolean(newVariantId) &&
+    (newVariantId !== originalVariantId || newQuantity !== originalQuantity);
+
+  let editedTotal = null;
+  let lineEdited = false;
+  if (order.shopifyOrderId && lineNeedsEdit) {
+    const editRes = await editOrderLineVariant(
+      admin,
+      order.shopifyOrderId,
+      newVariantId,
+      newQuantity,
+    );
+    if (!editRes.ok) {
+      return { ok: false, error: editRes.error };
+    }
+    lineEdited = editRes.changed;
+    editedTotal = editRes.total ?? null;
+  }
+
+  let shopifyWarning = "";
+  if (order.shopifyOrderId) {
+    const [firstName, ...lastNames] = customerName.split(/\s+/);
+    const shopifyPhone = toE164(phone);
+    const customAttributes = [
+      { key: "wilaya_code", value: String(wilayaCode) },
+      { key: "wilaya", value: wilayaName },
+      { key: "commune", value: commune },
+      { key: "delivery_type", value: deliveryType },
+    ];
+    const shippingAddress = {
+      firstName,
+      lastName: lastNames.join(" ") || "-",
+      address1: address || commune,
+      address2: wilayaName,
+      city: commune,
+      countryCode: "DZ",
+      phone: shopifyPhone,
+    };
+
+    const runOrderUpdate = async (inputPayload) => {
+      const res = await admin.graphql(
+        `#graphql
+        mutation CodOrderUpdate($input: OrderInput!) {
+          orderUpdate(input: $input) {
+            order {
+              id
+            }
+            userErrors {
+              field
+              message
+            }
+          }
+        }`,
+        { variables: { input: inputPayload } },
+      );
+      return res.json();
+    };
+
+    let json = await runOrderUpdate({
+      id: order.shopifyOrderId,
+      note,
+      shippingAddress,
+      customAttributes,
+    });
+    let gqlErrors = json.errors ?? [];
+    let userErrors = json.data?.orderUpdate?.userErrors ?? [];
+
+    // Dev stores without Algeria enabled in Shopify Markets reject shippingAddress
+    // updates with "Country/region not supported". Fall back to updating note & attributes.
+    if (
+      userErrors.length > 0 &&
+      /country|region/i.test(userErrors[0]?.message || "")
+    ) {
+      json = await runOrderUpdate({
+        id: order.shopifyOrderId,
+        note,
+        customAttributes,
+      });
+      gqlErrors = json.errors ?? [];
+      userErrors = json.data?.orderUpdate?.userErrors ?? [];
+      if (gqlErrors.length === 0 && userErrors.length === 0) {
+        shopifyWarning =
+          "Enable Algeria in Shopify Settings → Markets to also update the shipping address in Shopify.";
+      }
+    }
+
+    if (gqlErrors.length > 0 || userErrors.length > 0) {
+      return {
+        ok: false,
+        error:
+          userErrors[0]?.message ||
+          gqlErrors[0]?.message ||
+          "Shopify could not update this order.",
+      };
+    }
+  }
+
+  await prisma.codOrder.update({
+    where: { id: order.id },
+    data: {
+      customerName,
+      phone,
+      wilayaCode,
+      wilayaName,
+      commune,
+      address,
+      deliveryType,
+      note,
+      ...(lineEdited
+        ? {
+            variantTitle:
+              newVariantTitle === "Default" || newVariantTitle === "Default Title"
+                ? ""
+                : newVariantTitle,
+            quantity: newQuantity,
+            ...(editedTotal !== null ? { total: editedTotal } : {}),
+          }
+        : {}),
+    },
+  });
+
+  return {
+    ok: true,
+    message: shopifyWarning
+      ? `Order ${order.orderName} updated (${shopifyWarning})`
+      : `Order ${order.orderName} updated in Shopify.`,
+  };
+}

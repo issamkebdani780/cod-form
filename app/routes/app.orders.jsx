@@ -12,9 +12,11 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import {
   deleteCodOrder,
+  getOrderVariantOptions,
   listOrders,
   OrderError,
   updateOrderStatus,
+  updateShopifyAndCodOrder,
 } from "../models/order.server";
 import { getCarrierSummary } from "../models/carrier.server";
 import { loadShippingContext } from "../models/shipping.server";
@@ -280,6 +282,41 @@ export const action = async ({ request }) => {
     const res = await deleteCodOrder({ admin, shop: session.shop, id });
     if (!res.ok) return { ok: false, error: res.error };
     return { ok: true, message: res.message };
+  }
+
+  if (intent === "order_edit_options") {
+    const res = await getOrderVariantOptions({
+      admin,
+      shop: session.shop,
+      id,
+    });
+    if (!res.ok) return { ok: false, error: res.error };
+    return { ok: true, options: res };
+  }
+
+  if (intent === "edit_order") {
+    const res = await updateShopifyAndCodOrder({
+      admin,
+      shop: session.shop,
+      id,
+      input: {
+        customerName: String(form.get("customerName") || ""),
+        phone: String(form.get("phone") || ""),
+        wilayaCode: String(form.get("wilayaCode") || ""),
+        wilayaName: String(form.get("wilayaName") || ""),
+        commune: String(form.get("commune") || ""),
+        address: String(form.get("address") || ""),
+        deliveryType: String(form.get("deliveryType") || ""),
+        note: String(form.get("note") || ""),
+        variantId: String(form.get("variantId") || ""),
+        originalVariantId: String(form.get("originalVariantId") || ""),
+        variantTitle: String(form.get("variantTitle") || ""),
+        quantity: String(form.get("quantity") || ""),
+        originalQuantity: String(form.get("originalQuantity") || ""),
+      },
+    });
+    if (!res.ok) return { ok: false, error: res.error };
+    return { ok: true, closed: true, message: res.message };
   }
 
   if (intent === "carrier_details") {
@@ -887,7 +924,307 @@ function CarrierModal({ order, wilayas, onClose }) {
   );
 }
 
-function OrderRow({ order, currencyCode, carrierConnected, onManage }) {
+function EditOrderModal({ order, wilayas, onClose }) {
+  const fetcher = useFetcher();
+  const optionsFetcher = useFetcher();
+  const shopify = useAppBridge();
+  const [form, setForm] = useState({
+    customerName: order.customerName,
+    phone: order.phone,
+    wilayaCode: String(order.wilayaCode),
+    commune: order.commune,
+    address: order.address || order.commune,
+    deliveryType: order.deliveryType,
+    note: order.note,
+    variantId: "",
+    variantTitle: order.variantTitle,
+    quantity: String(order.quantity || 1),
+  });
+
+  useEffect(() => {
+    optionsFetcher.submit(
+      { intent: "order_edit_options", id: order.id },
+      { method: "POST" },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.id]);
+
+  useEffect(() => {
+    const opts = optionsFetcher.data?.options;
+    if (opts?.ok) {
+      setForm((f) => ({
+        ...f,
+        variantId: opts.currentVariantId || "",
+        quantity: String(opts.currentQuantity || f.quantity || 1),
+      }));
+    }
+  }, [optionsFetcher.data]);
+
+  useEffect(() => {
+    const data = fetcher.data;
+    if (!data) return;
+    if (data.ok) {
+      shopify.toast.show(data.message || "Updated in Shopify");
+      if (data.closed) onClose();
+    } else if (data.ok === false) {
+      shopify.toast.show(data.error || "Could not update order", {
+        isError: true,
+      });
+    }
+  }, [fetcher.data, shopify, onClose]);
+
+  const selectedWilaya = wilayas.find(
+    (w) => String(w.code) === String(form.wilayaCode),
+  );
+  const communeOptions =
+    form.deliveryType === "desk" && selectedWilaya?.desk?.length
+      ? selectedWilaya.desk
+      : selectedWilaya?.communes || [];
+  const variants = optionsFetcher.data?.options?.variants || [];
+  const loadingVariants = optionsFetcher.state !== "idle" && !variants.length;
+  const busy = fetcher.state !== "idle";
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 9999,
+        background: "rgba(0,0,0,0.45)",
+        display: "flex",
+        alignItems: "flex-start",
+        justifyContent: "center",
+        padding: 20,
+        overflowY: "auto",
+      }}
+    >
+      <div
+        style={{
+          background: "#fff",
+          borderRadius: 10,
+          maxWidth: 600,
+          width: "100%",
+          padding: 20,
+          boxShadow: "0 12px 32px rgba(0,0,0,0.2)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            borderBottom: "1px solid #e1e3e5",
+            paddingBottom: 12,
+            marginBottom: 16,
+          }}
+        >
+          <strong style={{ fontSize: 16 }}>
+            Edit {order.orderName} in Shopify
+          </strong>
+          <button type="button" style={controlStyle} onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 10,
+            marginBottom: 16,
+          }}
+        >
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>Full name</div>
+            <input
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.customerName}
+              onChange={(e) =>
+                setForm({ ...form, customerName: e.target.value })
+              }
+            />
+          </label>
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>Phone</div>
+            <input
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
+          </label>
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>Wilaya</div>
+            <select
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.wilayaCode}
+              onChange={(e) => {
+                const nextCode = e.target.value;
+                const nextW = wilayas.find(
+                  (w) => String(w.code) === String(nextCode),
+                );
+                const nextList =
+                  form.deliveryType === "desk" && nextW?.desk?.length
+                    ? nextW.desk
+                    : nextW?.communes || [];
+                setForm({
+                  ...form,
+                  wilayaCode: nextCode,
+                  commune: nextList[0] || "",
+                });
+              }}
+            >
+              {wilayas.map((w) => (
+                <option key={w.code} value={w.code}>
+                  {String(w.code).padStart(2, "0")} - {w.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>Commune</div>
+            <select
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.commune}
+              onChange={(e) => setForm({ ...form, commune: e.target.value })}
+            >
+              {form.commune && !communeOptions.includes(form.commune) && (
+                <option value={form.commune}>{form.commune}</option>
+              )}
+              {communeOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>Address</div>
+            <input
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+            />
+          </label>
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>Shipping method</div>
+            <select
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.deliveryType}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                const nextList =
+                  nextType === "desk" && selectedWilaya?.desk?.length
+                    ? selectedWilaya.desk
+                    : selectedWilaya?.communes || [];
+                const keepCommune = nextList.includes(form.commune)
+                  ? form.commune
+                  : nextList[0] || "";
+                setForm({
+                  ...form,
+                  deliveryType: nextType,
+                  commune: keepCommune,
+                });
+              }}
+            >
+              <option value="home">Home delivery</option>
+              <option value="desk">Stop desk</option>
+            </select>
+          </label>
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>
+              Variant {order.productTitle ? `(${order.productTitle})` : ""}
+            </div>
+            <select
+              style={{ ...controlStyle, width: "100%" }}
+              disabled={loadingVariants || variants.length === 0}
+              value={form.variantId}
+              onChange={(e) => {
+                const picked = variants.find((v) => v.id === e.target.value);
+                setForm({
+                  ...form,
+                  variantId: e.target.value,
+                  variantTitle: picked?.title || "",
+                });
+              }}
+            >
+              {loadingVariants ? (
+                <option value="">Loading variants...</option>
+              ) : variants.length === 0 ? (
+                <option value="">
+                  {order.variantTitle || "Default variant"}
+                </option>
+              ) : (
+                variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.title} ({v.price})
+                    {!v.available ? " - Out of stock" : ""}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <label style={{ fontSize: 12 }}>
+            <div style={{ marginBottom: 4 }}>Quantity</div>
+            <input
+              type="number"
+              min="1"
+              max="99"
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.quantity}
+              onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+            />
+          </label>
+          <label style={{ fontSize: 12, gridColumn: "1 / -1" }}>
+            <div style={{ marginBottom: 4 }}>Note</div>
+            <input
+              style={{ ...controlStyle, width: "100%" }}
+              value={form.note}
+              onChange={(e) => setForm({ ...form, note: e.target.value })}
+            />
+          </label>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button type="button" style={controlStyle} onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            style={{
+              ...controlStyle,
+              background: "#111",
+              color: "#fff",
+              borderColor: "#111",
+            }}
+            onClick={() =>
+              fetcher.submit(
+                {
+                  intent: "edit_order",
+                  id: order.id,
+                  ...form,
+                  originalVariantId:
+                    optionsFetcher.data?.options?.currentVariantId || "",
+                  originalQuantity: String(
+                    optionsFetcher.data?.options?.currentQuantity ||
+                      order.quantity ||
+                      1,
+                  ),
+                  wilayaName: selectedWilaya?.name || "",
+                },
+                { method: "POST" },
+              )
+            }
+          >
+            {busy ? "Saving..." : "Save to Shopify"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OrderRow({ order, currencyCode, carrierConnected, onManage, onEdit }) {
   const fetcher = useFetcher();
   const shopify = useAppBridge();
   const busy = fetcher.state !== "idle";
@@ -1056,34 +1393,19 @@ function OrderRow({ order, currencyCode, carrierConnected, onManage }) {
               </button>
             </div>
           </div>
-        ) : !carrierConnected ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <s-link href="/app/shipping">Connect carrier</s-link>
-            <button
-              type="button"
-              style={{ ...miniBtnStyle, color: "#b91c1c" }}
-              disabled={busy}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    `Delete ${order.orderName} from Shopify and the app?`,
-                  )
-                ) {
-                  fetcher.submit(
-                    { intent: "delete_order", id: order.id },
-                    { method: "POST" },
-                  );
-                }
-              }}
-            >
-              Delete
-            </button>
-          </div>
         ) : (
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ color: "#8c9196", fontSize: 12 }}>
-              Select &ldquo;Upload to delivery&rdquo;
-            </span>
+            {!carrierConnected && (
+              <s-link href="/app/shipping">Connect carrier</s-link>
+            )}
+            <button
+              type="button"
+              style={miniBtnStyle}
+              disabled={busy}
+              onClick={() => onEdit(order)}
+            >
+              Edit
+            </button>
             <button
               type="button"
               style={{ ...miniBtnStyle, color: "#b91c1c" }}
@@ -1128,7 +1450,9 @@ export default function Orders() {
   const shopify = useAppBridge();
   const [searchInput, setSearchInput] = useState(filters.q);
   const [managedId, setManagedId] = useState(null);
+  const [editingId, setEditingId] = useState(null);
   const managedOrder = orders.find((o) => o.id === managedId) || null;
+  const editingOrder = orders.find((o) => o.id === editingId) || null;
 
   useEffect(() => {
     setSearchInput(filters.q);
@@ -1180,6 +1504,7 @@ export default function Orders() {
         <>
           <s-button
             slot="primary-action"
+            variant="primary"
             disabled={bulkBusy}
             onClick={() =>
               bulkFetcher.submit(
@@ -1333,6 +1658,7 @@ export default function Orders() {
                       currencyCode={currencyCode}
                       carrierConnected={carrierConnected}
                       onManage={(o) => setManagedId(o.id)}
+                      onEdit={(o) => setEditingId(o.id)}
                     />
                   ))}
                 </tbody>
@@ -1379,6 +1705,14 @@ export default function Orders() {
           order={managedOrder}
           wilayas={wilayas}
           onClose={() => setManagedId(null)}
+        />
+      )}
+
+      {editingOrder && (
+        <EditOrderModal
+          order={editingOrder}
+          wilayas={wilayas}
+          onClose={() => setEditingId(null)}
         />
       )}
     </s-page>

@@ -563,6 +563,7 @@ export default function TemplateBuilder() {
 
       <s-button
         slot="primary-action"
+        variant="primary"
         onClick={save}
         {...(saving ? { loading: true } : {})}
       >
