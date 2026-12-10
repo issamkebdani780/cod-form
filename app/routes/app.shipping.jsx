@@ -24,6 +24,7 @@ import {
   saveSettings,
 } from "../models/shipping.server";
 import { DEFAULT_SETTINGS, parsePrice } from "../lib/shippingRules";
+import { getOfferSettings } from "../models/offers.server";
 import { CarrierCard } from "../components/shipping/CarrierCard";
 import { WilayaRatesTable } from "../components/shipping/WilayaRatesTable";
 import { PSelect, PSwitch, PTextField } from "../components/PolarisControls";
@@ -60,16 +61,23 @@ function carrierMessage(error) {
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
-  const [carrier, settings, rates] = await Promise.all([
+  const [carrier, settings, rates, offers] = await Promise.all([
     getCarrierSummary(shop),
     getSettings(shop),
     getRates(shop),
+    getOfferSettings(shop),
   ]);
+  const freeShippingTiers = offers.quantityOffers.enabled
+    ? offers.quantityOffers.tiers
+        .filter((t) => t.freeShipping)
+        .map((t) => `${t.quantity}x`)
+    : [];
   return {
     carrier,
     defaultSource: carrier ? null : getDefaultShippingSource(),
     settings,
     rates,
+    freeShippingTiers,
     knownCarriers: listCarrierPresets().map(({ id, name }) => ({ id, name })),
     firstTime: !carrier && !settings.exists,
   };
@@ -431,12 +439,35 @@ function DeliveryOptions({ source, settings, rates }) {
 /* -------------------------------------------------------------------- page */
 
 export default function ShippingPage() {
-  const { carrier, defaultSource, settings, rates, knownCarriers, firstTime } =
-    useLoaderData();
+  const {
+    carrier,
+    defaultSource,
+    settings,
+    rates,
+    freeShippingTiers,
+    knownCarriers,
+    firstTime,
+  } = useLoaderData();
   const source = carrier || defaultSource;
 
   return (
     <s-page heading="Shipping & delivery">
+      {freeShippingTiers.length > 0 && (
+        <s-section>
+          <s-banner
+            tone="info"
+            heading="Free shipping override active in Smart Offers"
+          >
+            Your Quantity Breaks currently unlock{" "}
+            <strong>Free Shipping</strong> for tier(s):{" "}
+            <strong>{freeShippingTiers.join(", ")}</strong>. Customers picking
+            those tiers will see Free Shipping instead of the wilaya rate below.
+            <s-button slot="secondary-action" href="/app/offers">
+              Edit Smart Offers
+            </s-button>
+          </s-banner>
+        </s-section>
+      )}
       <CarrierCard
         carrier={carrier}
         knownCarriers={knownCarriers}
