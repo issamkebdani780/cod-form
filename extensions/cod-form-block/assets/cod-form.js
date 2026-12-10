@@ -1094,146 +1094,19 @@
       });
       form.appendChild(honeypot);
 
-      // Quantity Break Offer Cards
-      if (qtyOffers) {
+      function buildQuantityOffersBlock() {
+        if (!qtyOffers) return null;
         offersBox = el("div", { class: "cod-offers-box" });
-        form.appendChild(offersBox);
         renderQuantityOffers();
+        return offersBox;
       }
 
-      // Fields
-      (config.elements || [])
-        .filter(function (item) {
-          return item.visible;
-        })
-        .forEach(function (item) {
-          if (item.type === "variant" && variants.length < 2) return;
-
-          var wrap = el("div", {
-            class:
-              "cod-field" +
-              (item.type === "quantity" ? " cod-qty-field" : ""),
-          });
-          var label = el("label", { class: "cod-label", text: item.label });
-          if (item.required) {
-            label.appendChild(el("span", { class: "cod-star", text: " *" }));
-          }
-          wrap.appendChild(label);
-
-          var control;
-          var placeholder = item.placeholder || "";
-
-          if (item.type === "text") {
-            control = el("input", {
-              type: "text",
-              placeholder: placeholder,
-              autocomplete: item.id === "name" ? "name" : "off",
-            });
-          } else if (item.type === "phone") {
-            control = el("input", {
-              type: "tel",
-              inputmode: "numeric",
-              placeholder: placeholder,
-              autocomplete: "tel",
-              dir: "ltr",
-            });
-          } else if (item.type === "textarea") {
-            control = el("textarea", { rows: "3", placeholder: placeholder });
-          } else if (item.type === "number") {
-            control = el("input", {
-              type: "text",
-              inputmode: "decimal",
-              placeholder: placeholder,
-              autocomplete: "off",
-              dir: "ltr",
-            });
-          } else if (item.type === "select") {
-            control = el("select", {}, [
-              el("option", { value: "", text: placeholder }),
-            ]);
-            (item.options || []).forEach(function (option) {
-              control.appendChild(
-                el("option", { value: option, text: option }),
-              );
-            });
-            control.selectedIndex = 0;
-          } else if (item.type === "radio" || item.type === "checkboxes") {
-            control = buildChoices(item);
-          } else if (item.type === "checkbox") {
-            wrap.removeChild(label);
-            control = buildSingleCheckbox(item);
-          } else if (item.type === "image") {
-            control = buildImagePicker(item);
-          } else if (item.type === "wilaya") {
-            control = el("select", {}, [
-              el("option", { value: "", text: placeholder }),
-            ]);
-            locations
-              .filter(function (w) {
-                if (!hasRates) return true;
-                var r = rates[w.code];
-                if (!r) return false;
-                if (r.home !== null && r.home !== undefined) return true;
-                return (
-                  r.desk !== null &&
-                  r.desk !== undefined &&
-                  (w.desk || []).length > 0
-                );
-              })
-              .forEach(function (w) {
-                control.appendChild(
-                  el("option", {
-                    value: String(w.code),
-                    text: String(w.code).padStart(2, "0") + " — " + w.name,
-                  }),
-                );
-              });
-            control.selectedIndex = 0;
-            control.addEventListener("change", fillCommunes);
-          } else if (item.type === "commune") {
-            communePlaceholder = placeholder;
-            control = el("select", { disabled: "disabled" }, [
-              el("option", { value: "", text: placeholder }),
-            ]);
-            control.addEventListener("change", renderDelivery);
-          } else if (item.type === "delivery") {
-            if (!hasRates || !(globalHome && globalDesk)) return;
-            deliveryBox = el("div", { class: "cod-delivery" });
-            wrap.appendChild(deliveryBox);
-            form.appendChild(wrap);
-            return;
-          } else if (item.type === "variant") {
-            if (optionsUsable) {
-              var multiple = optionNames.length > 1;
-              if (multiple) wrap.removeChild(label);
-              wrap.appendChild(buildOptionRows(multiple));
-            } else {
-              wrap.appendChild(buildVariantPills());
-            }
-            form.appendChild(wrap);
-            return;
-          } else if (item.type === "quantity") {
-            if (qtyOffers) return;
-            wrap.appendChild(buildQuantity());
-            form.appendChild(wrap);
-            return;
-          } else {
-            return;
-          }
-
-          control.addEventListener("focus", markCheckoutStart);
-          fields[item.id] = control;
-          errors[item.id] = el("div", { class: "cod-error" });
-          wrap.appendChild(control);
-          wrap.appendChild(errors[item.id]);
-          form.appendChild(wrap);
-        });
-
-      // 1-Click Order Bump Upsell Card
-      if (upsellCfg) {
+      function buildUpsellBlock() {
+        if (!upsellCfg) return null;
         var upCalc = calcUpsellCents();
         var upBox = el("label", {
-          class: "cod-upsell-card" + (state.upsellAccepted ? " is-selected" : ""),
+          class:
+            "cod-upsell-card" + (state.upsellAccepted ? " is-selected" : ""),
         });
         var upPill = el("span", {
           class: "cod-upsell-pill",
@@ -1307,13 +1180,17 @@
         upBodyChildren.push(
           el("div", { class: "cod-upsell-side" }, upSideChildren),
         );
-        upBox.appendChild(el("div", { class: "cod-upsell-head" }, upHeadChildren));
-        upBox.appendChild(el("div", { class: "cod-upsell-body" }, upBodyChildren));
-        form.appendChild(upBox);
+        upBox.appendChild(
+          el("div", { class: "cod-upsell-head" }, upHeadChildren),
+        );
+        upBox.appendChild(
+          el("div", { class: "cod-upsell-body" }, upBodyChildren),
+        );
+        return upBox;
       }
 
-      // Promo Code Input
-      if (promosCfg) {
+      function buildPromoBlock() {
+        if (!promosCfg) return null;
         var promoInput = el("input", {
           type: "text",
           placeholder: promosCfg.placeholder || "PROMO",
@@ -1326,7 +1203,10 @@
           class: "cod-promo-btn",
           text: t.applyPromo,
           onclick: function () {
-            var entered = promoInput.value.trim().toUpperCase().replace(/\s+/g, "");
+            var entered = promoInput.value
+              .trim()
+              .toUpperCase()
+              .replace(/\s+/g, "");
             if (!entered) {
               state.promoCode = "";
               state.promoApplied = null;
@@ -1360,18 +1240,216 @@
             }
             state.promoCode = found.code;
             state.promoApplied = found;
-            promoFeedback.textContent = "✓ " + t.promoApplied + " (" + found.code + ")";
+            promoFeedback.textContent =
+              "✓ " + t.promoApplied + " (" + found.code + ")";
             promoFeedback.className = "cod-promo-feedback is-ok";
             updateTotal();
           },
         });
-        form.appendChild(
-          el("div", { class: "cod-promo-wrap" }, [
-            el("div", { class: "cod-promo-row" }, [promoInput, promoBtn]),
-            promoFeedback,
-          ]),
-        );
+        return el("div", { class: "cod-promo-wrap" }, [
+          el("div", { class: "cod-promo-row" }, [promoInput, promoBtn]),
+          promoFeedback,
+        ]);
       }
+
+      // Bucket Smart Offer blocks by merchant-configured form position
+      var visibleElements = (config.elements || []).filter(function (item) {
+        return item && item.visible;
+      });
+      var knownElementIds = {};
+      visibleElements.forEach(function (item) {
+        knownElementIds[item.id] = true;
+      });
+
+      var offerSlots = { top: [], before_summary: [], after_summary: [] };
+      var offerAfterField = {};
+      var offerSpecs = [];
+      if (qtyOffers) {
+        offerSpecs.push({
+          position: qtyOffers.position || "top",
+          order: qtyOffers.order != null ? Number(qtyOffers.order) : 10,
+          defaultIdx: 0,
+          build: buildQuantityOffersBlock,
+        });
+      }
+      if (upsellCfg) {
+        offerSpecs.push({
+          position: upsellCfg.position || "before_summary",
+          order: upsellCfg.order != null ? Number(upsellCfg.order) : 20,
+          defaultIdx: 1,
+          build: buildUpsellBlock,
+        });
+      }
+      if (promosCfg) {
+        offerSpecs.push({
+          position: promosCfg.position || "before_summary",
+          order: promosCfg.order != null ? Number(promosCfg.order) : 30,
+          defaultIdx: 2,
+          build: buildPromoBlock,
+        });
+      }
+      offerSpecs.sort(function (a, b) {
+        return a.order - b.order || a.defaultIdx - b.defaultIdx;
+      });
+      offerSpecs.forEach(function (spec) {
+        var pos = String(spec.position || "");
+        if (pos === "top") {
+          offerSlots.top.push(spec);
+        } else if (pos === "after_summary") {
+          offerSlots.after_summary.push(spec);
+        } else if (pos.indexOf("after:") === 0) {
+          var targetId = pos.slice(6);
+          if (knownElementIds[targetId]) {
+            if (!offerAfterField[targetId]) offerAfterField[targetId] = [];
+            offerAfterField[targetId].push(spec);
+          } else {
+            offerSlots.before_summary.push(spec);
+          }
+        } else {
+          offerSlots.before_summary.push(spec);
+        }
+      });
+
+      function appendOfferSlot(list) {
+        (list || []).forEach(function (spec) {
+          var node = spec.build();
+          if (node) form.appendChild(node);
+        });
+      }
+
+      // Top-positioned offers (default: Quantity Breaks)
+      appendOfferSlot(offerSlots.top);
+
+      function appendField(item) {
+        if (item.type === "variant" && variants.length < 2) return;
+
+        var wrap = el("div", {
+          class:
+            "cod-field" + (item.type === "quantity" ? " cod-qty-field" : ""),
+        });
+        var label = el("label", { class: "cod-label", text: item.label });
+        if (item.required) {
+          label.appendChild(el("span", { class: "cod-star", text: " *" }));
+        }
+        wrap.appendChild(label);
+
+        var control;
+        var placeholder = item.placeholder || "";
+
+        if (item.type === "text") {
+          control = el("input", {
+            type: "text",
+            placeholder: placeholder,
+            autocomplete: item.id === "name" ? "name" : "off",
+          });
+        } else if (item.type === "phone") {
+          control = el("input", {
+            type: "tel",
+            inputmode: "numeric",
+            placeholder: placeholder,
+            autocomplete: "tel",
+            dir: "ltr",
+          });
+        } else if (item.type === "textarea") {
+          control = el("textarea", { rows: "3", placeholder: placeholder });
+        } else if (item.type === "number") {
+          control = el("input", {
+            type: "text",
+            inputmode: "decimal",
+            placeholder: placeholder,
+            autocomplete: "off",
+            dir: "ltr",
+          });
+        } else if (item.type === "select") {
+          control = el("select", {}, [
+            el("option", { value: "", text: placeholder }),
+          ]);
+          (item.options || []).forEach(function (option) {
+            control.appendChild(
+              el("option", { value: option, text: option }),
+            );
+          });
+          control.selectedIndex = 0;
+        } else if (item.type === "radio" || item.type === "checkboxes") {
+          control = buildChoices(item);
+        } else if (item.type === "checkbox") {
+          wrap.removeChild(label);
+          control = buildSingleCheckbox(item);
+        } else if (item.type === "image") {
+          control = buildImagePicker(item);
+        } else if (item.type === "wilaya") {
+          control = el("select", {}, [
+            el("option", { value: "", text: placeholder }),
+          ]);
+          locations
+            .filter(function (w) {
+              if (!hasRates) return true;
+              var r = rates[w.code];
+              if (!r) return false;
+              if (r.home !== null && r.home !== undefined) return true;
+              return (
+                r.desk !== null &&
+                r.desk !== undefined &&
+                (w.desk || []).length > 0
+              );
+            })
+            .forEach(function (w) {
+              control.appendChild(
+                el("option", {
+                  value: String(w.code),
+                  text: String(w.code).padStart(2, "0") + " — " + w.name,
+                }),
+              );
+            });
+          control.selectedIndex = 0;
+          control.addEventListener("change", fillCommunes);
+        } else if (item.type === "commune") {
+          communePlaceholder = placeholder;
+          control = el("select", { disabled: "disabled" }, [
+            el("option", { value: "", text: placeholder }),
+          ]);
+          control.addEventListener("change", renderDelivery);
+        } else if (item.type === "delivery") {
+          if (!hasRates || !(globalHome && globalDesk)) return;
+          deliveryBox = el("div", { class: "cod-delivery" });
+          wrap.appendChild(deliveryBox);
+          form.appendChild(wrap);
+          return;
+        } else if (item.type === "variant") {
+          if (optionsUsable) {
+            var multiple = optionNames.length > 1;
+            if (multiple) wrap.removeChild(label);
+            wrap.appendChild(buildOptionRows(multiple));
+          } else {
+            wrap.appendChild(buildVariantPills());
+          }
+          form.appendChild(wrap);
+          return;
+        } else if (item.type === "quantity") {
+          if (qtyOffers) return;
+          wrap.appendChild(buildQuantity());
+          form.appendChild(wrap);
+          return;
+        } else {
+          return;
+        }
+
+        control.addEventListener("focus", markCheckoutStart);
+        fields[item.id] = control;
+        errors[item.id] = el("div", { class: "cod-error" });
+        wrap.appendChild(control);
+        wrap.appendChild(errors[item.id]);
+        form.appendChild(wrap);
+      }
+
+      // Fields + any offer blocks placed directly after specific fields
+      visibleElements.forEach(function (item) {
+        appendField(item);
+        appendOfferSlot(offerAfterField[item.id]);
+      });
+
+      // Offers placed before Order Summary (default: 1-Click Upsell, Promo Code)
+      appendOfferSlot(offerSlots.before_summary);
 
       // Order summary box
       if (summaryCfg.enabled !== false) {
@@ -1409,6 +1487,9 @@
         );
         form.appendChild(summaryBox);
       }
+
+      // Offers placed after Order Summary (right above Submit button)
+      appendOfferSlot(offerSlots.after_summary);
 
       var message = el("div", { class: "cod-message", role: "alert" });
       submitBtn = el("button", {

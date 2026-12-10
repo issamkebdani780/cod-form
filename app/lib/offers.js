@@ -2,8 +2,39 @@
 // schema & calculation helpers. Keep free of server-only imports so both
 // server-side pricing validation and Admin UI live previews match 100%.
 
+export const DEFAULT_OFFER_POSITIONS = {
+  quantityOffers: { position: "top", order: 10 },
+  upsell: { position: "before_summary", order: 20 },
+  promos: { position: "before_summary", order: 30 },
+};
+
+export const OFFER_BLOCK_KEYS = ["quantityOffers", "upsell", "promos"];
+
+const AFTER_FIELD_RE = /^after:[a-zA-Z0-9_-]{1,64}$/;
+
+export function sanitizeOfferPosition(raw, fallback = "before_summary") {
+  const val = String(raw || "").trim();
+  if (
+    val === "top" ||
+    val === "before_summary" ||
+    val === "after_summary" ||
+    AFTER_FIELD_RE.test(val)
+  ) {
+    return val;
+  }
+  return fallback;
+}
+
+export function sanitizeOfferOrder(raw, fallback = 20) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1000, Math.round(n)));
+}
+
 export const DEFAULT_QUANTITY_OFFERS = {
   enabled: false,
+  position: DEFAULT_OFFER_POSITIONS.quantityOffers.position,
+  order: DEFAULT_OFFER_POSITIONS.quantityOffers.order,
   heading: "اختر العرض المناسب لك",
   tiers: [
     {
@@ -44,6 +75,8 @@ export const DEFAULT_QUANTITY_OFFERS = {
 
 export const FR_QUANTITY_OFFERS = {
   enabled: true,
+  position: DEFAULT_OFFER_POSITIONS.quantityOffers.position,
+  order: DEFAULT_OFFER_POSITIONS.quantityOffers.order,
   heading: "Choisissez votre offre",
   tiers: [
     {
@@ -84,6 +117,8 @@ export const FR_QUANTITY_OFFERS = {
 
 export const DEFAULT_UPSELL = {
   enabled: false,
+  position: DEFAULT_OFFER_POSITIONS.upsell.position,
+  order: DEFAULT_OFFER_POSITIONS.upsell.order,
   heading: "عرض خاص لإضافة قطعة ثانية",
   badge: "خصم حصري",
   description: "أضف هذا المنتج لطلبك الآن بخصم خاص بدون مصاريف توصيل إضافية!",
@@ -100,6 +135,8 @@ export const DEFAULT_UPSELL = {
 
 export const DEFAULT_PROMOS = {
   enabled: false,
+  position: DEFAULT_OFFER_POSITIONS.promos.position,
+  order: DEFAULT_OFFER_POSITIONS.promos.order,
   placeholder: "أدخل كود التخفيض (اختياري)",
   codes: [],
 };
@@ -231,5 +268,173 @@ export function evaluatePromoCode({ rawCode, subtotal, promos }) {
     discount,
     freeShipping,
     promo: match,
+  };
+}
+
+export function getVisibleFormFields(formElements, offers) {
+  const qtyBreaksOn = Boolean(offers?.quantityOffers?.enabled);
+  return (Array.isArray(formElements) ? formElements : []).filter(
+    (el) => el && el.visible && !(el.type === "quantity" && qtyBreaksOn),
+  );
+}
+
+/**
+ * Builds the ordered list of form sections (visible fields, Smart Offer blocks,
+ * and Order Summary anchor) matching the exact storefront render order.
+ */
+export function buildFormLayoutItems(formElements, offers) {
+  const visibleFields = getVisibleFormFields(formElements, offers);
+  const visibleIds = new Set(visibleFields.map((f) => f.id));
+
+  const offerEntries = OFFER_BLOCK_KEYS.map((key, defaultIdx) => {
+    const cfg = offers?.[key] || {};
+    const def = DEFAULT_OFFER_POSITIONS[key];
+    return {
+      kind: "offer",
+      key,
+      enabled: Boolean(cfg.enabled),
+      position: sanitizeOfferPosition(cfg.position, def.position),
+      order: sanitizeOfferOrder(cfg.order, def.order),
+      defaultIdx,
+    };
+  }).sort((a, b) => a.order - b.order || a.defaultIdx - b.defaultIdx);
+
+  const buckets = {
+    top: [],
+    before_summary: [],
+    after_summary: [],
+  };
+  const afterField = {};
+
+  for (const entry of offerEntries) {
+    if (entry.position === "top") {
+      buckets.top.push(entry);
+    } else if (entry.position === "after_summary") {
+      buckets.after_summary.push(entry);
+    } else if (entry.position.startsWith("after:")) {
+      const targetId = entry.position.slice("after:".length);
+      if (visibleIds.has(targetId)) {
+        if (!afterField[targetId]) afterField[targetId] = [];
+        afterField[targetId].push(entry);
+      } else {
+        buckets.before_summary.push(entry);
+      }
+    } else {
+      buckets.before_summary.push(entry);
+    }
+  }
+
+  const items = [...buckets.top];
+  for (const field of visibleFields) {
+    items.push({
+      kind: "field",
+      id: field.id,
+      type: field.type,
+      label: field.label || field.id,
+    });
+    if (afterField[field.id]) {
+      items.push(...afterField[field.id]);
+    }
+  }
+  items.push(...buckets.before_summary);
+  items.push({ kind: "anchor", id: "summary", label: "Order summary" });
+  items.push(...buckets.after_summary);
+  return items;
+}
+
+/**
+ * Converts a reordered layout list back into position + order values on offers.
+ */
+export function applyLayoutItemsToOffers(items, offers) {
+  let lastFieldIndex = -1;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i]?.kind === "field") lastFieldIndex = i;
+  }
+
+  let lastFieldId = null;
+  let seenSummary = false;
+  const slotCounts = {};
+  const updates = {};
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item) continue;
+    if (item.kind === "field") {
+      lastFieldId = item.id;
+      continue;
+    }
+    if (item.kind === "anchor" && item.id === "summary") {
+      seenSummary = true;
+      continue;
+    }
+    if (item.kind === "offer") {
+      let position;
+      if (seenSummary) {
+        position = "after_summary";
+      } else if (lastFieldIndex === -1) {
+        position = "before_summary";
+      } else if (lastFieldId === null) {
+        position = "top";
+      } else if (i > lastFieldIndex) {
+        position = "before_summary";
+      } else {
+        position = `after:${lastFieldId}`;
+      }
+      slotCounts[position] = (slotCounts[position] || 0) + 1;
+      updates[item.key] = {
+        position,
+        order: slotCounts[position] * 10,
+      };
+    }
+  }
+
+  return {
+    ...offers,
+    quantityOffers: {
+      ...offers.quantityOffers,
+      ...(updates.quantityOffers || {}),
+    },
+    upsell: {
+      ...offers.upsell,
+      ...(updates.upsell || {}),
+    },
+    promos: {
+      ...offers.promos,
+      ...(updates.promos || {}),
+    },
+  };
+}
+
+/**
+ * Moves a Smart Offer block up (delta = -1) or down (delta = +1) by one slot
+ * inside the unified form layout.
+ */
+export function moveOfferBlock(formElements, offers, blockKey, delta) {
+  const items = buildFormLayoutItems(formElements, offers);
+  const idx = items.findIndex(
+    (item) => item.kind === "offer" && item.key === blockKey,
+  );
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= items.length) return offers;
+  const next = [...items];
+  [next[idx], next[target]] = [next[target], next[idx]];
+  return applyLayoutItemsToOffers(next, offers);
+}
+
+export function resetOfferPositions(offers) {
+  return {
+    ...offers,
+    quantityOffers: {
+      ...offers.quantityOffers,
+      ...DEFAULT_OFFER_POSITIONS.quantityOffers,
+    },
+    upsell: {
+      ...offers.upsell,
+      ...DEFAULT_OFFER_POSITIONS.upsell,
+    },
+    promos: {
+      ...offers.promos,
+      ...DEFAULT_OFFER_POSITIONS.promos,
+    },
   };
 }

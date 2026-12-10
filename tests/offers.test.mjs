@@ -1,12 +1,20 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_PROMOS,
   DEFAULT_QUANTITY_OFFERS,
+  DEFAULT_UPSELL,
+  buildFormLayoutItems,
   computeQuantityOffer,
   computeUpsellPrice,
   evaluatePromoCode,
+  moveOfferBlock,
   normalizePromoCode,
+  resetOfferPositions,
+  sanitizeOfferOrder,
+  sanitizeOfferPosition,
 } from "../app/lib/offers.js";
+import { normalizeOffers, toPublicOffers } from "../app/models/offers.server.js";
 
 describe("Smart Offers — Quantity Breaks", () => {
   const enabledOffers = { ...DEFAULT_QUANTITY_OFFERS, enabled: true };
@@ -144,5 +152,155 @@ describe("Smart Offers — Promo Codes", () => {
       promos: { ...promos, enabled: false },
     });
     assert.equal(off.valid, false);
+  });
+});
+
+describe("Smart Offers — Form Placement & Reordering", () => {
+  const sampleElements = [
+    { id: "name", type: "text", label: "Full name", visible: true },
+    { id: "phone", type: "phone", label: "Phone", visible: true },
+    { id: "wilaya", type: "wilaya", label: "Wilaya", visible: true },
+    { id: "commune", type: "commune", label: "Commune", visible: false },
+    { id: "quantity", type: "quantity", label: "Quantity", visible: true },
+  ];
+
+  const baseOffers = () => ({
+    quantityOffers: { ...DEFAULT_QUANTITY_OFFERS, enabled: true },
+    upsell: { ...DEFAULT_UPSELL, enabled: true, variantId: "gid://shopify/ProductVariant/1" },
+    promos: {
+      ...DEFAULT_PROMOS,
+      enabled: true,
+      codes: [{ code: "DZ10", type: "percent", value: 10, minSubtotal: 0, enabled: true }],
+    },
+  });
+
+  const idsOf = (items) =>
+    items.map((x) => (x.kind === "offer" ? `offer:${x.key}` : `${x.kind}:${x.id}`));
+
+  it("sanitizes position and order values safely", () => {
+    assert.equal(sanitizeOfferPosition("top"), "top");
+    assert.equal(sanitizeOfferPosition("after:phone"), "after:phone");
+    assert.equal(sanitizeOfferPosition("after_summary"), "after_summary");
+    assert.equal(sanitizeOfferPosition("after:bad space!", "top"), "top");
+    assert.equal(sanitizeOfferOrder(25), 25);
+    assert.equal(sanitizeOfferOrder("invalid", 10), 10);
+  });
+
+  it("builds default layout hiding quantity when Quantity Breaks are enabled", () => {
+    const items = buildFormLayoutItems(sampleElements, baseOffers());
+    assert.deepEqual(idsOf(items), [
+      "offer:quantityOffers",
+      "field:name",
+      "field:phone",
+      "field:wilaya",
+      "offer:upsell",
+      "offer:promos",
+      "anchor:summary",
+    ]);
+  });
+
+  it("moves offers smoothly with up/down arrows across offers, fields, and summary", () => {
+    let offers = baseOffers();
+
+    // Move promos UP above upsell (same slot, order swaps)
+    offers = moveOfferBlock(sampleElements, offers, "promos", -1);
+    assert.deepEqual(idsOf(buildFormLayoutItems(sampleElements, offers)), [
+      "offer:quantityOffers",
+      "field:name",
+      "field:phone",
+      "field:wilaya",
+      "offer:promos",
+      "offer:upsell",
+      "anchor:summary",
+    ]);
+    assert.equal(offers.promos.position, "before_summary");
+    assert.equal(offers.upsell.position, "before_summary");
+    assert.ok(offers.promos.order < offers.upsell.order);
+
+    // Move promos UP above wilaya -> placed after:phone
+    offers = moveOfferBlock(sampleElements, offers, "promos", -1);
+    assert.equal(offers.promos.position, "after:phone");
+    assert.deepEqual(idsOf(buildFormLayoutItems(sampleElements, offers)), [
+      "offer:quantityOffers",
+      "field:name",
+      "field:phone",
+      "offer:promos",
+      "field:wilaya",
+      "offer:upsell",
+      "anchor:summary",
+    ]);
+
+    // Move upsell DOWN below Order summary -> after_summary
+    offers = moveOfferBlock(sampleElements, offers, "upsell", 1);
+    assert.equal(offers.upsell.position, "after_summary");
+    assert.deepEqual(idsOf(buildFormLayoutItems(sampleElements, offers)), [
+      "offer:quantityOffers",
+      "field:name",
+      "field:phone",
+      "offer:promos",
+      "field:wilaya",
+      "anchor:summary",
+      "offer:upsell",
+    ]);
+
+    // Move quantityOffers DOWN below Full name -> after:name
+    offers = moveOfferBlock(sampleElements, offers, "quantityOffers", 1);
+    assert.equal(offers.quantityOffers.position, "after:name");
+    assert.deepEqual(idsOf(buildFormLayoutItems(sampleElements, offers)), [
+      "field:name",
+      "offer:quantityOffers",
+      "field:phone",
+      "offer:promos",
+      "field:wilaya",
+      "anchor:summary",
+      "offer:upsell",
+    ]);
+
+    // Reset restores defaults cleanly
+    const reset = resetOfferPositions(offers);
+    assert.equal(reset.quantityOffers.position, "top");
+    assert.equal(reset.upsell.position, "before_summary");
+    assert.equal(reset.promos.position, "before_summary");
+  });
+
+  it("falls back to before_summary when target field is hidden or deleted", () => {
+    const offers = baseOffers();
+    offers.upsell.position = "after:commune"; // commune is visible:false
+    const items = buildFormLayoutItems(sampleElements, offers);
+    const upIdx = items.findIndex((i) => i.kind === "offer" && i.key === "upsell");
+    const sumIdx = items.findIndex((i) => i.kind === "anchor" && i.id === "summary");
+    assert.ok(upIdx >= 0 && upIdx < sumIdx);
+  });
+
+  it("preserves position and order through normalizeOffers and toPublicOffers", () => {
+    const normalized = normalizeOffers({
+      quantityOffersJson: JSON.stringify({
+        ...DEFAULT_QUANTITY_OFFERS,
+        enabled: true,
+        position: "after:phone",
+        order: 15,
+      }),
+      upsellJson: JSON.stringify({
+        ...DEFAULT_UPSELL,
+        enabled: true,
+        variantId: "gid://shopify/ProductVariant/99",
+        position: "after_summary",
+        order: 10,
+      }),
+      promoCodesJson: JSON.stringify({
+        ...DEFAULT_PROMOS,
+        enabled: true,
+        position: "top",
+        order: 5,
+        codes: [{ code: "VIP10", type: "percent", value: 10, enabled: true }],
+      }),
+    });
+    const pub = toPublicOffers(normalized);
+    assert.equal(pub.quantityOffers.position, "after:phone");
+    assert.equal(pub.quantityOffers.order, 15);
+    assert.equal(pub.upsell.position, "after_summary");
+    assert.equal(pub.upsell.order, 10);
+    assert.equal(pub.promos.position, "top");
+    assert.equal(pub.promos.order, 5);
   });
 });

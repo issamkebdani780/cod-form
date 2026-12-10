@@ -1,9 +1,12 @@
 import prisma from "../db.server";
 import {
+  DEFAULT_OFFER_POSITIONS,
   DEFAULT_PROMOS,
   DEFAULT_QUANTITY_OFFERS,
   DEFAULT_UPSELL,
   normalizePromoCode,
+  sanitizeOfferOrder,
+  sanitizeOfferPosition,
 } from "../lib/offers";
 
 function safeParse(raw, fallback) {
@@ -74,6 +77,14 @@ export function normalizeOffers(row) {
 
   const quantityOffers = {
     enabled: Boolean(qRaw.enabled),
+    position: sanitizeOfferPosition(
+      qRaw.position,
+      DEFAULT_OFFER_POSITIONS.quantityOffers.position,
+    ),
+    order: sanitizeOfferOrder(
+      qRaw.order,
+      DEFAULT_OFFER_POSITIONS.quantityOffers.order,
+    ),
     heading: String(qRaw.heading || DEFAULT_QUANTITY_OFFERS.heading).slice(0, 80),
     tiers: cleanTiers(qRaw.tiers),
   };
@@ -82,6 +93,14 @@ export function normalizeOffers(row) {
     ...DEFAULT_UPSELL,
     ...uRaw,
     enabled: Boolean(uRaw.enabled),
+    position: sanitizeOfferPosition(
+      uRaw.position,
+      DEFAULT_OFFER_POSITIONS.upsell.position,
+    ),
+    order: sanitizeOfferOrder(
+      uRaw.order,
+      DEFAULT_OFFER_POSITIONS.upsell.order,
+    ),
     heading: String(uRaw.heading || DEFAULT_UPSELL.heading).slice(0, 100),
     badge: String(uRaw.badge || DEFAULT_UPSELL.badge).slice(0, 36),
     description: String(uRaw.description || DEFAULT_UPSELL.description).slice(
@@ -101,6 +120,14 @@ export function normalizeOffers(row) {
 
   const promos = {
     enabled: Boolean(pRaw.enabled),
+    position: sanitizeOfferPosition(
+      pRaw.position,
+      DEFAULT_OFFER_POSITIONS.promos.position,
+    ),
+    order: sanitizeOfferOrder(
+      pRaw.order,
+      DEFAULT_OFFER_POSITIONS.promos.order,
+    ),
     placeholder: String(pRaw.placeholder || DEFAULT_PROMOS.placeholder).slice(
       0,
       80,
@@ -163,6 +190,8 @@ export function toPublicOffers(offers) {
       offers.promos.enabled && activePromos.length > 0
         ? {
             enabled: true,
+            position: offers.promos.position,
+            order: offers.promos.order,
             placeholder: offers.promos.placeholder,
             codes: activePromos,
           }
