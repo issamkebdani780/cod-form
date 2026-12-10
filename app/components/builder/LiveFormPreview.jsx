@@ -51,7 +51,6 @@ const LABELS = {
 };
 
 export function LiveFormPreview({ config }) {
-  const [viewport, setViewport] = useState("mobile");
   const [delivery, setDelivery] = useState("home");
   const [qty, setQty] = useState(1);
 
@@ -92,53 +91,16 @@ export function LiveFormPreview({ config }) {
 
   return (
     <s-section heading="Live storefront preview">
-      <s-stack
-        direction="inline"
-        justifyContent="space-between"
-        alignItems="center"
-        paddingBlockEnd="small"
-      >
-        <s-stack direction="inline" gap="small-200">
-          <s-button
-            variant={viewport === "mobile" ? "primary" : "secondary"}
-            onClick={() => setViewport("mobile")}
-          >
-            Mobile
-          </s-button>
-          <s-button
-            variant={viewport === "desktop" ? "primary" : "secondary"}
-            onClick={() => setViewport("desktop")}
-          >
-            Desktop
-          </s-button>
-        </s-stack>
-        <s-badge tone="info">
-          {config.appearance === "popup" ? "Popup mode" : "Inline on page"}
-        </s-badge>
-      </s-stack>
-
       <div
+        dir={isRtl ? "rtl" : "ltr"}
         style={{
-          background: "#f3f4f6",
-          borderRadius: 12,
-          padding: 16,
-          display: "flex",
-          justifyContent: "center",
-          border: "1px solid #e5e7eb",
+          width: "100%",
+          fontFamily:
+            isRtl
+              ? '"Cairo", system-ui, -apple-system, sans-serif'
+              : 'system-ui, -apple-system, "Segoe UI", sans-serif',
         }}
       >
-        <div
-          dir={isRtl ? "rtl" : "ltr"}
-          style={{
-            width: "100%",
-            maxWidth: viewport === "mobile" ? 375 : 480,
-            transition: "max-width 0.2s ease",
-            fontFamily:
-              isRtl
-                ? '"Cairo", system-ui, -apple-system, sans-serif'
-                : 'system-ui, -apple-system, "Segoe UI", sans-serif',
-          }}
-        >
           {config.appearance === "popup" && (
             <div style={{ marginBottom: 12 }}>
               <button
@@ -638,7 +600,7 @@ export function LiveFormPreview({ config }) {
               )}
           </div>
 
-          {config.stickyBar?.enabled && viewport === "mobile" && (
+          {config.stickyBar?.enabled && (
             <div
               style={{
                 marginTop: 12,
@@ -673,7 +635,6 @@ export function LiveFormPreview({ config }) {
               </span>
             </div>
           )}
-        </div>
       </div>
     </s-section>
   );

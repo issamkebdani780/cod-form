@@ -116,14 +116,13 @@ export default function TemplateBuilder() {
   const [tab, setTab] = useState("presets");
   const [confirmAction, setConfirmAction] = useState(null); // null | "fields" | "styling" | "conversion" | "thanks" | "all"
   const [lastAddedId, setLastAddedId] = useState(null);
-  const [name, setName] = useState(template.name);
   const [config, setConfig] = useState(template.config);
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
-    JSON.stringify({ name: template.name, config: template.config }),
+    JSON.stringify(template.config),
   );
   const pendingSnapshot = useRef(savedSnapshot);
 
-  const currentSnapshot = JSON.stringify({ name, config });
+  const currentSnapshot = JSON.stringify(config);
   const dirty = currentSnapshot !== savedSnapshot;
   const saving = fetcher.state !== "idle";
   const saveBarId = "template-save-bar";
@@ -157,15 +156,13 @@ export default function TemplateBuilder() {
   const save = () => {
     pendingSnapshot.current = currentSnapshot;
     fetcher.submit(
-      { name, config: JSON.stringify(config) },
+      { name: template.name, config: JSON.stringify(config) },
       { method: "POST" },
     );
   };
 
   const discard = () => {
-    const s = JSON.parse(savedSnapshot);
-    setName(s.name);
-    setConfig(s.config);
+    setConfig(JSON.parse(savedSnapshot));
   };
 
   const setTop = (key, value) => setConfig((c) => ({ ...c, [key]: value }));
@@ -752,12 +749,6 @@ export default function TemplateBuilder() {
                     }
                   />
                 )}
-
-                <PTextField
-                  label="Internal template name"
-                  value={name}
-                  onChange={(val) => setName(val)}
-                />
               </s-stack>
             </s-section>
           )}
