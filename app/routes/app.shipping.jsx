@@ -26,6 +26,7 @@ import {
 import { DEFAULT_SETTINGS, parsePrice } from "../lib/shippingRules";
 import { CarrierCard } from "../components/shipping/CarrierCard";
 import { WilayaRatesTable } from "../components/shipping/WilayaRatesTable";
+import { PSelect, PSwitch, PTextField } from "../components/PolarisControls";
 
 /* ------------------------------------------------------------------ server */
 
@@ -356,16 +357,16 @@ function DeliveryOptions({ source, settings, rates }) {
           <s-box padding="base" border="base" borderRadius="base">
             <s-stack direction="block" gap="small">
               <s-text fontweight="semibold">Pricing mode</s-text>
-              <s-select
+              <PSelect
                 label="How shipping is calculated"
                 value={form.mode}
-                onChange={(e) => set({ mode: e.currentTarget.value })}
+                onChange={(val) => set({ mode: val })}
               >
                 <s-option value="province">
                   Price by wilaya (58 wilayas)
                 </s-option>
                 <s-option value="free">Free delivery nationwide</s-option>
-              </s-select>
+              </PSelect>
               <s-text tone="subdued" fontSize="small">
                 {form.mode === "free"
                   ? "Customers pay 0 DZD shipping across all active wilayas."
@@ -377,35 +378,35 @@ function DeliveryOptions({ source, settings, rates }) {
           <s-box padding="base" border="base" borderRadius="base">
             <s-stack direction="block" gap="small">
               <s-text fontweight="semibold">Available methods</s-text>
-              <s-switch
+              <PSwitch
                 label="Home delivery (À domicile)"
-                checked={form.homeEnabled || undefined}
-                onChange={(e) => set({ homeEnabled: e.currentTarget.checked })}
+                checked={form.homeEnabled}
+                onChange={(checked) => set({ homeEnabled: checked })}
               />
               {form.homeEnabled && (
-                <s-text-field
+                <PTextField
                   label="Custom home delivery label (optional)"
                   value={form.homeLabel}
                   maxlength={40}
                   placeholder="Leave blank to use form language default"
-                  onInput={(e) => set({ homeLabel: e.currentTarget.value })}
+                  onChange={(val) => set({ homeLabel: val })}
                 />
               )}
 
               <s-divider />
 
-              <s-switch
+              <PSwitch
                 label="Stop desk pickup (Point relais)"
-                checked={form.deskEnabled || undefined}
-                onChange={(e) => set({ deskEnabled: e.currentTarget.checked })}
+                checked={form.deskEnabled}
+                onChange={(checked) => set({ deskEnabled: checked })}
               />
               {form.deskEnabled && (
-                <s-text-field
+                <PTextField
                   label="Custom stop desk label (optional)"
                   value={form.deskLabel}
                   maxlength={40}
                   placeholder="Leave blank to use form language default"
-                  onInput={(e) => set({ deskLabel: e.currentTarget.value })}
+                  onChange={(val) => set({ deskLabel: val })}
                 />
               )}
             </s-stack>

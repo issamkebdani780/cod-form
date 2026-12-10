@@ -2,6 +2,12 @@
 import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
+import {
+  PPasswordField,
+  PSelect,
+  PTextField,
+  PUrlField,
+} from "../PolarisControls";
 
 export function CarrierCard({ carrier, knownCarriers, firstTime }) {
   const fetcher = useFetcher();
@@ -68,10 +74,10 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
               gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))"
               gap="base"
             >
-              <s-select
+              <PSelect
                 label="Delivery company"
                 value={choice}
-                onChange={(e) => setChoice(e.currentTarget.value)}
+                onChange={(val) => setChoice(val)}
               >
                 {knownCarriers.map((c) => (
                   <s-option key={c.id} value={c.id}>
@@ -79,14 +85,14 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                   </s-option>
                 ))}
                 <s-option value="other">Another Ecotrack company</s-option>
-              </s-select>
+              </PSelect>
 
-              <s-password-field
+              <PPasswordField
                 label="API token"
                 value={token}
                 placeholder="Paste your Ecotrack Bearer token"
                 details="Copied from your carrier dashboard (Settings → API). Stored encrypted."
-                onInput={(e) => setToken(e.currentTarget.value)}
+                onChange={(val) => setToken(val)}
               />
             </s-grid>
 
@@ -95,18 +101,18 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                 gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))"
                 gap="base"
               >
-                <s-text-field
+                <PTextField
                   label="Company name"
                   value={companyName}
                   placeholder="e.g. My Express DZ"
-                  onInput={(e) => setCompanyName(e.currentTarget.value)}
+                  onChange={(val) => setCompanyName(val)}
                 />
-                <s-url-field
+                <PUrlField
                   label="Ecotrack API address"
                   value={baseUrl}
                   placeholder="https://company.ecotrack.dz"
                   details="Use the exact HTTPS domain of your Ecotrack platform."
-                  onInput={(e) => setBaseUrl(e.currentTarget.value)}
+                  onChange={(val) => setBaseUrl(val)}
                 />
               </s-grid>
             )}

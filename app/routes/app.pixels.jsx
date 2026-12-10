@@ -14,6 +14,13 @@ import {
 } from "../models/pixels.server";
 import { sendTestPixelEvent } from "../models/capi.server";
 import { publishPixels } from "../models/publish.server";
+import {
+  PCheckbox,
+  PPasswordField,
+  PSelect,
+  PSwitch,
+  PTextField,
+} from "../components/PolarisControls";
 
 const PLATFORM_META = {
   meta: {
@@ -319,34 +326,28 @@ export default function PixelsPage() {
               gridTemplateColumns="repeat(auto-fit, minmax(220px, 1fr))"
               gap="base"
             >
-              <s-select
+              <PSelect
                 label="Ad platform"
                 value={form.platform}
-                onChange={(e) =>
-                  setForm({ ...form, platform: e.currentTarget.value })
-                }
+                onChange={(val) => setForm({ ...form, platform: val })}
               >
                 <s-option value="meta">Meta (Facebook &amp; Instagram)</s-option>
                 <s-option value="tiktok">TikTok Ads</s-option>
                 <s-option value="snapchat">Snapchat Ads</s-option>
-              </s-select>
+              </PSelect>
 
-              <s-text-field
+              <PTextField
                 label="Pixel ID"
                 value={form.pixelId}
                 placeholder={meta.placeholder}
-                onInput={(e) =>
-                  setForm({ ...form, pixelId: e.currentTarget.value })
-                }
+                onChange={(val) => setForm({ ...form, pixelId: val })}
               />
 
-              <s-text-field
+              <PTextField
                 label="Label (optional)"
                 value={form.label}
                 placeholder="e.g. Main Ad Account"
-                onInput={(e) =>
-                  setForm({ ...form, label: e.currentTarget.value })
-                }
+                onChange={(val) => setForm({ ...form, label: val })}
               />
             </s-grid>
 
@@ -354,7 +355,7 @@ export default function PixelsPage() {
               gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))"
               gap="base"
             >
-              <s-password-field
+              <PPasswordField
                 label="Server CAPI Access Token (recommended)"
                 value={form.accessToken}
                 placeholder={
@@ -363,31 +364,27 @@ export default function PixelsPage() {
                     : "Paste Conversions / Events API token"
                 }
                 details={`${meta.capiHelp}. Stored encrypted — never exposed to the browser.`}
-                onInput={(e) =>
+                onChange={(val) =>
                   setForm({
                     ...form,
-                    accessToken: e.currentTarget.value,
+                    accessToken: val,
                     clearToken: false,
                   })
                 }
               />
 
-              <s-text-field
+              <PTextField
                 label="Test Event Code (optional)"
                 value={form.testEventCode}
                 placeholder={meta.testPlaceholder || "Optional test code"}
                 details="Remove once live so events count as real conversions."
-                onInput={(e) =>
-                  setForm({ ...form, testEventCode: e.currentTarget.value })
-                }
+                onChange={(val) => setForm({ ...form, testEventCode: val })}
               />
 
-              <s-select
+              <PSelect
                 label="When to fire Purchase event"
                 value={form.purchaseTrigger}
-                onChange={(e) =>
-                  setForm({ ...form, purchaseTrigger: e.currentTarget.value })
-                }
+                onChange={(val) => setForm({ ...form, purchaseTrigger: val })}
               >
                 <s-option value="on_submit">
                   Immediately on COD form submit (Browser + CAPI)
@@ -396,7 +393,7 @@ export default function PixelsPage() {
                   Only when order is marked Confirmed (Server CAPI — beats fake
                   orders!)
                 </s-option>
-              </s-select>
+              </PSelect>
             </s-grid>
 
             <s-box
@@ -410,44 +407,32 @@ export default function PixelsPage() {
                   Events to track
                 </s-text>
                 <s-stack direction="inline" gap="base">
-                  <s-checkbox
+                  <PCheckbox
                     label="Purchase / CompletePayment"
-                    checked={form.trackPurchase || undefined}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        trackPurchase: e.currentTarget.checked,
-                      })
+                    checked={form.trackPurchase}
+                    onChange={(checked) =>
+                      setForm({ ...form, trackPurchase: checked })
                     }
                   />
-                  <s-checkbox
+                  <PCheckbox
                     label="InitiateCheckout (when customer starts filling form)"
-                    checked={form.trackInitiateCheckout || undefined}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        trackInitiateCheckout: e.currentTarget.checked,
-                      })
+                    checked={form.trackInitiateCheckout}
+                    onChange={(checked) =>
+                      setForm({ ...form, trackInitiateCheckout: checked })
                     }
                   />
-                  <s-checkbox
+                  <PCheckbox
                     label="AddToCart"
-                    checked={form.trackAddToCart || undefined}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        trackAddToCart: e.currentTarget.checked,
-                      })
+                    checked={form.trackAddToCart}
+                    onChange={(checked) =>
+                      setForm({ ...form, trackAddToCart: checked })
                     }
                   />
-                  <s-checkbox
+                  <PCheckbox
                     label="ViewContent (when COD form loads)"
-                    checked={form.trackViewContent || undefined}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        trackViewContent: e.currentTarget.checked,
-                      })
+                    checked={form.trackViewContent}
+                    onChange={(checked) =>
+                      setForm({ ...form, trackViewContent: checked })
                     }
                   />
                 </s-stack>
@@ -455,11 +440,11 @@ export default function PixelsPage() {
             </s-box>
 
             {editing && (
-              <s-checkbox
+              <PCheckbox
                 label="Remove stored CAPI access token (switch to browser pixel only)"
-                checked={form.clearToken || undefined}
-                onChange={(e) =>
-                  setForm({ ...form, clearToken: e.currentTarget.checked })
+                checked={form.clearToken}
+                onChange={(checked) =>
+                  setForm({ ...form, clearToken: checked })
                 }
               />
             )}
@@ -570,16 +555,16 @@ export default function PixelsPage() {
                   </s-table-cell>
 
                   <s-table-cell>
-                    <s-switch
+                    <PSwitch
                       label="Enable pixel"
                       labelAccessibilityVisibility="exclusive"
-                      checked={p.enabled || undefined}
-                      onChange={(e) =>
+                      checked={p.enabled}
+                      onChange={(checked) =>
                         rowFetcher.submit(
                           {
                             intent: "toggle",
                             id: p.id,
-                            enabled: String(e.currentTarget.checked),
+                            enabled: String(checked),
                           },
                           { method: "POST" },
                         )

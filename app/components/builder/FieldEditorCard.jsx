@@ -1,6 +1,13 @@
 /* eslint-disable react/prop-types */
 import { useState } from "react";
 import { CUSTOM_FIELD_TYPES } from "../../lib/defaultConfig";
+import {
+  PCheckbox,
+  PSelect,
+  PSwitch,
+  PTextArea,
+  PTextField,
+} from "../PolarisControls";
 
 const LOCKED = ["name", "phone", "wilaya", "commune"];
 
@@ -75,11 +82,11 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
 
         <s-stack direction="inline" alignItems="center" gap="small-200">
           {!locked && (
-            <s-switch
+            <PSwitch
               label="Show"
               labelAccessibilityVisibility="exclusive"
-              checked={el.visible || undefined}
-              onChange={(e) => onUpdate(el.id, { visible: e.currentTarget.checked })}
+              checked={el.visible}
+              onChange={(checked) => onUpdate(el.id, { visible: checked })}
             />
           )}
           <s-button
@@ -102,45 +109,42 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
       {open && (
         <s-box paddingBlockStart="small">
           <s-stack direction="block" gap="small">
-            <s-text-field
+            <PTextField
               label="Field label"
               value={el.label || ""}
-              onInput={(e) => onUpdate(el.id, { label: e.currentTarget.value })}
+              onChange={(val) => onUpdate(el.id, { label: val })}
             />
 
             {el.id === "custom" && (
-              <s-select
+              <PSelect
                 label="Input type"
                 value={el.type}
-                onChange={(e) => onUpdate(el.id, { type: e.currentTarget.value })}
+                onChange={(val) => onUpdate(el.id, { type: val })}
               >
                 {CUSTOM_FIELD_TYPES.map((t) => (
                   <s-option key={t} value={t}>
                     {CUSTOM_TYPE_LABELS[t]}
                   </s-option>
                 ))}
-              </s-select>
+              </PSelect>
             )}
 
             {(el.id !== "custom"
               ? ["name", "phone", "wilaya", "commune"].includes(el.id)
               : PLACEHOLDER_TYPES.includes(el.type)) && (
-              <s-text-field
+              <PTextField
                 label="Placeholder text"
                 value={el.placeholder || ""}
-                onInput={(e) =>
-                  onUpdate(el.id, { placeholder: e.currentTarget.value })
-                }
+                onChange={(val) => onUpdate(el.id, { placeholder: val })}
               />
             )}
 
             {el.id === "custom" && CHOICE_TYPES.includes(el.type) && (
-              <s-text-area
+              <PTextArea
                 label="Choices (one per line)"
                 rows={4}
                 value={el.optionsText ?? (el.options || []).join("\n")}
-                onInput={(e) => {
-                  const raw = e.currentTarget.value;
+                onChange={(raw) => {
                   onUpdate(el.id, {
                     optionsText: raw,
                     options: parseOptions(raw),
@@ -150,12 +154,10 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
             )}
 
             {!locked && el.id === "custom" && (
-              <s-checkbox
+              <PCheckbox
                 label="Require customer answer"
-                checked={el.required || undefined}
-                onChange={(e) =>
-                  onUpdate(el.id, { required: e.currentTarget.checked })
-                }
+                checked={el.required}
+                onChange={(checked) => onUpdate(el.id, { required: checked })}
               />
             )}
           </s-stack>

@@ -42,6 +42,7 @@ import {
 } from "../lib/orders";
 import { CarrierDetailsModal } from "../components/orders/CarrierDetailsModal";
 import { EditOrderModal } from "../components/orders/EditOrderModal";
+import { PSearchField, PSelect } from "../components/PolarisControls";
 
 const PAGE_SIZE = 25;
 
@@ -93,7 +94,7 @@ export const loader = async ({ request }) => {
   // Best-effort throttled auto-sync (at most once every 15 min) so active
   // shipments stay fresh without exceeding Ecotrack rate limits.
   await syncCarrierStatusesIfStale({ admin, shop: session.shop }).catch(
-    () => {},
+    () => { },
   );
 
   const [listResult, shippingContext, carrierSummary, shopResponse] =
@@ -147,6 +148,8 @@ export const loader = async ({ request }) => {
       quantity: o.quantity,
       deliveryType: o.deliveryType,
       shipping: o.shipping,
+      discount: o.discount || 0,
+      upsellTitle: o.upsellTitle || "",
       total: o.total,
       note: o.note,
       status: o.status,
@@ -208,9 +211,9 @@ export const action = async ({ request }) => {
     const idsRaw = String(form.get("ids") || "");
     const orderIds = idsRaw
       ? idsRaw
-          .split(",")
-          .map((v) => v.trim())
-          .filter(Boolean)
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean)
       : null;
     const res = await uploadConfirmedOrdersBulk({
       shop: session.shop,
@@ -538,20 +541,20 @@ export default function OrdersPage() {
               setFilter({ q: searchInput.trim() });
             }}
           >
-            <s-search-field
+            <PSearchField
               label="Search orders"
               labelAccessibilityVisibility="exclusive"
               placeholder="Search order #, customer, phone, tracking..."
               value={searchInput}
-              onInput={(e) => setSearchInput(e.currentTarget.value)}
+              onChange={(val) => setSearchInput(val)}
             />
           </form>
 
-          <s-select
+          <PSelect
             label="Wilaya"
             labelAccessibilityVisibility="exclusive"
             value={filters.wilaya ? String(filters.wilaya) : ""}
-            onChange={(e) => setFilter({ wilaya: e.currentTarget.value })}
+            onChange={(val) => setFilter({ wilaya: val })}
           >
             <s-option value="">All wilayas</s-option>
             {wilayas.map((w) => (
@@ -559,18 +562,18 @@ export default function OrdersPage() {
                 {String(w.code).padStart(2, "0")} - {w.name}
               </s-option>
             ))}
-          </s-select>
+          </PSelect>
 
-          <s-select
+          <PSelect
             label="Delivery type"
             labelAccessibilityVisibility="exclusive"
             value={filters.delivery}
-            onChange={(e) => setFilter({ delivery: e.currentTarget.value })}
+            onChange={(val) => setFilter({ delivery: val })}
           >
             <s-option value="">All delivery types</s-option>
             <s-option value="home">Home delivery</s-option>
             <s-option value="desk">Stop desk</s-option>
-          </s-select>
+          </PSelect>
 
           <s-stack direction="inline" gap="small-200">
             <s-button
@@ -772,6 +775,11 @@ export default function OrdersPage() {
                               {order.variantTitle}
                             </s-text>
                           )}
+                          {order.upsellTitle && (
+                            <s-badge tone="success">
+                              + {order.upsellTitle}
+                            </s-badge>
+                          )}
                           {order.note && (
                             <s-text tone="subdued" fontSize="small">
                               Note: {order.note.slice(0, 48)}
@@ -787,6 +795,7 @@ export default function OrdersPage() {
                           </s-text>
                           <s-text tone="subdued" fontSize="small">
                             Ship: {order.shipping} {currencyCode}
+                            {order.discount > 0 ? ` · -${order.discount}` : ""}
                           </s-text>
                         </s-stack>
                       </s-table-cell>

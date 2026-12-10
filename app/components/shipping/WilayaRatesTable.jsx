@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useMemo, useState } from "react";
+import { PNumberField, PSearchField } from "../PolarisControls";
 
 const numInputStyle = {
   width: 98,
@@ -66,13 +67,13 @@ export function WilayaRatesTable({
                 </s-button>
 
                 <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
-                  <s-number-field
+                  <PNumberField
                     label="Margin over carrier (DZD)"
                     value={margin}
                     min={-1000}
                     max={5000}
                     step={50}
-                    onInput={(e) => setMargin(e.currentTarget.value)}
+                    onChange={(val) => setMargin(val)}
                   />
                   <s-button
                     variant="secondary"
@@ -84,19 +85,19 @@ export function WilayaRatesTable({
               </s-stack>
 
               <s-stack direction="inline" gap="small" alignItems="end">
-                <s-number-field
+                <PNumberField
                   label="Flat Home"
                   value={bulkHome}
                   placeholder="600"
                   min={0}
-                  onInput={(e) => setBulkHome(e.currentTarget.value)}
+                  onChange={(val) => setBulkHome(val)}
                 />
-                <s-number-field
+                <PNumberField
                   label="Flat Desk"
                   value={bulkDesk}
                   placeholder="400"
                   min={0}
-                  onInput={(e) => setBulkDesk(e.currentTarget.value)}
+                  onChange={(val) => setBulkDesk(val)}
                 />
                 <s-button
                   variant="secondary"
@@ -109,12 +110,12 @@ export function WilayaRatesTable({
           </s-stack>
         </s-box>
 
-        <s-search-field
+        <PSearchField
           label="Filter wilayas"
           labelAccessibilityVisibility="exclusive"
           placeholder="Search by wilaya code or name (e.g. 16, Alger, Oran)..."
           value={search}
-          onInput={(e) => setSearch(e.currentTarget.value)}
+          onChange={(val) => setSearch(val)}
         />
 
         <div style={{ maxHeight: 540, overflow: "auto" }}>

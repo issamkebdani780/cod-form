@@ -10,6 +10,15 @@ import { publishConfig } from "../models/publish.server";
 import { PresetsPicker } from "../components/builder/PresetsPicker";
 import { FieldEditorCard } from "../components/builder/FieldEditorCard";
 import { LiveFormPreview } from "../components/builder/LiveFormPreview";
+import {
+  PCheckbox,
+  PColorField,
+  PSelect,
+  PSwitch,
+  PTextArea,
+  PTextField,
+  PUrlField,
+} from "../components/PolarisControls";
 
 /* ---------- server: load and save ---------- */
 
@@ -256,12 +265,10 @@ export default function TemplateBuilder() {
                     gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))"
                     gap="base"
                   >
-                    <s-select
+                    <PSelect
                       label="Display mode"
                       value={config.appearance}
-                      onChange={(e) =>
-                        setTop("appearance", e.currentTarget.value)
-                      }
+                      onChange={(val) => setTop("appearance", val)}
                     >
                       <s-option value="direct">
                         Direct inline form (on product page)
@@ -269,19 +276,17 @@ export default function TemplateBuilder() {
                       <s-option value="popup">
                         Popup modal (opens on Buy button click)
                       </s-option>
-                    </s-select>
+                    </PSelect>
 
-                    <s-select
+                    <PSelect
                       label="Form language"
                       value={config.language}
-                      onChange={(e) =>
-                        setTop("language", e.currentTarget.value)
-                      }
+                      onChange={(val) => setTop("language", val)}
                     >
                       <s-option value="ar">Arabic (RTL — Algeria/MENA)</s-option>
                       <s-option value="fr">French</s-option>
                       <s-option value="en">English</s-option>
-                    </s-select>
+                    </PSelect>
                   </s-grid>
 
                   <s-button
@@ -296,22 +301,20 @@ export default function TemplateBuilder() {
                         : "English"}
                   </s-button>
 
-                  <s-text-field
+                  <PTextField
                     label="Form heading"
                     value={config.title}
-                    onInput={(e) => setTop("title", e.currentTarget.value)}
+                    onChange={(val) => setTop("title", val)}
                   />
-                  <s-text-field
+                  <PTextField
                     label="Form subtitle"
                     value={config.subtitle}
-                    onInput={(e) => setTop("subtitle", e.currentTarget.value)}
+                    onChange={(val) => setTop("subtitle", val)}
                   />
-                  <s-text-field
+                  <PTextField
                     label="Submit button label"
                     value={config.button?.text || ""}
-                    onInput={(e) =>
-                      setGroup("button", "text", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("button", "text", val)}
                   />
                 </s-stack>
               </s-section>
@@ -349,57 +352,41 @@ export default function TemplateBuilder() {
                   gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))"
                   gap="base"
                 >
-                  <s-color-field
+                  <PColorField
                     label="Card background"
                     value={d.bg}
-                    onInput={(e) =>
-                      setGroup("design", "bg", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("design", "bg", val)}
                   />
-                  <s-color-field
+                  <PColorField
                     label="Field background"
                     value={d.fieldBg || "#ffffff"}
-                    onInput={(e) =>
-                      setGroup("design", "fieldBg", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("design", "fieldBg", val)}
                   />
-                  <s-color-field
+                  <PColorField
                     label="Text color"
                     value={d.textColor || "#111827"}
-                    onInput={(e) =>
-                      setGroup("design", "textColor", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("design", "textColor", val)}
                   />
-                  <s-color-field
+                  <PColorField
                     label="Accent color"
                     value={d.accentColor || d.buttonColor}
-                    onInput={(e) =>
-                      setGroup("design", "accentColor", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("design", "accentColor", val)}
                   />
-                  <s-color-field
+                  <PColorField
                     label="Border color"
                     value={d.borderColor}
-                    onInput={(e) =>
-                      setGroup("design", "borderColor", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("design", "borderColor", val)}
                   />
-                  <s-color-field
+                  <PColorField
                     label="CTA button color"
                     value={d.buttonColor}
-                    onInput={(e) =>
-                      setGroup("design", "buttonColor", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("design", "buttonColor", val)}
                   />
-                  <s-color-field
+                  <PColorField
                     label="CTA text color"
                     value={d.buttonTextColor}
-                    onInput={(e) =>
-                      setGroup(
-                        "design",
-                        "buttonTextColor",
-                        e.currentTarget.value,
-                      )
+                    onChange={(val) =>
+                      setGroup("design", "buttonTextColor", val)
                     }
                   />
                 </s-grid>
@@ -438,28 +425,24 @@ export default function TemplateBuilder() {
                     max={6}
                     onChange={(v) => setGroup("design", "shadow", v)}
                   />
-                  <s-switch
+                  <PSwitch
                     label="Show input icons (user, phone, location)"
-                    checked={d.showIcons !== false || undefined}
-                    onChange={(e) =>
-                      setGroup("design", "showIcons", e.currentTarget.checked)
+                    checked={d.showIcons !== false}
+                    onChange={(checked) =>
+                      setGroup("design", "showIcons", checked)
                     }
                   />
-                  <s-select
+                  <PSelect
                     label="Submit button animation"
                     value={d.buttonAnimation || "none"}
-                    onChange={(e) =>
-                      setGroup(
-                        "design",
-                        "buttonAnimation",
-                        e.currentTarget.value,
-                      )
+                    onChange={(val) =>
+                      setGroup("design", "buttonAnimation", val)
                     }
                   >
                     <s-option value="none">None (static)</s-option>
                     <s-option value="pulse">Subtle pulse (recommended)</s-option>
                     <s-option value="shake">Attention wiggle</s-option>
-                  </s-select>
+                  </PSelect>
                 </s-stack>
               </s-section>
             </>
@@ -469,39 +452,27 @@ export default function TemplateBuilder() {
             <>
               <s-section heading="Order summary card">
                 <s-stack direction="block" gap="small">
-                  <s-switch
+                  <PSwitch
                     label="Show itemized order summary inside form"
-                    checked={config.summary?.enabled !== false || undefined}
-                    onChange={(e) =>
-                      setGroup("summary", "enabled", e.currentTarget.checked)
+                    checked={config.summary?.enabled !== false}
+                    onChange={(checked) =>
+                      setGroup("summary", "enabled", checked)
                     }
                   />
                   {config.summary?.enabled !== false && (
                     <>
-                      <s-checkbox
+                      <PCheckbox
                         label="Show product thumbnail, title & variant badge"
-                        checked={
-                          config.summary?.showProduct !== false || undefined
-                        }
-                        onChange={(e) =>
-                          setGroup(
-                            "summary",
-                            "showProduct",
-                            e.currentTarget.checked,
-                          )
+                        checked={config.summary?.showProduct !== false}
+                        onChange={(checked) =>
+                          setGroup("summary", "showProduct", checked)
                         }
                       />
-                      <s-checkbox
+                      <PCheckbox
                         label="Show live shipping cost line"
-                        checked={
-                          config.summary?.showShipping !== false || undefined
-                        }
-                        onChange={(e) =>
-                          setGroup(
-                            "summary",
-                            "showShipping",
-                            e.currentTarget.checked,
-                          )
+                        checked={config.summary?.showShipping !== false}
+                        onChange={(checked) =>
+                          setGroup("summary", "showShipping", checked)
                         }
                       />
                     </>
@@ -511,11 +482,11 @@ export default function TemplateBuilder() {
 
               <s-section heading="Sticky mobile buy bar">
                 <s-stack direction="block" gap="small">
-                  <s-switch
+                  <PSwitch
                     label="Enable floating bottom CTA bar on mobile"
-                    checked={config.stickyBar?.enabled || undefined}
-                    onChange={(e) =>
-                      setGroup("stickyBar", "enabled", e.currentTarget.checked)
+                    checked={Boolean(config.stickyBar?.enabled)}
+                    onChange={(checked) =>
+                      setGroup("stickyBar", "enabled", checked)
                     }
                   />
                   <s-text tone="subdued" fontSize="small">
@@ -524,13 +495,11 @@ export default function TemplateBuilder() {
                     mobile COD conversions.
                   </s-text>
                   {config.stickyBar?.enabled && (
-                    <s-text-field
+                    <PTextField
                       label="Sticky bar button text (optional)"
                       value={config.stickyBar.text || ""}
                       placeholder="Leave empty to use main submit button text"
-                      onInput={(e) =>
-                        setGroup("stickyBar", "text", e.currentTarget.value)
-                      }
+                      onChange={(val) => setGroup("stickyBar", "text", val)}
                     />
                   )}
                 </s-stack>
@@ -538,27 +507,23 @@ export default function TemplateBuilder() {
 
               <s-section heading="Trust badges">
                 <s-stack direction="block" gap="small">
-                  <s-switch
+                  <PSwitch
                     label="Show trust badges under CTA button"
-                    checked={config.trustBadges?.enabled || undefined}
-                    onChange={(e) =>
-                      setGroup(
-                        "trustBadges",
-                        "enabled",
-                        e.currentTarget.checked,
-                      )
+                    checked={Boolean(config.trustBadges?.enabled)}
+                    onChange={(checked) =>
+                      setGroup("trustBadges", "enabled", checked)
                     }
                   />
                   {config.trustBadges?.enabled && (
-                    <s-text-area
+                    <PTextArea
                       label="Badges (one per line, up to 3)"
                       rows={3}
                       value={(config.trustBadges.items || []).join("\n")}
-                      onInput={(e) =>
+                      onChange={(val) =>
                         setGroup(
                           "trustBadges",
                           "items",
-                          e.currentTarget.value
+                          val
                             .split("\n")
                             .map((s) => s.trim().slice(0, 48))
                             .slice(0, 3),
@@ -574,12 +539,10 @@ export default function TemplateBuilder() {
           {tab === "thanks" && (
             <s-section heading="After order submission">
               <s-stack direction="block" gap="base">
-                <s-select
+                <PSelect
                   label="Post-purchase behavior"
                   value={config.thankYou.mode}
-                  onChange={(e) =>
-                    setGroup("thankYou", "mode", e.currentTarget.value)
-                  }
+                  onChange={(val) => setGroup("thankYou", "mode", val)}
                 >
                   <s-option value="message">
                     Show rich confirmation card (with order number)
@@ -588,50 +551,42 @@ export default function TemplateBuilder() {
                   <s-option value="whatsapp">
                     Open WhatsApp confirmation chat
                   </s-option>
-                </s-select>
+                </PSelect>
 
                 {config.thankYou.mode === "message" && (
-                  <s-text-area
+                  <PTextArea
                     label="Confirmation message"
                     rows={3}
                     value={config.thankYou.text}
-                    onInput={(e) =>
-                      setGroup("thankYou", "text", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("thankYou", "text", val)}
                   />
                 )}
 
                 {config.thankYou.mode === "page" && (
-                  <s-url-field
+                  <PUrlField
                     label="Thank You page URL"
                     value={config.thankYou.pageUrl}
                     placeholder="https://yourstore.com/pages/thank-you"
-                    onInput={(e) =>
-                      setGroup("thankYou", "pageUrl", e.currentTarget.value)
-                    }
+                    onChange={(val) => setGroup("thankYou", "pageUrl", val)}
                   />
                 )}
 
                 {config.thankYou.mode === "whatsapp" && (
-                  <s-text-field
+                  <PTextField
                     label="WhatsApp phone number (with country code)"
                     value={config.thankYou.whatsappNumber}
                     placeholder="213555123456"
                     details="Digits only, starting with country code (213 for Algeria)."
-                    onInput={(e) =>
-                      setGroup(
-                        "thankYou",
-                        "whatsappNumber",
-                        e.currentTarget.value,
-                      )
+                    onChange={(val) =>
+                      setGroup("thankYou", "whatsappNumber", val)
                     }
                   />
                 )}
 
-                <s-text-field
+                <PTextField
                   label="Internal template name"
                   value={name}
-                  onInput={(e) => setName(e.currentTarget.value)}
+                  onChange={(val) => setName(val)}
                 />
               </s-stack>
             </s-section>

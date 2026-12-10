@@ -112,3 +112,14 @@ export async function publishPixels(admin, pixels) {
     { key: "pixels", value: scriptSafeJson(pixels) },
   ]);
 }
+
+// Publishes Smart Offers (quantity breaks, upsell order bump, active promo rules)
+export async function publishOffers(admin, offers) {
+  if (!offers) {
+    await deleteMetafields(admin, ["offers"]);
+    return;
+  }
+  await setMetafields(admin, [
+    { key: "offers", value: scriptSafeJson(offers) },
+  ]);
+}

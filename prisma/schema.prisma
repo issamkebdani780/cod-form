@@ -77,6 +77,8 @@ model CodOrder {
   quantity       Int      @default(1)
   deliveryType   String
   shipping       Int      @default(0)
+  discount       Int      @default(0)
+  upsellTitle    String   @default("")
   total            Int
   note             String    @default("")
   carrier          String    @default("")
@@ -169,4 +171,12 @@ model PixelConfig {
 
   @@index([shop, platform])
   @@index([shop, enabled])
+}
+
+model OfferSettings {
+  shop               String   @id
+  quantityOffersJson String   @default("{}")
+  upsellJson         String   @default("{}")
+  promoCodesJson     String   @default("{}")
+  updatedAt          DateTime @updatedAt
 }

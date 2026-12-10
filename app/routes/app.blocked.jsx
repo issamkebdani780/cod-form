@@ -15,6 +15,11 @@ import {
   listBlocked,
   removeBlocked,
 } from "../models/blocked.server";
+import {
+  PSearchField,
+  PSelect,
+  PTextField,
+} from "../components/PolarisControls";
 
 function formatDate(date) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -163,27 +168,27 @@ export default function BlockedPage() {
             gap="base"
             alignItems="end"
           >
-            <s-select
+            <PSelect
               label="Block type"
               value={type}
-              onChange={(e) => setType(e.currentTarget.value)}
+              onChange={(val) => setType(val)}
             >
               <s-option value="phone">Phone number (DZ)</s-option>
               <s-option value="ip">IP address</s-option>
-            </s-select>
+            </PSelect>
 
-            <s-text-field
+            <PTextField
               label={type === "phone" ? "Phone number" : "IP address"}
               value={value}
               placeholder={type === "phone" ? "0555 12 34 56" : "197.200.10.5"}
-              onInput={(e) => setValue(e.currentTarget.value)}
+              onChange={(val) => setValue(val)}
             />
 
-            <s-text-field
+            <PTextField
               label="Reason (optional)"
               value={reason}
               placeholder="Fake order / refused delivery"
-              onInput={(e) => setReason(e.currentTarget.value)}
+              onChange={(val) => setReason(val)}
             />
 
             <div>
@@ -231,12 +236,12 @@ export default function BlockedPage() {
             }}
           >
             <s-stack direction="inline" gap="small" alignItems="center">
-              <s-search-field
+              <PSearchField
                 label="Search blocked entries"
                 labelAccessibilityVisibility="exclusive"
                 placeholder="Search phone, IP or reason..."
                 value={searchInput}
-                onInput={(e) => setSearchInput(e.currentTarget.value)}
+                onChange={(val) => setSearchInput(val)}
               />
               <s-button type="submit" variant="secondary">
                 Search

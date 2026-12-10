@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import { dispatchPurchaseCapi } from "./capi.server";
+import { getOfferSettings } from "./offers.server";
+import {
+  computeQuantityOffer,
+  computeUpsellPrice,
+  evaluatePromoCode,
+} from "../lib/offers";
 import {
   MANUAL_ORDER_STATUSES,
   VALID_ORDER_STATUSES,
@@ -154,6 +160,7 @@ export async function createCodOrder({
       productVariant(id: $id) {
         id
         title
+        price
         availableForSale
         product {
           id
@@ -173,6 +180,7 @@ export async function createCodOrder({
   }
   if (!variant.availableForSale) throw new OrderError("unavailable");
   const currencyCode = variantJson.data.shop.currencyCode;
+  const unitPrice = Math.max(0, Number(variant.price) || 0);
   const productTitle = clean(variant.product.title, 200);
   const rawVariantTitle = clean(variant.title, 120);
   const variantTitle = rawVariantTitle === "Default Title" ? "" : rawVariantTitle;
@@ -228,15 +236,110 @@ export async function createCodOrder({
   const customValue = imageUrl || custom;
   const orderNote = customValue ? `${customLabel}: ${customValue}` : note;
 
+  // 5c. Smart Offers: Quantity breaks, 1-click Order Bump upsell, and Promo codes
+  //     Every discount & upsell price is computed authoritatively on the server.
+  const offers = await getOfferSettings(shop);
+  const qtyCalc = computeQuantityOffer({
+    unitPrice,
+    quantity,
+    quantityOffers: offers.quantityOffers,
+  });
+
+  let upsellLineItem = null;
+  let upsellTitle = "";
+  let upsellDiscount = 0;
+  let upsellNet = 0;
+
+  if (input.upsellAccepted === true && offers.upsell.enabled && offers.upsell.variantId) {
+    const upsellGid = offers.upsell.variantId.startsWith("gid://")
+      ? offers.upsell.variantId
+      : toGid("ProductVariant", offers.upsell.variantId);
+    const upResp = await admin.graphql(
+      `#graphql
+      query CodUpsellVariant($id: ID!) {
+        productVariant(id: $id) {
+          id
+          title
+          price
+          availableForSale
+          product {
+            title
+          }
+        }
+      }`,
+      { variables: { id: upsellGid } },
+    );
+    const upJson = await upResp.json();
+    const upVar = upJson.data?.productVariant;
+    if (upVar && upVar.availableForSale) {
+      const upPricing = computeUpsellPrice({
+        originalPrice: Number(upVar.price) || offers.upsell.originalPrice,
+        discountType: offers.upsell.discountType,
+        discountValue: offers.upsell.discountValue,
+      });
+      upsellDiscount = upPricing.discount;
+      upsellNet = upPricing.finalPrice;
+      const upVarLabel =
+        upVar.title && upVar.title !== "Default Title" ? ` (${upVar.title})` : "";
+      upsellTitle = clean(`${upVar.product?.title || offers.upsell.productTitle}${upVarLabel}`, 180);
+      upsellLineItem = {
+        variantId: upVar.id,
+        quantity: 1,
+        priceSet: {
+          shopMoney: {
+            amount: upPricing.finalPrice.toFixed(2),
+            currencyCode,
+          },
+        },
+      };
+    }
+  }
+
+  const promoResult = evaluatePromoCode({
+    rawCode: input.promoCode,
+    subtotal: qtyCalc.net + upsellNet,
+    promos: offers.promos,
+  });
+
+  const mainDiscount = Math.min(
+    qtyCalc.gross,
+    qtyCalc.discount + (promoResult.valid ? promoResult.discount : 0),
+  );
+  const totalDiscount = Math.round(mainDiscount + upsellDiscount);
+  if (qtyCalc.freeShipping || (promoResult.valid && promoResult.freeShipping)) {
+    shipping = 0;
+  }
+
+  const mainLineItem = {
+    variantId: variantGid,
+    quantity,
+    ...(mainDiscount > 0
+      ? {
+          priceSet: {
+            shopMoney: {
+              amount: Math.max(0, (qtyCalc.gross - mainDiscount) / quantity).toFixed(2),
+              currencyCode,
+            },
+          },
+        }
+      : {}),
+  };
+  const lineItems = upsellLineItem ? [mainLineItem, upsellLineItem] : [mainLineItem];
+
   // 6. create the order in Shopify, payment pending (cash on delivery)
   const [firstName, ...lastNames] = name.split(/\s+/);
   const shopifyPhone = toE164(phone);
+  const orderTags = ["COD", "cod-form"];
+  if (upsellLineItem) orderTags.push("cod-upsell");
+  if (qtyCalc.tier && qtyCalc.discount > 0) orderTags.push("cod-bundle");
+  if (promoResult.valid) orderTags.push(`promo:${promoResult.promo.code}`);
+
   const orderInput = {
     phone: shopifyPhone,
-    tags: ["COD", "cod-form"],
+    tags: orderTags,
     financialStatus: "PENDING",
     note: orderNote,
-    lineItems: [{ variantId: variantGid, quantity }],
+    lineItems,
     shippingAddress: {
       firstName,
       lastName: lastNames.join(" ") || "-",
@@ -259,6 +362,10 @@ export async function createCodOrder({
       { key: "wilaya", value: wilayaName },
       { key: "commune", value: commune },
       { key: "delivery_type", value: deliveryType },
+      ...(qtyCalc.tier ? [{ key: "offer_tier", value: qtyCalc.tier.title }] : []),
+      ...(promoResult.valid ? [{ key: "promo_code", value: promoResult.promo.code }] : []),
+      ...(upsellTitle ? [{ key: "upsell_item", value: upsellTitle }] : []),
+      ...(totalDiscount > 0 ? [{ key: "cod_discount", value: String(totalDiscount) }] : []),
       ...(customValue ? [{ key: customLabel, value: customValue }] : []),
     ],
   };
@@ -338,6 +445,8 @@ export async function createCodOrder({
       quantity,
       deliveryType,
       shipping,
+      discount: totalDiscount,
+      upsellTitle,
       total: totalAmount,
       note: clean(orderNote, 500),
       attribution: JSON.stringify(attribution),

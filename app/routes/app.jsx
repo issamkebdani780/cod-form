@@ -18,6 +18,7 @@ export default function App() {
       <s-app-nav>
         <s-link href="/app" rel="home">Home</s-link>
         <s-link href="/app/builder">Form builder</s-link>
+        <s-link href="/app/offers">Smart offers &amp; upsells</s-link>
         <s-link href="/app/orders">Orders</s-link>
         <s-link href="/app/shipping">Shipping &amp; delivery</s-link>
         <s-link href="/app/pixels">Pixels &amp; tracking</s-link>

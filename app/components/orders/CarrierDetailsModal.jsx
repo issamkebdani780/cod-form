@@ -3,6 +3,12 @@ import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { formatCarrierStatus, formatTrackingEvent } from "../../lib/orders";
+import {
+  PCheckbox,
+  PNumberField,
+  PSelect,
+  PTextField,
+} from "../PolarisControls";
 
 export function CarrierDetailsModal({ order, wilayas, onClose }) {
   const detailsFetcher = useFetcher();
@@ -166,10 +172,10 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                 >
                   Validate &amp; Ship
                 </s-button>
-                <s-checkbox
+                <PCheckbox
                   label="Request pickup (ramassage)"
-                  checked={askCollection || undefined}
-                  onChange={(e) => setAskCollection(e.currentTarget.checked)}
+                  checked={askCollection}
+                  onChange={(checked) => setAskCollection(checked)}
                 />
                 <s-button
                   variant="secondary"
@@ -248,26 +254,21 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                 </s-banner>
               )}
               <s-grid gridTemplateColumns="1fr 1fr" gap="small">
-                <s-text-field
+                <PTextField
                   label="Customer name"
                   value={form.customerName}
-                  onInput={(e) =>
-                    setForm({ ...form, customerName: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, customerName: val })}
                 />
-                <s-text-field
+                <PTextField
                   label="Phone"
                   value={form.phone}
-                  onInput={(e) =>
-                    setForm({ ...form, phone: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, phone: val })}
                 />
-                <s-select
+                <PSelect
                   label="Wilaya"
                   value={form.wilayaCode}
-                  disabled={order.labelPrinted || undefined}
-                  onChange={(e) => {
-                    const code = e.currentTarget.value;
+                  disabled={order.labelPrinted}
+                  onChange={(code) => {
                     const nextW = wilayas.find((w) => String(w.code) === code);
                     const list =
                       form.deliveryType === "desk" && nextW?.desk?.length
@@ -285,14 +286,12 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                       {String(w.code).padStart(2, "0")} - {w.name}
                     </s-option>
                   ))}
-                </s-select>
-                <s-select
+                </PSelect>
+                <PSelect
                   label="Commune"
                   value={form.commune}
-                  disabled={order.labelPrinted || undefined}
-                  onChange={(e) =>
-                    setForm({ ...form, commune: e.currentTarget.value })
-                  }
+                  disabled={order.labelPrinted}
+                  onChange={(val) => setForm({ ...form, commune: val })}
                 >
                   {form.commune && !communeOptions.includes(form.commune) && (
                     <s-option value={form.commune}>{form.commune}</s-option>
@@ -302,47 +301,37 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                       {c}
                     </s-option>
                   ))}
-                </s-select>
-                <s-text-field
+                </PSelect>
+                <PTextField
                   label="Address"
                   value={form.address}
-                  onInput={(e) =>
-                    setForm({ ...form, address: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, address: val })}
                 />
-                <s-select
+                <PSelect
                   label="Delivery method"
                   value={form.deliveryType}
-                  disabled={order.labelPrinted || undefined}
-                  onChange={(e) =>
-                    setForm({ ...form, deliveryType: e.currentTarget.value })
-                  }
+                  disabled={order.labelPrinted}
+                  onChange={(val) => setForm({ ...form, deliveryType: val })}
                 >
                   <s-option value="home">Home delivery</s-option>
                   <s-option value="desk">Stop desk</s-option>
-                </s-select>
-                <s-number-field
+                </PSelect>
+                <PNumberField
                   label="COD Total (DZD)"
                   value={form.total}
                   min={0}
-                  onInput={(e) =>
-                    setForm({ ...form, total: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, total: val })}
                 />
-                <s-text-field
+                <PTextField
                   label="Product label"
                   value={form.productTitle}
-                  onInput={(e) =>
-                    setForm({ ...form, productTitle: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, productTitle: val })}
                 />
               </s-grid>
-              <s-text-field
+              <PTextField
                 label="Carrier note"
                 value={form.note}
-                onInput={(e) =>
-                  setForm({ ...form, note: e.currentTarget.value })
-                }
+                onChange={(val) => setForm({ ...form, note: val })}
               />
               <div>
                 <s-button
@@ -372,12 +361,12 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           <s-box paddingBlockEnd="base">
             <s-stack direction="inline" gap="small" alignItems="end">
               <div style={{ flex: 1 }}>
-                <s-text-field
+                <PTextField
                   label="Add tracking instruction (MAJ)"
                   placeholder="e.g. Call customer after 17:00"
                   maxlength={255}
                   value={majText}
-                  onInput={(e) => setMajText(e.currentTarget.value)}
+                  onChange={(val) => setMajText(val)}
                 />
               </div>
               <s-button

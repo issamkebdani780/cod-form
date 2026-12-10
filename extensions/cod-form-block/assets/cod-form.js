@@ -17,6 +17,14 @@
       area: "التوصيل غير متوفر في ولايتك حالياً",
       desk: "التوصيل إلى المكتب غير متوفر في هذه البلدية",
       subtotal: "سعر المنتج",
+      discount: "التخفيض",
+      upsellLine: "إضافة العرض الخاص",
+      upsellAdd: "+ أضف للطلب",
+      upsellAdded: "✓ تمت الإضافة",
+      applyPromo: "تطبيق",
+      promoApplied: "تم تطبيق كود التخفيض بنجاح",
+      promoInvalid: "كود التخفيض غير صالح",
+      promoMin: "الحد الأدنى للطلب غير مكتمل",
       shipping: "التوصيل",
       free: "مجاني",
       homeLabel: "التوصيل إلى المنزل",
@@ -41,6 +49,14 @@
       area: "Livraison indisponible dans votre wilaya",
       desk: "Le stop desk n'est pas disponible dans cette commune",
       subtotal: "Sous-total",
+      discount: "Réduction",
+      upsellLine: "Offre spéciale ajoutée",
+      upsellAdd: "+ Ajouter",
+      upsellAdded: "✓ Ajouté",
+      applyPromo: "Appliquer",
+      promoApplied: "Code promo appliqué",
+      promoInvalid: "Code promo invalide",
+      promoMin: "Montant minimum non atteint",
       shipping: "Livraison",
       free: "Gratuit",
       homeLabel: "Livraison à domicile",
@@ -65,6 +81,14 @@
       area: "We do not deliver to your wilaya",
       desk: "Stop desk is not available in this commune",
       subtotal: "Subtotal",
+      discount: "Discount",
+      upsellLine: "Special offer add-on",
+      upsellAdd: "+ Add to order",
+      upsellAdded: "✓ Added",
+      applyPromo: "Apply",
+      promoApplied: "Promo code applied",
+      promoInvalid: "Invalid promo code",
+      promoMin: "Minimum order amount not met",
       shipping: "Shipping",
       free: "Free",
       homeLabel: "Home delivery",
@@ -282,6 +306,16 @@
       locations = window.COD_LOCATIONS || [];
     }
     var shipping = readJson(root.dataset.shippingId, null);
+    var offers = readJson(root.dataset.offersId, null) || {};
+    var qtyOffers = offers.quantityOffers && offers.quantityOffers.enabled && Array.isArray(offers.quantityOffers.tiers) && offers.quantityOffers.tiers.length
+      ? offers.quantityOffers
+      : null;
+    var upsellCfg = offers.upsell && offers.upsell.enabled && offers.upsell.variantId
+      ? offers.upsell
+      : null;
+    var promosCfg = offers.promos && offers.promos.enabled && Array.isArray(offers.promos.codes) && offers.promos.codes.length
+      ? offers.promos
+      : null;
     var rates = shipping && shipping.rates ? shipping.rates : {};
     var hasRates = Object.keys(rates).length > 0;
     var globalHome = false;
@@ -343,11 +377,20 @@
       }) ||
       variants[0];
 
+    var defaultTier = qtyOffers
+      ? qtyOffers.tiers.find(function (tier) {
+          return tier.isDefault;
+        }) || qtyOffers.tiers[0]
+      : null;
+
     var state = {
       variantId: firstVariant.id,
-      quantity: 1,
+      quantity: defaultTier ? Math.max(1, Number(defaultTier.quantity) || 1) : 1,
       deliveryType: globalDesk && !globalHome ? "desk" : "home",
       options: optionsUsable ? variantOptions(firstVariant).slice() : [],
+      upsellAccepted: Boolean(upsellCfg && upsellCfg.preselected),
+      promoCode: "",
+      promoApplied: null,
     };
 
     var stickyTotalNode = null;
@@ -382,13 +425,77 @@
       var formUid = ++formCounter;
       var communePlaceholder = "";
       var subtotalValue = el("span");
+      var upsellRow = null;
+      var upsellValue = el("span");
+      var discountRow = null;
+      var discountValue = el("span");
       var shippingValue = el("span");
       var totalValue = el("strong");
       var productMetaNode = null;
       var productPriceNode = null;
       var submitBtn = null;
       var deliveryBox = null;
+      var offersBox = null;
       var startedCheckout = false;
+
+      function calcTierPricing(unitCents, qty) {
+        var grossCents = unitCents * qty;
+        if (!qtyOffers) {
+          return { gross: grossCents, discount: 0, net: grossCents, freeShipping: false };
+        }
+        var matched = null;
+        qtyOffers.tiers.forEach(function (tier) {
+          if (Number(tier.quantity) === qty) matched = tier;
+        });
+        if (!matched) {
+          qtyOffers.tiers.forEach(function (tier) {
+            if (Number(tier.quantity) <= qty) matched = tier;
+          });
+        }
+        if (!matched) {
+          return { gross: grossCents, discount: 0, net: grossCents, freeShipping: false };
+        }
+        var val = Math.max(0, Number(matched.discountValue) || 0);
+        var discCents =
+          matched.discountType === "fixed"
+            ? Math.min(grossCents, Math.round(val * 100))
+            : Math.round((grossCents * Math.min(90, val)) / 100);
+        return {
+          gross: grossCents,
+          discount: discCents,
+          net: Math.max(0, grossCents - discCents),
+          freeShipping: Boolean(matched.freeShipping),
+        };
+      }
+
+      function calcUpsellCents() {
+        if (!upsellCfg) return { original: 0, discount: 0, final: 0 };
+        var origCents = Math.round((Number(upsellCfg.originalPrice) || 0) * 100);
+        var val = Math.max(0, Number(upsellCfg.discountValue) || 0);
+        var discCents =
+          upsellCfg.discountType === "fixed"
+            ? Math.min(origCents, Math.round(val * 100))
+            : Math.round((origCents * Math.min(95, val)) / 100);
+        return {
+          original: origCents,
+          discount: discCents,
+          final: Math.max(0, origCents - discCents),
+        };
+      }
+
+      function calcPromo(netCents) {
+        var p = state.promoApplied;
+        if (!p) return { discount: 0, freeShipping: false };
+        var minCents = Math.round((Number(p.minSubtotal) || 0) * 100);
+        if (netCents < minCents) return { discount: 0, freeShipping: false };
+        if (p.type === "free_shipping") return { discount: 0, freeShipping: true };
+        var val = Math.max(0, Number(p.value) || 0);
+        var discCents =
+          p.type === "fixed"
+            ? Math.min(netCents, Math.round(val * 100))
+            : Math.round((netCents * Math.min(90, val)) / 100);
+        return { discount: discCents, freeShipping: false };
+      }
 
       function markCheckoutStart() {
         if (startedCheckout) return;
@@ -460,21 +567,35 @@
 
       function updateTotal() {
         var v = currentVariant();
-        var itemCents = v.price * state.quantity;
-        var cost = shippingCost();
-        var totalCents = itemCents + (cost || 0) * 100;
+        var tier = calcTierPricing(v.price, state.quantity);
+        var up = state.upsellAccepted ? calcUpsellCents() : { original: 0, discount: 0, final: 0 };
+        var promo = calcPromo(tier.net + up.final);
+        var totalDiscountCents = tier.discount + promo.discount;
+        var baseCost = shippingCost();
+        var freeByOffer = tier.freeShipping || promo.freeShipping;
+        var effectiveCost = freeByOffer ? 0 : baseCost;
+        var totalCents = Math.max(0, tier.net + up.final - promo.discount) + (effectiveCost || 0) * 100;
         var formattedTotal = formatMoney(totalCents, currency);
 
-        subtotalValue.textContent = formatMoney(itemCents, currency);
+        subtotalValue.textContent = formatMoney(tier.gross, currency);
+        if (upsellRow) {
+          upsellRow.style.display = state.upsellAccepted && up.final > 0 ? "flex" : "none";
+          upsellValue.textContent = "+" + formatMoney(up.final, currency);
+        }
+        if (discountRow) {
+          discountRow.style.display = totalDiscountCents > 0 ? "flex" : "none";
+          discountValue.textContent = "-" + formatMoney(totalDiscountCents, currency);
+        }
+
         shippingValue.innerHTML = "";
-        if (cost === null) {
+        if (effectiveCost === null) {
           shippingValue.textContent = "—";
-        } else if (cost === 0) {
+        } else if (effectiveCost === 0) {
           shippingValue.appendChild(
             el("span", { class: "cod-free-pill", text: t.free }),
           );
         } else {
-          shippingValue.textContent = formatMoney(cost * 100, currency);
+          shippingValue.textContent = formatMoney(effectiveCost * 100, currency);
         }
 
         totalValue.textContent = formattedTotal;
@@ -486,7 +607,7 @@
             : "× " + state.quantity;
         }
         if (productPriceNode) {
-          productPriceNode.textContent = formatMoney(itemCents, currency);
+          productPriceNode.textContent = formatMoney(tier.net, currency);
         }
         if (submitBtn && !submitBtn.disabled) {
           submitBtn.textContent =
@@ -497,6 +618,68 @@
         if (stickyTotalNode) {
           stickyTotalNode.textContent = formattedTotal;
         }
+      }
+
+      function renderQuantityOffers() {
+        if (!offersBox || !qtyOffers) return;
+        offersBox.innerHTML = "";
+        if (qtyOffers.heading) {
+          offersBox.appendChild(
+            el("div", { class: "cod-offers-heading", text: qtyOffers.heading }),
+          );
+        }
+        var list = el("div", { class: "cod-offers-list" });
+        var vPrice = currentVariant().price;
+        qtyOffers.tiers.forEach(function (tier) {
+          var q = Math.max(1, Number(tier.quantity) || 1);
+          var calc = calcTierPricing(vPrice, q);
+          var active = state.quantity === q;
+          var radio = el("input", {
+            type: "radio",
+            class: "cod-offer-radio",
+            name: "cod-tier-" + formUid,
+            checked: active ? "checked" : false,
+            onchange: function () {
+              state.quantity = q;
+              renderQuantityOffers();
+              updateTotal();
+            },
+          });
+          var textChildren = [el("div", { class: "cod-offer-title", text: tier.title })];
+          if (tier.subtitle) {
+            textChildren.push(el("div", { class: "cod-offer-sub", text: tier.subtitle }));
+          }
+          if (tier.freeShipping) {
+            textChildren.push(
+              el("span", { class: "cod-free-pill", text: t.free + " ✓" }),
+            );
+          }
+          var priceChildren = [
+            el("div", { class: "cod-offer-price", text: formatMoney(calc.net, currency) }),
+          ];
+          if (calc.discount > 0) {
+            priceChildren.push(
+              el("div", { class: "cod-strike", text: formatMoney(calc.gross, currency) }),
+            );
+          }
+          var cardChildren = [
+            el("div", { class: "cod-offer-left" }, [radio, el("div", {}, textChildren)]),
+            el("div", { class: "cod-offer-prices" }, priceChildren),
+          ];
+          if (tier.badge) {
+            cardChildren.unshift(
+              el("span", { class: "cod-offer-badge", text: tier.badge }),
+            );
+          }
+          list.appendChild(
+            el(
+              "label",
+              { class: "cod-offer-card" + (active ? " is-selected" : "") },
+              cardChildren,
+            ),
+          );
+        });
+        offersBox.appendChild(list);
       }
 
       function renderDelivery() {
@@ -647,6 +830,7 @@
           state.variantId = best.id;
           state.options = variantOptions(best).slice();
           refresh();
+          renderQuantityOffers();
           updateTotal();
         }
 
@@ -699,6 +883,7 @@
                 p.classList.remove("is-active");
               });
               pill.classList.add("is-active");
+              renderQuantityOffers();
               updateTotal();
             },
           });
@@ -890,6 +1075,13 @@
       });
       form.appendChild(honeypot);
 
+      // Quantity Break Offer Cards
+      if (qtyOffers) {
+        offersBox = el("div", { class: "cod-offers-box" });
+        form.appendChild(offersBox);
+        renderQuantityOffers();
+      }
+
       // Fields
       (config.elements || [])
         .filter(function (item) {
@@ -1002,6 +1194,7 @@
             form.appendChild(wrap);
             return;
           } else if (item.type === "quantity") {
+            if (qtyOffers) return;
             wrap.appendChild(buildQuantity());
             form.appendChild(wrap);
             return;
@@ -1034,6 +1227,149 @@
           form.appendChild(wrap);
         });
 
+      // 1-Click Order Bump Upsell Card
+      if (upsellCfg) {
+        var upCalc = calcUpsellCents();
+        var upBox = el("label", {
+          class: "cod-upsell-card" + (state.upsellAccepted ? " is-selected" : ""),
+        });
+        var upPill = el("span", {
+          class: "cod-upsell-pill",
+          text: state.upsellAccepted ? t.upsellAdded : t.upsellAdd,
+        });
+        var upCheck = el("input", {
+          type: "checkbox",
+          checked: state.upsellAccepted ? "checked" : false,
+          onchange: function () {
+            state.upsellAccepted = upCheck.checked;
+            upBox.classList.toggle("is-selected", state.upsellAccepted);
+            upPill.textContent = state.upsellAccepted
+              ? t.upsellAdded
+              : t.upsellAdd;
+            updateTotal();
+          },
+        });
+        var upHeadChildren = [
+          el("span", { class: "cod-upsell-check" }, [
+            upCheck,
+            el("span", { text: upsellCfg.heading || t.upsellLine }),
+          ]),
+        ];
+        if (upsellCfg.badge) {
+          upHeadChildren.push(
+            el("span", { class: "cod-upsell-badge", text: upsellCfg.badge }),
+          );
+        }
+        var upBodyChildren = [];
+        if (upsellCfg.imageUrl) {
+          upBodyChildren.push(
+            el("img", {
+              class: "cod-upsell-thumb",
+              src: upsellCfg.imageUrl,
+              alt: upsellCfg.productTitle || "",
+              loading: "lazy",
+            }),
+          );
+        }
+        upBodyChildren.push(
+          el("div", { class: "cod-upsell-info" }, [
+            el("div", {
+              class: "cod-upsell-title",
+              text: upsellCfg.productTitle || "",
+            }),
+            upsellCfg.description
+              ? el("div", {
+                  class: "cod-upsell-desc",
+                  text: upsellCfg.description,
+                })
+              : null,
+          ]),
+        );
+        var upSideChildren = [
+          el("div", {
+            class: "cod-upsell-price",
+            dir: "ltr",
+            text: "+ " + formatMoney(upCalc.final, currency),
+          }),
+        ];
+        if (upCalc.discount > 0) {
+          upSideChildren.push(
+            el("div", {
+              class: "cod-strike",
+              dir: "ltr",
+              text: formatMoney(upCalc.original, currency),
+            }),
+          );
+        }
+        upSideChildren.push(upPill);
+        upBodyChildren.push(
+          el("div", { class: "cod-upsell-side" }, upSideChildren),
+        );
+        upBox.appendChild(el("div", { class: "cod-upsell-head" }, upHeadChildren));
+        upBox.appendChild(el("div", { class: "cod-upsell-body" }, upBodyChildren));
+        form.appendChild(upBox);
+      }
+
+      // Promo Code Input
+      if (promosCfg) {
+        var promoInput = el("input", {
+          type: "text",
+          placeholder: promosCfg.placeholder || "PROMO",
+          autocomplete: "off",
+        });
+        var promoFeedback = el("div", { class: "cod-promo-feedback" });
+        var promoBtn = el("button", {
+          type: "button",
+          class: "cod-promo-btn",
+          text: t.applyPromo,
+          onclick: function () {
+            var entered = promoInput.value.trim().toUpperCase().replace(/\s+/g, "");
+            if (!entered) {
+              state.promoCode = "";
+              state.promoApplied = null;
+              promoFeedback.textContent = "";
+              promoFeedback.className = "cod-promo-feedback";
+              updateTotal();
+              return;
+            }
+            var found = promosCfg.codes.find(function (c) {
+              return String(c.code || "").toUpperCase() === entered;
+            });
+            if (!found) {
+              state.promoCode = "";
+              state.promoApplied = null;
+              promoFeedback.textContent = t.promoInvalid;
+              promoFeedback.className = "cod-promo-feedback is-err";
+              updateTotal();
+              return;
+            }
+            var v = currentVariant();
+            var currentNet =
+              calcTierPricing(v.price, state.quantity).net +
+              (state.upsellAccepted ? calcUpsellCents().final : 0);
+            if (currentNet < Math.round((Number(found.minSubtotal) || 0) * 100)) {
+              state.promoCode = "";
+              state.promoApplied = null;
+              promoFeedback.textContent = t.promoMin;
+              promoFeedback.className = "cod-promo-feedback is-err";
+              updateTotal();
+              return;
+            }
+            state.promoCode = found.code;
+            state.promoApplied = found;
+            promoFeedback.textContent = "✓ " + t.promoApplied + " (" + found.code + ")";
+            promoFeedback.className = "cod-promo-feedback is-ok";
+            updateTotal();
+          },
+        });
+        form.appendChild(
+          el("div", { class: "cod-promo-wrap" }, [
+            el("div", { class: "cod-promo-row" }, [promoInput, promoBtn]),
+            promoFeedback,
+          ]),
+        );
+      }
+
       // Order summary box
       if (summaryCfg.enabled !== false) {
         var summaryBox = el("div", { class: "cod-summary-box" });
@@ -1043,6 +1379,17 @@
             subtotalValue,
           ]),
         );
+        upsellRow = el("div", { class: "cod-row", style: "display:none" }, [
+          el("span", { text: t.upsellLine }),
+          upsellValue,
+        ]);
+        summaryBox.appendChild(upsellRow);
+        discountRow = el(
+          "div",
+          { class: "cod-row cod-discount-row", style: "display:none" },
+          [el("span", { text: t.discount }), discountValue],
+        );
+        summaryBox.appendChild(discountRow);
         if (hasRates && summaryCfg.showShipping !== false) {
           summaryBox.appendChild(
             el("div", { class: "cod-row" }, [
@@ -1189,6 +1536,8 @@
           productId: root.dataset.productId,
           variantId: state.variantId,
           quantity: state.quantity,
+          upsellAccepted: state.upsellAccepted,
+          promoCode: state.promoCode || "",
           name: value("name"),
           phone: value("phone").replace(/[\s.-]/g, ""),
           wilayaCode: Number(value("wilaya")) || null,

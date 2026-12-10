@@ -1,0 +1,171 @@
+import prisma from "../db.server";
+import {
+  DEFAULT_PROMOS,
+  DEFAULT_QUANTITY_OFFERS,
+  DEFAULT_UPSELL,
+  normalizePromoCode,
+} from "../lib/offers";
+
+function safeParse(raw, fallback) {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function cleanTiers(rawTiers) {
+  if (!Array.isArray(rawTiers) || rawTiers.length === 0) {
+    return DEFAULT_QUANTITY_OFFERS.tiers;
+  }
+  const seen = new Set();
+  const list = [];
+  for (let i = 0; i < rawTiers.length && list.length < 5; i++) {
+    const t = rawTiers[i] || {};
+    const quantity = Math.min(50, Math.max(1, parseInt(t.quantity, 10) || 1));
+    if (seen.has(quantity)) continue;
+    seen.add(quantity);
+    list.push({
+      id: String(t.id || `tier-${quantity}`).slice(0, 32),
+      quantity,
+      title: String(t.title || `${quantity}x`).trim().slice(0, 80),
+      subtitle: String(t.subtitle || "").trim().slice(0, 120),
+      badge: String(t.badge || "").trim().slice(0, 36),
+      discountType: t.discountType === "fixed" ? "fixed" : "percent",
+      discountValue: Math.max(0, Math.min(100000, Number(t.discountValue) || 0)),
+      freeShipping: Boolean(t.freeShipping),
+      isDefault: Boolean(t.isDefault),
+    });
+  }
+  return list.sort((a, b) => a.quantity - b.quantity);
+}
+
+function cleanPromos(rawCodes) {
+  if (!Array.isArray(rawCodes)) return [];
+  const seen = new Set();
+  const list = [];
+  for (const item of rawCodes) {
+    if (list.length >= 30) break;
+    const code = normalizePromoCode(item?.code);
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    const type = ["percent", "fixed", "free_shipping"].includes(item?.type)
+      ? item.type
+      : "percent";
+    list.push({
+      code,
+      type,
+      value:
+        type === "free_shipping"
+          ? 0
+          : Math.max(0, Math.min(100000, Number(item?.value) || 0)),
+      minSubtotal: Math.max(0, Math.round(Number(item?.minSubtotal) || 0)),
+      enabled: item?.enabled !== false,
+    });
+  }
+  return list;
+}
+
+export function normalizeOffers(row) {
+  const qRaw = row ? safeParse(row.quantityOffersJson, {}) : {};
+  const uRaw = row ? safeParse(row.upsellJson, {}) : {};
+  const pRaw = row ? safeParse(row.promoCodesJson, {}) : {};
+
+  const quantityOffers = {
+    enabled: Boolean(qRaw.enabled),
+    heading: String(qRaw.heading || DEFAULT_QUANTITY_OFFERS.heading).slice(0, 80),
+    tiers: cleanTiers(qRaw.tiers),
+  };
+
+  const upsell = {
+    ...DEFAULT_UPSELL,
+    ...uRaw,
+    enabled: Boolean(uRaw.enabled),
+    heading: String(uRaw.heading || DEFAULT_UPSELL.heading).slice(0, 100),
+    badge: String(uRaw.badge || DEFAULT_UPSELL.badge).slice(0, 36),
+    description: String(uRaw.description || DEFAULT_UPSELL.description).slice(
+      0,
+      180,
+    ),
+    productId: String(uRaw.productId || "").slice(0, 80),
+    variantId: String(uRaw.variantId || "").slice(0, 80),
+    productTitle: String(uRaw.productTitle || "").slice(0, 140),
+    variantTitle: String(uRaw.variantTitle || "").slice(0, 100),
+    imageUrl: String(uRaw.imageUrl || "").slice(0, 500),
+    originalPrice: Math.max(0, Number(uRaw.originalPrice) || 0),
+    discountType: uRaw.discountType === "fixed" ? "fixed" : "percent",
+    discountValue: Math.max(0, Math.min(100000, Number(uRaw.discountValue) || 0)),
+    preselected: Boolean(uRaw.preselected),
+  };
+
+  const promos = {
+    enabled: Boolean(pRaw.enabled),
+    placeholder: String(pRaw.placeholder || DEFAULT_PROMOS.placeholder).slice(
+      0,
+      80,
+    ),
+    codes: cleanPromos(pRaw.codes),
+  };
+
+  return { quantityOffers, upsell, promos };
+}
+
+export async function getOfferSettings(shop) {
+  const row = await prisma.offerSettings.findUnique({ where: { shop } });
+  return normalizeOffers(row);
+}
+
+export async function saveOfferSettings(shop, payload) {
+  const normalized = normalizeOffers({
+    quantityOffersJson: JSON.stringify(payload.quantityOffers || {}),
+    upsellJson: JSON.stringify(payload.upsell || {}),
+    promoCodesJson: JSON.stringify(payload.promos || {}),
+  });
+
+  await prisma.offerSettings.upsert({
+    where: { shop },
+    create: {
+      shop,
+      quantityOffersJson: JSON.stringify(normalized.quantityOffers),
+      upsellJson: JSON.stringify(normalized.upsell),
+      promoCodesJson: JSON.stringify(normalized.promos),
+    },
+    update: {
+      quantityOffersJson: JSON.stringify(normalized.quantityOffers),
+      upsellJson: JSON.stringify(normalized.upsell),
+      promoCodesJson: JSON.stringify(normalized.promos),
+    },
+  });
+
+  return normalized;
+}
+
+// Public projection published to app.metafields.cod.offers
+export function toPublicOffers(offers) {
+  const activePromos = (offers.promos?.codes || []).filter((c) => c.enabled);
+  const upsellReady = Boolean(offers.upsell?.enabled && offers.upsell?.variantId);
+  const hasAnything =
+    offers.quantityOffers.enabled ||
+    upsellReady ||
+    (offers.promos.enabled && activePromos.length > 0);
+
+  if (!hasAnything) return null;
+
+  return {
+    quantityOffers: offers.quantityOffers.enabled
+      ? offers.quantityOffers
+      : { enabled: false, tiers: [] },
+    upsell: upsellReady
+      ? offers.upsell
+      : { enabled: false },
+    promos:
+      offers.promos.enabled && activePromos.length > 0
+        ? {
+            enabled: true,
+            placeholder: offers.promos.placeholder,
+            codes: activePromos,
+          }
+        : { enabled: false, codes: [] },
+  };
+}

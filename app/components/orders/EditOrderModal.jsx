@@ -2,6 +2,12 @@
 import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
+import {
+  PNumberField,
+  PSelect,
+  PTextArea,
+  PTextField,
+} from "../PolarisControls";
 
 export function EditOrderModal({ order, wilayas, onClose }) {
   const fetcher = useFetcher();
@@ -124,25 +130,20 @@ export function EditOrderModal({ order, wilayas, onClose }) {
           <s-box paddingBlock="base">
             <s-stack direction="block" gap="base">
               <s-grid gridTemplateColumns="1fr 1fr" gap="small">
-                <s-text-field
+                <PTextField
                   label="Full name"
                   value={form.customerName}
-                  onInput={(e) =>
-                    setForm({ ...form, customerName: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, customerName: val })}
                 />
-                <s-text-field
+                <PTextField
                   label="Phone"
                   value={form.phone}
-                  onInput={(e) =>
-                    setForm({ ...form, phone: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, phone: val })}
                 />
-                <s-select
+                <PSelect
                   label="Wilaya"
                   value={form.wilayaCode}
-                  onChange={(e) => {
-                    const nextCode = e.currentTarget.value;
+                  onChange={(nextCode) => {
                     const nextW = wilayas.find(
                       (w) => String(w.code) === String(nextCode),
                     );
@@ -162,13 +163,11 @@ export function EditOrderModal({ order, wilayas, onClose }) {
                       {String(w.code).padStart(2, "0")} - {w.name}
                     </s-option>
                   ))}
-                </s-select>
-                <s-select
+                </PSelect>
+                <PSelect
                   label="Commune"
                   value={form.commune}
-                  onChange={(e) =>
-                    setForm({ ...form, commune: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, commune: val })}
                 >
                   {form.commune && !communeOptions.includes(form.commune) && (
                     <s-option value={form.commune}>{form.commune}</s-option>
@@ -178,19 +177,16 @@ export function EditOrderModal({ order, wilayas, onClose }) {
                       {c}
                     </s-option>
                   ))}
-                </s-select>
-                <s-text-field
+                </PSelect>
+                <PTextField
                   label="Address"
                   value={form.address}
-                  onInput={(e) =>
-                    setForm({ ...form, address: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, address: val })}
                 />
-                <s-select
+                <PSelect
                   label="Shipping method"
                   value={form.deliveryType}
-                  onChange={(e) => {
-                    const nextType = e.currentTarget.value;
+                  onChange={(nextType) => {
                     const nextList =
                       nextType === "desk" && selectedWilaya?.desk?.length
                         ? selectedWilaya.desk
@@ -206,19 +202,17 @@ export function EditOrderModal({ order, wilayas, onClose }) {
                 >
                   <s-option value="home">Home delivery</s-option>
                   <s-option value="desk">Stop desk</s-option>
-                </s-select>
+                </PSelect>
 
-                <s-select
+                <PSelect
                   label={`Variant${order.productTitle ? ` (${order.productTitle})` : ""}`}
                   value={form.variantId}
-                  disabled={loadingVariants || variants.length === 0 || undefined}
-                  onChange={(e) => {
-                    const picked = variants.find(
-                      (v) => v.id === e.currentTarget.value,
-                    );
+                  disabled={loadingVariants || variants.length === 0}
+                  onChange={(val) => {
+                    const picked = variants.find((v) => v.id === val);
                     setForm({
                       ...form,
-                      variantId: e.currentTarget.value,
+                      variantId: val,
                       variantTitle: picked?.title || "",
                     });
                   }}
@@ -236,26 +230,22 @@ export function EditOrderModal({ order, wilayas, onClose }) {
                       </s-option>
                     ))
                   )}
-                </s-select>
+                </PSelect>
 
-                <s-number-field
+                <PNumberField
                   label="Quantity"
                   value={form.quantity}
                   min={1}
                   max={99}
-                  onInput={(e) =>
-                    setForm({ ...form, quantity: e.currentTarget.value })
-                  }
+                  onChange={(val) => setForm({ ...form, quantity: val })}
                 />
               </s-grid>
 
-              <s-text-area
+              <PTextArea
                 label="Order note"
                 rows={2}
                 value={form.note}
-                onInput={(e) =>
-                  setForm({ ...form, note: e.currentTarget.value })
-                }
+                onChange={(val) => setForm({ ...form, note: val })}
               />
 
               <s-stack direction="inline" gap="small" justifyContent="end">

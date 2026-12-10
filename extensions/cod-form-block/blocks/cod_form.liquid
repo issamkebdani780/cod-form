@@ -2,6 +2,7 @@
 {%- assign shipping = app.metafields.cod.shipping.value -%}
 {%- assign locations = app.metafields.cod.locations.value -%}
 {%- assign pixels = app.metafields.cod.pixels.value -%}
+{%- assign offers = app.metafields.cod.offers.value -%}
 
 {%- if cfg == blank -%}
   {%- if request.design_mode -%}
@@ -23,6 +24,7 @@
     data-options-id="cod-options-{{ block.id }}"
     data-shipping-id="cod-shipping-{{ block.id }}"
     data-locations-id="cod-locations-{{ block.id }}"
+    data-offers-id="cod-offers-{{ block.id }}"
   ></div>
   <script type="application/json" id="cod-options-{{ block.id }}">
     {{ product.options | json }}
@@ -38,6 +40,9 @@
   <script type="application/json" id="cod-locations-{{ block.id }}">{{ locations }}</script>
   {%- if pixels != blank -%}
     <script type="application/json" id="cod-pixels-{{ block.id }}" data-cod-pixels="1">{{ pixels }}</script>
+  {%- endif -%}
+  {%- if offers != blank -%}
+    <script type="application/json" id="cod-offers-{{ block.id }}">{{ offers }}</script>
   {%- endif -%}
   <link rel="stylesheet" href="{{ 'cod-form.css' | asset_url }}">
   <script src="{{ 'cod-locations.js' | asset_url }}" defer></script>

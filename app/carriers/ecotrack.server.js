@@ -243,7 +243,10 @@ function buildCreatePayload(order) {
   // "quantite" is only read by the carrier for stock orders (stock=1), so the
   // quantity goes in the product label for the driver to see
   const quantity = Number(order.quantity || 1);
-  const productLabel = quantity > 1 ? `${base} x${quantity}` : base;
+  const mainLabel = quantity > 1 ? `${base} x${quantity}` : base;
+  const productLabel = order.upsellTitle
+    ? `${mainLabel} + ${order.upsellTitle}`
+    : mainLabel;
 
   const payload = {
     reference: String(order.orderName || order.id).replace(/^#/, ""),
