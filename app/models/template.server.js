@@ -1,17 +1,61 @@
 import prisma from "../db.server";
-import { CUSTOM_FIELD_TYPES, defaultConfig } from "../lib/defaultConfig";
+import {
+  CUSTOM_FIELD_TYPES,
+  MAX_CUSTOM_FIELDS,
+  defaultConfig,
+  isCustomElement,
+} from "../lib/defaultConfig";
 
-const FIELD_IDS = defaultConfig.elements.map((e) => e.id);
+const BUILTIN_IDS = defaultConfig.elements
+  .filter((e) => !isCustomElement(e))
+  .map((e) => e.id);
 
 // Templates saved by older versions are brought up to date when they are opened:
-// fields we no longer offer (address, note) are dropped, new ones (delivery,
-// custom) are added after the field that comes before them in the default form,
+// removed built-ins (address, note) are dropped, new built-ins are inserted,
+// up to MAX_CUSTOM_FIELDS custom fields ("custom" and "custom_*") are preserved,
 // and the removed "Shopify order status page" option becomes the message.
 export function normalizeConfig(config) {
   const saved = Array.isArray(config.elements) ? config.elements : [];
-  const elements = saved.filter((e) => FIELD_IDS.includes(e.id));
+  const seenIds = new Set();
+  let customCount = 0;
+  const elements = [];
+
+  for (const el of saved) {
+    if (!el || typeof el !== "object") continue;
+    const id = String(el.id || "").trim();
+    if (!id || seenIds.has(id)) continue;
+
+    if (BUILTIN_IDS.includes(id)) {
+      seenIds.add(id);
+      elements.push({ ...el });
+    } else if (isCustomElement(el) && customCount < MAX_CUSTOM_FIELDS) {
+      seenIds.add(id);
+      customCount += 1;
+      const type = CUSTOM_FIELD_TYPES.includes(el.type) ? el.type : "text";
+      const options = Array.isArray(el.options) ? el.options.slice(0, 20) : [];
+      elements.push({
+        ...el,
+        id,
+        type,
+        label: String(el.label || "Custom field").slice(0, 80),
+        placeholder: typeof el.placeholder === "string" ? el.placeholder : "",
+        options,
+        optionsText:
+          typeof el.optionsText === "string"
+            ? el.optionsText
+            : options.join("\n"),
+        required: Boolean(el.required),
+        visible: Boolean(el.visible),
+      });
+    }
+  }
 
   defaultConfig.elements.forEach((def, index) => {
+    if (isCustomElement(def)) {
+      // Only add the default hidden custom field if the template has none at all
+      if (customCount > 0) return;
+      customCount += 1;
+    }
     if (elements.some((e) => e.id === def.id)) return;
     const previous = defaultConfig.elements[index - 1];
     const after = previous
@@ -23,17 +67,6 @@ export function normalizeConfig(config) {
       JSON.parse(JSON.stringify(def)),
     );
   });
-
-  // the custom field: a known type and a clean list of choices
-  const custom = elements.find((e) => e.id === "custom");
-  if (custom) {
-    if (!CUSTOM_FIELD_TYPES.includes(custom.type)) custom.type = "text";
-    if (!Array.isArray(custom.options)) custom.options = [];
-    if (typeof custom.optionsText !== "string") {
-      custom.optionsText = custom.options.join("\n");
-    }
-    if (typeof custom.placeholder !== "string") custom.placeholder = "";
-  }
 
   const thankYou = { ...defaultConfig.thankYou, ...config.thankYou };
   if (thankYou.mode === "shopify") thankYou.mode = "message";

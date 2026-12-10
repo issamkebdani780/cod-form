@@ -99,20 +99,24 @@
     },
   };
 
-  var SVG_ICONS = {
-    name: '<svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
-    phone:
-      '<svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
-    wilaya:
-      '<svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
-    commune:
-      '<svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
-  };
-
   // Algerian mobile numbers: 05 / 06 / 07 + 8 digits (also +213 / 213)
   var PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
   var NUMBER_RE = /^-?\d+([.,]\d+)?$/;
   var formCounter = 0;
+
+  function toAsciiDigits(raw) {
+    return String(raw || "")
+      .replace(/[\u0660-\u0669]/g, function (d) {
+        return String(d.charCodeAt(0) - 0x0660);
+      })
+      .replace(/[\u06F0-\u06F9]/g, function (d) {
+        return String(d.charCodeAt(0) - 0x06f0);
+      });
+  }
+
+  function cleanPhone(raw) {
+    return toAsciiDigits(raw).replace(/[\s.()-]/g, "");
+  }
 
   // Phase-2 extension bus for Meta / TikTok / Snapchat Pixels & CAPI scripts
   function emitCodEvent(name, detail) {
@@ -356,7 +360,6 @@
         : d.buttonAnimation === "shake"
           ? " cod-anim-shake"
           : "";
-    var showIcons = d.showIcons !== false;
     var summaryCfg = config.summary || {
       enabled: true,
       showProduct: true,
@@ -527,15 +530,15 @@
       function deskAvailable() {
         var wilaya = selectedWilaya();
         var rate = currentRate();
-        var commune = fields.commune ? fields.commune.value : "";
-        return !!(
-          wilaya &&
-          rate &&
-          rate.desk !== null &&
-          rate.desk !== undefined &&
-          commune &&
-          (wilaya.desk || []).indexOf(commune) !== -1
-        );
+        if (!wilaya || !rate || rate.desk === null || rate.desk === undefined) {
+          return false;
+        }
+        // If the merchant hid the commune dropdown, allow stop desk whenever the wilaya has desks
+        if (!fields.commune) {
+          return (wilaya.desk || []).length > 0;
+        }
+        var commune = fields.commune.value || "";
+        return !!(commune && (wilaya.desk || []).indexOf(commune) !== -1);
       }
 
       function homeOffered() {
@@ -778,7 +781,10 @@
 
       function fillCommunes() {
         var communeSelect = fields.commune;
-        if (!communeSelect) return;
+        if (!communeSelect) {
+          renderDelivery();
+          return;
+        }
         var code = fields.wilaya ? fields.wilaya.value : "";
         var wilaya = locations.find(function (w) {
           return String(w.code) === code;
@@ -1218,24 +1224,7 @@
           control.addEventListener("focus", markCheckoutStart);
           fields[item.id] = control;
           errors[item.id] = el("div", { class: "cod-error" });
-
-          var iconSvg = showIcons ? SVG_ICONS[item.id] : null;
-          if (iconSvg) {
-            var iconNode = el("span", {
-              class: "cod-input-icon",
-              "aria-hidden": "true",
-            });
-            iconNode.innerHTML = iconSvg;
-            wrap.appendChild(
-              el("div", { class: "cod-input-wrap has-icon" }, [
-                iconNode,
-                control,
-              ]),
-            );
-          } else {
-            wrap.appendChild(control);
-          }
-
+          wrap.appendChild(control);
           wrap.appendChild(errors[item.id]);
           form.appendChild(wrap);
         });
@@ -1473,7 +1462,7 @@
             } else if (
               item.type === "phone" &&
               v &&
-              !PHONE_RE.test(v.replace(/[\s.-]/g, ""))
+              !PHONE_RE.test(cleanPhone(v))
             ) {
               problem = t.phone;
             } else if (item.type === "number" && v && !NUMBER_RE.test(v)) {
@@ -1555,9 +1544,28 @@
         if (honeypot.value) return;
         if (!validate()) return;
 
-        var customItem = config.elements.find(function (e) {
-          return e.id === "custom";
+        var customItems = (config.elements || []).filter(function (e) {
+          return (
+            e.visible &&
+            (e.id === "custom" || String(e.id || "").indexOf("custom_") === 0)
+          );
         });
+        var customFields = customItems
+          .map(function (item) {
+            var isImg = item.type === "image";
+            var imgData = isImg && pickedImages[item.id] ? pickedImages[item.id]() : undefined;
+            var textVal = isImg ? "" : value(item.id);
+            if (!textVal && !imgData) return null;
+            return {
+              id: item.id,
+              label: item.label || "Custom field",
+              type: item.type || "text",
+              value: textVal,
+              image: imgData,
+            };
+          })
+          .filter(Boolean);
+        var legacyCustom = customFields[0] || null;
         var eventId = makeEventId();
         var payload = {
           eventId: eventId,
@@ -1568,14 +1576,14 @@
           upsellAccepted: state.upsellAccepted,
           promoCode: state.promoCode || "",
           name: value("name"),
-          phone: value("phone").replace(/[\s.-]/g, ""),
+          phone: cleanPhone(value("phone")),
           wilayaCode: Number(value("wilaya")) || null,
           wilayaName: selectedText(fields.wilaya),
           commune: value("commune"),
-          custom:
-            customItem && customItem.type === "image" ? "" : value("custom"),
-          customLabel: (customItem && customItem.label) || "",
-          customImage: pickedImages.custom ? pickedImages.custom() : undefined,
+          customFields: customFields,
+          custom: legacyCustom && !legacyCustom.image ? legacyCustom.value : "",
+          customLabel: legacyCustom ? legacyCustom.label : "",
+          customImage: legacyCustom ? legacyCustom.image : undefined,
           deliveryType: selectedMethod() || state.deliveryType,
         };
 

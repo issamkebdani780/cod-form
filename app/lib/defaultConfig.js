@@ -12,6 +12,31 @@ export const CUSTOM_FIELD_TYPES = [
   "image",
 ];
 
+export const MAX_CUSTOM_FIELDS = 8;
+
+export function isCustomElement(el) {
+  const id = String(el?.id || "");
+  return id === "custom" || id.startsWith("custom_");
+}
+
+export function createCustomField(lang = "ar", existingCount = 0) {
+  const labels = {
+    ar: `حقل إضافي ${existingCount + 1}`,
+    fr: `Champ personnalisé ${existingCount + 1}`,
+    en: `Custom field ${existingCount + 1}`,
+  };
+  return {
+    id: `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    type: "text",
+    label: labels[lang] || labels.en,
+    placeholder: "",
+    options: [],
+    optionsText: "",
+    required: false,
+    visible: true,
+  };
+}
+
 export const LANGUAGE_DEFAULTS = {
   ar: {
     title: "أكمل طلبك الآن",
@@ -100,7 +125,7 @@ export const DESIGN_PRESETS = [
       buttonColor: "#059669",
       buttonTextColor: "#ffffff",
       buttonAnimation: "pulse",
-      showIcons: true,
+      showIcons: false,
     },
   },
   {
@@ -126,7 +151,7 @@ export const DESIGN_PRESETS = [
       buttonColor: "#111827",
       buttonTextColor: "#ffffff",
       buttonAnimation: "none",
-      showIcons: true,
+      showIcons: false,
     },
   },
   {
@@ -178,7 +203,7 @@ export const DESIGN_PRESETS = [
       buttonColor: "#10b981",
       buttonTextColor: "#06281e",
       buttonAnimation: "pulse",
-      showIcons: true,
+      showIcons: false,
     },
   },
 ];

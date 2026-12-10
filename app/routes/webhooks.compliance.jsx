@@ -4,10 +4,12 @@ import prisma from "../db.server";
 function extractUploadTokens(orders) {
   const tokens = [];
   for (const order of orders) {
-    const match = String(order.note || "").match(/\/files\/([A-Za-z0-9_-]+)/);
-    if (match?.[1]) tokens.push(match[1]);
+    const matches = String(order.note || "").matchAll(/\/files\/([A-Za-z0-9_-]+)/g);
+    for (const match of matches) {
+      if (match?.[1]) tokens.push(match[1]);
+    }
   }
-  return tokens;
+  return [...new Set(tokens)];
 }
 
 function orderGidsFromPayload(ids) {

@@ -8,6 +8,10 @@ import {
   evaluatePromoCode,
 } from "../lib/offers";
 import {
+  MAX_CUSTOM_FIELDS,
+  isCustomElement,
+} from "../lib/defaultConfig";
+import {
   MANUAL_ORDER_STATUSES,
   VALID_ORDER_STATUSES,
 } from "../lib/orders";
@@ -31,8 +35,16 @@ export class OrderError extends Error {
   }
 }
 
+// Converts Arabic-Indic (٠-٩) and Eastern Arabic/Persian (۰-۹) digits to ASCII 0-9
+function toAsciiDigits(raw) {
+  return String(raw || "")
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
 export function normalizePhone(raw) {
-  const match = PHONE_RE.exec(String(raw || "").replace(/[\s.-]/g, ""));
+  const cleaned = toAsciiDigits(raw).replace(/[\s.()-]/g, "");
+  const match = PHONE_RE.exec(cleaned);
   return match ? `0${match[1]}` : null;
 }
 
@@ -82,19 +94,23 @@ function decodeImage(dataUrl) {
   return matches ? { mime, bytes } : null;
 }
 
-// the merchant's current custom field settings (a photo is only accepted when
-// that field is switched on and set to "Image upload")
-async function customFieldOf(shop) {
+// Loads the merchant's default form elements so backend validation matches
+// which fields the merchant chose to show/require (including custom images).
+async function templateFieldsOf(shop) {
   const template = await prisma.formTemplate.findFirst({
     where: { shop, isDefault: true },
   });
-  if (!template) return null;
+  const map = new Map();
+  if (!template) return map;
   try {
     const config = JSON.parse(template.config);
-    return config.elements.find((e) => e.id === "custom") || null;
+    for (const el of config.elements || []) {
+      if (el?.id) map.set(el.id, el);
+    }
   } catch {
-    return null;
+    return map;
   }
+  return map;
 }
 
 /**
@@ -109,19 +125,41 @@ export async function createCodOrder({
   ip,
   userAgent = "",
 }) {
-  // 1. validate and clean the input
-  const name = clean(input.name, 100);
-  if (!name) throw new OrderError("name");
+  const templateFields = await templateFieldsOf(shop);
+  const fieldActive = (id) => {
+    const def = templateFields.get(id);
+    return def ? Boolean(def.visible) : true;
+  };
+  const fieldRequired = (id) => {
+    const def = templateFields.get(id);
+    return def ? Boolean(def.visible && def.required) : true;
+  };
 
-  const phone = normalizePhone(input.phone);
-  if (!phone) throw new OrderError("phone");
+  // 1. validate and clean the input according to the merchant's active form fields
+  const rawName = clean(input.name, 100);
+  if (fieldRequired("name") && !rawName) throw new OrderError("name");
+  const name = rawName || "COD Customer";
 
+  const rawPhone = clean(input.phone, 40);
+  let phone = "";
+  if (rawPhone) {
+    const normalized = normalizePhone(rawPhone);
+    if (!normalized) throw new OrderError("phone");
+    phone = normalized;
+  } else if (fieldRequired("phone")) {
+    throw new OrderError("phone");
+  }
+
+  const wilayaVisible = fieldActive("wilaya");
+  const communeVisible = fieldActive("commune");
   const wilayaCode = Number(input.wilayaCode) || 0;
-  if (!wilayaCode) throw new OrderError("wilaya");
+  if (fieldRequired("wilaya") && !wilayaCode) throw new OrderError("wilaya");
   const wilayaName = clean(input.wilayaName, 80);
 
   const commune = clean(input.commune, 80);
-  if (!commune) throw new OrderError("commune");
+  if (wilayaVisible && fieldRequired("commune") && !commune) {
+    throw new OrderError("commune");
+  }
 
   // the form no longer asks for an address: the delivery address is the
   // wilaya + commune (an older page may still send "address" or "note")
@@ -136,23 +174,28 @@ export async function createCodOrder({
   const variantGid = toGid("ProductVariant", input.variantId);
 
   // 2. blocked phone numbers and IP addresses
-  const blockedChecks = [{ type: "phone", value: phone }];
+  const blockedChecks = [];
+  if (phone) blockedChecks.push({ type: "phone", value: phone });
   if (ip) blockedChecks.push({ type: "ip", value: ip });
-  const blocked = await prisma.blocked.findFirst({
-    where: { shop, OR: blockedChecks },
-  });
-  if (blocked) throw new OrderError("blocked");
+  if (blockedChecks.length > 0) {
+    const blocked = await prisma.blocked.findFirst({
+      where: { shop, OR: blockedChecks },
+    });
+    if (blocked) throw new OrderError("blocked");
+  }
 
   // 3. duplicate orders from the same phone number (cancelled orders do not block re-ordering)
-  const duplicate = await prisma.codOrder.findFirst({
-    where: {
-      shop,
-      phone,
-      status: { not: "cancelled" },
-      createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
-    },
-  });
-  if (duplicate) throw new OrderError("duplicate");
+  if (phone) {
+    const duplicate = await prisma.codOrder.findFirst({
+      where: {
+        shop,
+        phone,
+        status: { not: "cancelled" },
+        createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+      },
+    });
+    if (duplicate) throw new OrderError("duplicate");
+  }
 
   // 4. check the variant belongs to the product and is in stock
   const variantResponse = await admin.graphql(
@@ -192,12 +235,14 @@ export async function createCodOrder({
   //    - otherwise the wilaya, the commune and the delivery method must be offered
   const context = await loadShippingContext(shop);
   let shipping = 0;
-  if (context.configured) {
+  if (context.configured && wilayaCode > 0) {
     const compiled = compileShipping(context);
     if (!compiled.open) {
       const entry = compiled.rates[wilayaCode];
       if (!entry) throw new OrderError("area");
       if (
+        communeVisible &&
+        commune &&
         context.locations.length > 0 &&
         !communeAllowed(context.locations, wilayaCode, commune)
       ) {
@@ -206,7 +251,9 @@ export async function createCodOrder({
       if (deliveryType === "desk") {
         if (
           entry.desk === null ||
-          (compiled.knownDesks &&
+          (communeVisible &&
+            commune &&
+            compiled.knownDesks &&
             !communeHasDesk(context.locations, wilayaCode, commune))
         ) {
           throw new OrderError("desk");
@@ -219,23 +266,52 @@ export async function createCodOrder({
     }
   }
 
-  // 5b. the photo from the custom field: stored by the app, linked in the order
-  let imageToken = null;
-  let imageUrl = "";
-  if (input.customImage) {
-    const field = await customFieldOf(shop);
-    if (field && field.visible && field.type === "image") {
-      const image = decodeImage(input.customImage);
-      if (!image) throw new OrderError("image");
-      imageToken = randomBytes(24).toString("base64url");
-      await prisma.upload.create({
-        data: { shop, token: imageToken, mime: image.mime, data: image.bytes },
-      });
-      imageUrl = `${process.env.SHOPIFY_APP_URL || ""}/files/${imageToken}`;
+  // 5b. custom fields (multiple supported, including photo uploads)
+  const uploadTokens = [];
+  const customEntries = [];
+  const rawCustomList =
+    Array.isArray(input.customFields) && input.customFields.length > 0
+      ? input.customFields.slice(0, MAX_CUSTOM_FIELDS)
+      : input.custom || input.customImage
+        ? [
+            {
+              id: "custom",
+              label: customLabel,
+              value: custom,
+              image: input.customImage,
+            },
+          ]
+        : [];
+
+  for (const entry of rawCustomList) {
+    if (!entry || typeof entry !== "object") continue;
+    const entryId = clean(entry.id, 60) || "custom";
+    const entryLabel = clean(entry.label, 60) || "Custom field";
+    if (entry.image) {
+      const def = templateFields.get(entryId);
+      if (def && isCustomElement(def) && def.visible && def.type === "image") {
+        const image = decodeImage(entry.image);
+        if (!image) throw new OrderError("image");
+        const token = randomBytes(24).toString("base64url");
+        await prisma.upload.create({
+          data: { shop, token, mime: image.mime, data: image.bytes },
+        });
+        uploadTokens.push(token);
+        const url = `${process.env.SHOPIFY_APP_URL || ""}/files/${token}`;
+        customEntries.push({ label: entryLabel, value: url });
+      }
+      continue;
+    }
+    const textVal = clean(entry.value, 600);
+    if (textVal) {
+      customEntries.push({ label: entryLabel, value: textVal });
     }
   }
-  const customValue = imageUrl || custom;
-  const orderNote = customValue ? `${customLabel}: ${customValue}` : note;
+
+  const orderNote =
+    customEntries.length > 0
+      ? customEntries.map((e) => `${e.label}: ${e.value}`).join("\n")
+      : note;
 
   // 5c. Smart Offers: Quantity breaks, 1-click Order Bump upsell, and Promo codes
   //     Every discount & upsell price is computed authoritatively on the server.
@@ -335,14 +411,14 @@ export async function createCodOrder({
 
   // 6. create the order in Shopify, payment pending (cash on delivery)
   const [firstName, ...lastNames] = name.split(/\s+/);
-  const shopifyPhone = toE164(phone);
+  const shopifyPhone = phone ? toE164(phone) : "";
   const orderTags = ["COD", "cod-form"];
   if (upsellLineItem) orderTags.push("cod-upsell");
   if (qtyCalc.tier && qtyCalc.discount > 0) orderTags.push("cod-bundle");
   if (promoResult.valid) orderTags.push(`promo:${promoResult.promo.code}`);
 
   const orderInput = {
-    phone: shopifyPhone,
+    ...(shopifyPhone ? { phone: shopifyPhone } : {}),
     tags: orderTags,
     financialStatus: "PENDING",
     note: orderNote,
@@ -350,11 +426,11 @@ export async function createCodOrder({
     shippingAddress: {
       firstName,
       lastName: lastNames.join(" ") || "-",
-      address1: address || commune,
+      address1: address || commune || wilayaName || "Algeria",
       address2: wilayaName,
-      city: commune,
+      city: commune || wilayaName || "Alger",
       countryCode: "DZ",
-      phone: shopifyPhone,
+      ...(shopifyPhone ? { phone: shopifyPhone } : {}),
     },
     shippingLines: [
       {
@@ -365,48 +441,79 @@ export async function createCodOrder({
       },
     ],
     customAttributes: [
-      { key: "wilaya_code", value: String(wilayaCode) },
-      { key: "wilaya", value: wilayaName },
-      { key: "commune", value: commune },
+      ...(phone ? [{ key: "phone", value: phone }] : []),
+      ...(wilayaCode ? [{ key: "wilaya_code", value: String(wilayaCode) }] : []),
+      ...(wilayaName ? [{ key: "wilaya", value: wilayaName }] : []),
+      ...(commune ? [{ key: "commune", value: commune }] : []),
       { key: "delivery_type", value: deliveryType },
       ...(qtyCalc.tier ? [{ key: "offer_tier", value: qtyCalc.tier.title }] : []),
       ...(promoResult.valid ? [{ key: "promo_code", value: promoResult.promo.code }] : []),
       ...(upsellTitle ? [{ key: "upsell_item", value: upsellTitle }] : []),
       ...(totalDiscount > 0 ? [{ key: "cod_discount", value: String(totalDiscount) }] : []),
-      ...(customValue ? [{ key: customLabel, value: customValue }] : []),
+      ...customEntries.map((e, idx) => ({
+        key:
+          customEntries.findIndex((other) => other.label === e.label) === idx
+            ? e.label
+            : `${e.label} (${idx + 1})`,
+        value: e.value,
+      })),
     ],
   };
 
-  const response = await admin.graphql(
-    `#graphql
-    mutation CodCreateOrder($order: OrderCreateOrderInput!) {
-      orderCreate(order: $order) {
-        order {
-          id
-          name
-          totalPriceSet {
-            shopMoney {
-              amount
+  const runOrderCreate = async (payload) => {
+    const res = await admin.graphql(
+      `#graphql
+      mutation CodCreateOrder($order: OrderCreateOrderInput!) {
+        orderCreate(order: $order) {
+          order {
+            id
+            name
+            totalPriceSet {
+              shopMoney {
+                amount
+              }
             }
           }
+          userErrors {
+            field
+            message
+          }
         }
-        userErrors {
-          field
-          message
-        }
-      }
-    }`,
-    { variables: { order: orderInput } },
-  );
-  const json = await response.json();
-  const created = json.data?.orderCreate?.order;
-  const userErrors = json.data?.orderCreate?.userErrors ?? [];
+      }`,
+      { variables: { order: payload } },
+    );
+    return res.json();
+  };
+
+  let json = await runOrderCreate(orderInput);
+  let created = json.data?.orderCreate?.order;
+  let userErrors = json.data?.orderCreate?.userErrors ?? [];
+
+  // Shopify's top-level `order.phone` uses strict libphonenumber carrier prefix tables
+  // and rejects valid Algerian test or newly allocated 05/07 prefixes. When that happens,
+  // retry without top-level `order.phone` while keeping `shippingAddress.phone` & customAttributes.
+  const isPhoneRejection =
+    !created &&
+    userErrors.length > 0 &&
+    userErrors.some(
+      (e) =>
+        (Array.isArray(e.field) && e.field.includes("phone")) ||
+        /phone/i.test(e.message || ""),
+    );
+
+  if (isPhoneRejection) {
+    const fallbackOrderInput = { ...orderInput };
+    delete fallbackOrderInput.phone;
+    json = await runOrderCreate(fallbackOrderInput);
+    created = json.data?.orderCreate?.order;
+    userErrors = json.data?.orderCreate?.userErrors ?? [];
+  }
 
   if (!created || userErrors.length > 0) {
     console.error("orderCreate failed:", JSON.stringify(json.errors ?? userErrors));
-    if (imageToken) {
-      // no order was created, so the photo is not kept
-      await prisma.upload.deleteMany({ where: { token: imageToken } });
+    if (uploadTokens.length > 0) {
+      // no order was created, so uploaded photos are not kept
+      await prisma.upload.deleteMany({ where: { token: { in: uploadTokens } } });
     }
     throw new OrderError(
       "shopify",

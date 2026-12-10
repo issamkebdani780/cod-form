@@ -17,13 +17,6 @@ function hexToRgba(hex, opacity) {
   })`;
 }
 
-const ICONS = {
-  name: "👤",
-  phone: "📞",
-  wilaya: "📍",
-  commune: "🏘️",
-};
-
 const LABELS = {
   ar: {
     sampleProduct: "حذاء رياضي كلاسيكي",
@@ -69,7 +62,6 @@ export function LiveFormPreview({ config }) {
   const mutedColor = d.mutedColor || "#6b7280";
   const accentColor = d.accentColor || d.buttonColor || "#059669";
   const fieldBg = d.fieldBg || "#ffffff";
-  const showIcons = d.showIcons !== false;
 
   const itemPrice = 3900;
   const shippingFee = delivery === "desk" ? 400 : 600;
@@ -82,7 +74,7 @@ export function LiveFormPreview({ config }) {
     border: `${d.fieldBorder ?? 1}px solid ${d.borderColor || "#e5e7eb"}`,
     background: fieldBg,
     color: textColor,
-    padding: showIcons ? (isRtl ? "0 36px 0 12px" : "0 12px 0 36px") : "0 12px",
+    padding: "0 12px",
     boxSizing: "border-box",
     fontSize: 14,
   };
@@ -428,7 +420,34 @@ export function LiveFormPreview({ config }) {
                   );
                 }
 
-                const icon = showIcons ? ICONS[el.id] : null;
+                if (el.type === "checkbox") {
+                  return (
+                    <div key={el.id} style={{ marginBottom: 10 }}>
+                      <label
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "9px 12px",
+                          borderRadius: d.fieldRadius ?? 10,
+                          border: `1px solid ${d.borderColor || "#e5e7eb"}`,
+                          background: fieldBg,
+                          fontSize: 13,
+                          color: textColor,
+                        }}
+                      >
+                        <input type="checkbox" disabled />
+                        <span>
+                          {el.label}
+                          {el.required && (
+                            <span style={{ color: "#ef4444" }}> *</span>
+                          )}
+                        </span>
+                      </label>
+                    </div>
+                  );
+                }
+
                 return (
                   <div key={el.id} style={{ marginBottom: 10 }}>
                     <div
@@ -444,53 +463,77 @@ export function LiveFormPreview({ config }) {
                         <span style={{ color: "#ef4444" }}> *</span>
                       )}
                     </div>
-                    <div style={{ position: "relative" }}>
-                      {icon && (
-                        <span
-                          style={{
-                            position: "absolute",
-                            top: "50%",
-                            transform: "translateY(-50%)",
-                            [isRtl ? "right" : "left"]: 11,
-                            fontSize: 14,
-                            opacity: 0.75,
-                            pointerEvents: "none",
-                          }}
-                        >
-                          {icon}
-                        </span>
-                      )}
-                      {el.type === "wilaya" ||
+                    {el.type === "textarea" ? (
+                      <textarea
+                        readOnly
+                        placeholder={el.placeholder || ""}
+                        style={{
+                          ...fieldStyle,
+                          height: 74,
+                          padding: "10px 12px",
+                        }}
+                      />
+                    ) : el.type === "radio" || el.type === "checkboxes" ? (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                        }}
+                      >
+                        {(el.options && el.options.length
+                          ? el.options
+                          : ["Option 1", "Option 2"]
+                        ).map((opt) => (
+                          <div
+                            key={opt}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              padding: "8px 12px",
+                              borderRadius: d.fieldRadius ?? 10,
+                              border: `1px solid ${d.borderColor || "#e5e7eb"}`,
+                              background: fieldBg,
+                              fontSize: 13,
+                              color: textColor,
+                            }}
+                          >
+                            <input
+                              type={el.type === "radio" ? "radio" : "checkbox"}
+                              disabled
+                            />
+                            <span>{opt}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : el.type === "image" ? (
+                      <div
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: d.fieldRadius ?? 10,
+                          border: `1px dashed ${d.borderColor || "#9ca3af"}`,
+                          background: fieldBg,
+                          fontSize: 12,
+                          color: mutedColor,
+                          textAlign: "center",
+                        }}
+                      >
+                        Choose image (JPG, PNG, WEBP)
+                      </div>
+                    ) : el.type === "wilaya" ||
                       el.type === "commune" ||
                       el.type === "select" ? (
-                        <select
-                          disabled
-                          style={{
-                            ...fieldStyle,
-                            padding: icon
-                              ? isRtl
-                                ? "0 36px 0 12px"
-                                : "0 12px 0 36px"
-                              : "0 12px",
-                          }}
-                        >
-                          <option>{el.placeholder || el.label}</option>
-                        </select>
-                      ) : (
-                        <input
-                          readOnly
-                          placeholder={el.placeholder || ""}
-                          style={{
-                            ...fieldStyle,
-                            padding: icon
-                              ? isRtl
-                                ? "0 36px 0 12px"
-                                : "0 12px 0 36px"
-                              : "0 12px",
-                          }}
-                        />
-                      )}
-                    </div>
+                      <select disabled style={fieldStyle}>
+                        <option>{el.placeholder || el.label}</option>
+                      </select>
+                    ) : (
+                      <input
+                        readOnly
+                        placeholder={el.placeholder || ""}
+                        style={fieldStyle}
+                      />
+                    )}
                   </div>
                 );
               })}

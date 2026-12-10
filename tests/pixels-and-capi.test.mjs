@@ -8,8 +8,11 @@ import { normalizeOffers, toPublicOffers } from "../app/models/offers.server.js"
 describe("Phone Normalization & Anti-Fraud Validation", () => {
   it("normalizes Algerian mobile numbers across formats", () => {
     assert.equal(normalizePhone("0555 12 34 56"), "0555123456");
+    assert.equal(normalizePhone("0512 34 56 78"), "0512345678");
     assert.equal(normalizePhone("+213 661-22-33-44"), "0661223344");
     assert.equal(normalizePhone("213770112233"), "0770112233");
+    assert.equal(normalizePhone("٠٥٥٥١٢٣٤٥٦"), "0555123456");
+    assert.equal(normalizePhone("٠٧٨١٢٤٣٩٦٦"), "0781243966");
     assert.equal(toE164("0555123456"), "+213555123456");
     assert.equal(normalizePhone("021123456"), null); // landline rejected
     assert.equal(normalizePhone("0812345678"), null); // invalid prefix

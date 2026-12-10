@@ -7,8 +7,12 @@ import { authenticate } from "../shopify.server";
 import { getTemplate, saveTemplate } from "../models/template.server";
 import {
   LANGUAGE_DEFAULTS,
+  MAX_CUSTOM_FIELDS,
   buildDefaultConfig,
   buildDefaultElements,
+  createCustomField,
+  defaultConfig,
+  isCustomElement,
 } from "../lib/defaultConfig";
 import { publishConfig } from "../models/publish.server";
 import { PresetsPicker } from "../components/builder/PresetsPicker";
@@ -110,7 +114,8 @@ export default function TemplateBuilder() {
   const shopify = useAppBridge();
 
   const [tab, setTab] = useState("presets");
-  const [confirmAction, setConfirmAction] = useState(null); // null | "fields" | "all"
+  const [confirmAction, setConfirmAction] = useState(null); // null | "fields" | "styling" | "conversion" | "thanks" | "all"
+  const [lastAddedId, setLastAddedId] = useState(null);
   const [name, setName] = useState(template.name);
   const [config, setConfig] = useState(template.config);
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
@@ -180,6 +185,27 @@ export default function TemplateBuilder() {
       return { ...c, elements: els };
     });
 
+  const customFieldCount = config.elements.filter(isCustomElement).length;
+
+  const addCustomField = () => {
+    if (customFieldCount >= MAX_CUSTOM_FIELDS) {
+      shopify.toast.show(
+        `Maximum of ${MAX_CUSTOM_FIELDS} custom fields reached`,
+        { isError: true },
+      );
+      return;
+    }
+    const created = createCustomField(config.language, customFieldCount);
+    setConfig((c) => ({ ...c, elements: [...c.elements, created] }));
+    setLastAddedId(created.id);
+  };
+
+  const deleteEl = (id) =>
+    setConfig((c) => ({
+      ...c,
+      elements: c.elements.filter((e) => e.id !== id),
+    }));
+
   const applyPreset = (preset) => {
     setConfig((c) => ({
       ...c,
@@ -215,6 +241,46 @@ export default function TemplateBuilder() {
       }));
       shopify.toast.show(
         "Fields reset to default — click Save & Publish to apply",
+      );
+    } else if (confirmAction === "styling") {
+      setConfig((c) => ({
+        ...c,
+        design: { ...defaultConfig.design },
+      }));
+      shopify.toast.show(
+        "Styling reset to default — click Save & Publish to apply",
+      );
+    } else if (confirmAction === "conversion") {
+      setConfig((c) => {
+        const langDefaults =
+          LANGUAGE_DEFAULTS[c.language] || LANGUAGE_DEFAULTS.ar;
+        return {
+          ...c,
+          summary: { ...defaultConfig.summary },
+          stickyBar: { ...defaultConfig.stickyBar },
+          trustBadges: {
+            enabled: true,
+            items: [...langDefaults.trustBadges],
+          },
+        };
+      });
+      shopify.toast.show(
+        "Conversion settings reset to default — click Save & Publish to apply",
+      );
+    } else if (confirmAction === "thanks") {
+      setConfig((c) => {
+        const langDefaults =
+          LANGUAGE_DEFAULTS[c.language] || LANGUAGE_DEFAULTS.ar;
+        return {
+          ...c,
+          thankYou: {
+            ...defaultConfig.thankYou,
+            text: langDefaults.thankYouText,
+          },
+        };
+      });
+      shopify.toast.show(
+        "Thank You settings reset to default — click Save & Publish to apply",
       );
     } else if (confirmAction === "all") {
       setConfig((c) => buildDefaultConfig(c.language));
@@ -368,16 +434,24 @@ export default function TemplateBuilder() {
                 paddingBlockEnd="small"
               >
                 <s-text tone="subdued" fontSize="small">
-                  Reorder fields or click any row to customize its label,
-                  placeholder, or extra custom input (including customer photo
-                  uploads).
+                  Reorder fields or add up to {MAX_CUSTOM_FIELDS} custom fields
+                  (text, dropdown, choices, checkbox, or photo upload).
                 </s-text>
-                <s-button
-                  variant="secondary"
-                  onClick={() => setConfirmAction("fields")}
-                >
-                  Reset fields
-                </s-button>
+                <s-stack direction="inline" gap="small-200">
+                  <s-button
+                    variant="primary"
+                    disabled={customFieldCount >= MAX_CUSTOM_FIELDS || undefined}
+                    onClick={addCustomField}
+                  >
+                    + Add custom field ({customFieldCount}/{MAX_CUSTOM_FIELDS})
+                  </s-button>
+                  <s-button
+                    variant="secondary"
+                    onClick={() => setConfirmAction("fields")}
+                  >
+                    Reset fields
+                  </s-button>
+                </s-stack>
               </s-stack>
               <s-stack direction="block" gap="small">
                 {config.elements.map((el, index) => (
@@ -386,8 +460,10 @@ export default function TemplateBuilder() {
                     el={el}
                     index={index}
                     total={config.elements.length}
+                    defaultOpen={el.id === lastAddedId}
                     onMove={move}
                     onUpdate={updateEl}
+                    onDelete={isCustomElement(el) ? deleteEl : undefined}
                   />
                 ))}
               </s-stack>
@@ -397,6 +473,23 @@ export default function TemplateBuilder() {
           {tab === "design" && (
             <>
               <s-section heading="Colors & surface">
+                <s-stack
+                  direction="inline"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  gap="small"
+                  paddingBlockEnd="small"
+                >
+                  <s-text tone="subdued" fontSize="small">
+                    Customize card colors, borders, and CTA button appearance.
+                  </s-text>
+                  <s-button
+                    variant="secondary"
+                    onClick={() => setConfirmAction("styling")}
+                  >
+                    Reset styling
+                  </s-button>
+                </s-stack>
                 <s-grid
                   gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))"
                   gap="base"
@@ -474,13 +567,6 @@ export default function TemplateBuilder() {
                     max={6}
                     onChange={(v) => setGroup("design", "shadow", v)}
                   />
-                  <PSwitch
-                    label="Show input icons (user, phone, location)"
-                    checked={d.showIcons !== false}
-                    onChange={(checked) =>
-                      setGroup("design", "showIcons", checked)
-                    }
-                  />
                   <PSelect
                     label="Submit button animation"
                     value={d.buttonAnimation || "none"}
@@ -500,6 +586,24 @@ export default function TemplateBuilder() {
           {tab === "conversion" && (
             <>
               <s-section heading="Order summary card">
+                <s-stack
+                  direction="inline"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  gap="small"
+                  paddingBlockEnd="small"
+                >
+                  <s-text tone="subdued" fontSize="small">
+                    Control summary display, mobile sticky buy bar, and trust
+                    badges.
+                  </s-text>
+                  <s-button
+                    variant="secondary"
+                    onClick={() => setConfirmAction("conversion")}
+                  >
+                    Reset conversion
+                  </s-button>
+                </s-stack>
                 <s-stack direction="block" gap="small">
                   <PSwitch
                     label="Show itemized order summary inside form"
@@ -587,6 +691,23 @@ export default function TemplateBuilder() {
 
           {tab === "thanks" && (
             <s-section heading="After order submission">
+              <s-stack
+                direction="inline"
+                justifyContent="space-between"
+                alignItems="center"
+                gap="small"
+                paddingBlockEnd="small"
+              >
+                <s-text tone="subdued" fontSize="small">
+                  Choose what customers see right after placing a COD order.
+                </s-text>
+                <s-button
+                  variant="secondary"
+                  onClick={() => setConfirmAction("thanks")}
+                >
+                  Reset Thank You
+                </s-button>
+              </s-stack>
               <s-stack direction="block" gap="base">
                 <PSelect
                   label="Post-purchase behavior"
@@ -624,8 +745,8 @@ export default function TemplateBuilder() {
                   <PTextField
                     label="WhatsApp phone number (with country code)"
                     value={config.thankYou.whatsappNumber}
-                    placeholder="213555123456"
-                    details="Digits only, starting with country code (213 for Algeria)."
+                    placeholder="+213780392055"
+                    details="Digits only, starting with country code (+213 for Algeria)."
                     onChange={(val) =>
                       setGroup("thankYou", "whatsappNumber", val)
                     }
@@ -653,15 +774,35 @@ export default function TemplateBuilder() {
         title={
           confirmAction === "fields"
             ? "Reset form fields?"
-            : "Reset COD form to defaults?"
+            : confirmAction === "styling"
+              ? "Reset styling to defaults?"
+              : confirmAction === "conversion"
+                ? "Reset conversion settings?"
+                : confirmAction === "thanks"
+                  ? "Reset Thank You settings?"
+                  : "Reset COD form to defaults?"
         }
         message={
           confirmAction === "fields"
             ? "This restores all field labels, placeholders, order, and visibility back to defaults for the current language. You can still Discard before saving."
-            : "This restores layout, fields, styling, conversion settings, and Thank You copy back to factory defaults. You can still Discard before saving."
+            : confirmAction === "styling"
+              ? "This restores all colors, border radii, field height, shadow, and button animation back to default styling. Your fields and copy stay untouched."
+              : confirmAction === "conversion"
+                ? "This restores the Order Summary card, Sticky Mobile CTA bar, and Trust Badges back to defaults for the current language."
+                : confirmAction === "thanks"
+                  ? "This restores the post-purchase behavior back to the default confirmation card message for the current language."
+                  : "This restores layout, fields, styling, conversion settings, and Thank You copy back to factory defaults. You can still Discard before saving."
         }
         confirmLabel={
-          confirmAction === "fields" ? "Reset fields" : "Reset form"
+          confirmAction === "fields"
+            ? "Reset fields"
+            : confirmAction === "styling"
+              ? "Reset styling"
+              : confirmAction === "conversion"
+                ? "Reset conversion"
+                : confirmAction === "thanks"
+                  ? "Reset Thank You"
+                  : "Reset form"
         }
         destructive
         onConfirm={runReset}

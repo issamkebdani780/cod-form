@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useState } from "react";
-import { CUSTOM_FIELD_TYPES } from "../../lib/defaultConfig";
+import { CUSTOM_FIELD_TYPES, isCustomElement } from "../../lib/defaultConfig";
 import {
   PCheckbox,
   PSelect,
@@ -9,7 +9,7 @@ import {
   PTextField,
 } from "../PolarisControls";
 
-const LOCKED = ["name", "phone", "wilaya", "commune"];
+const CARRIER_CORE_IDS = ["name", "phone", "wilaya", "commune"];
 
 const TYPE_NAMES = {
   name: "Full name",
@@ -47,9 +47,22 @@ function parseOptions(raw) {
   return list.slice(0, 20);
 }
 
-export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
-  const [open, setOpen] = useState(el.id === "name");
-  const locked = LOCKED.includes(el.id);
+export function FieldEditorCard({
+  el,
+  index,
+  total,
+  defaultOpen = false,
+  onMove,
+  onUpdate,
+  onDelete,
+}) {
+  const [open, setOpen] = useState(defaultOpen || el.id === "name");
+  const custom = isCustomElement(el);
+  const isCarrierCore = CARRIER_CORE_IDS.includes(el.id);
+  const canRequire = custom || isCarrierCore;
+  const displayTitle = custom
+    ? el.label?.trim() || "Custom field"
+    : TYPE_NAMES[el.id] || el.id;
 
   return (
     <s-box
@@ -65,30 +78,29 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
         gap="small"
       >
         <s-stack direction="inline" alignItems="center" gap="small">
-          <s-button
-            variant="tertiary"
-            onClick={() => setOpen((o) => !o)}
-          >
-            {open ? "▾" : "▸"} {TYPE_NAMES[el.id] || el.id}
+          <s-button variant="tertiary" onClick={() => setOpen((o) => !o)}>
+            {open ? "▾" : "▸"} {displayTitle}
           </s-button>
-          {locked ? (
+          <s-badge tone={el.visible ? "success" : "neutral"}>
+            {el.visible ? "Visible" : "Hidden"}
+          </s-badge>
+          {el.visible && canRequire && el.required && (
             <s-badge tone="info">Required</s-badge>
-          ) : (
-            <s-badge tone={el.visible ? "success" : "neutral"}>
-              {el.visible ? "Visible" : "Hidden"}
+          )}
+          {custom && (
+            <s-badge tone="neutral">
+              {CUSTOM_TYPE_LABELS[el.type] || "Custom"}
             </s-badge>
           )}
         </s-stack>
 
         <s-stack direction="inline" alignItems="center" gap="small-200">
-          {!locked && (
-            <PSwitch
-              label="Show"
-              labelAccessibilityVisibility="exclusive"
-              checked={el.visible}
-              onChange={(checked) => onUpdate(el.id, { visible: checked })}
-            />
-          )}
+          <PSwitch
+            label="Show"
+            labelAccessibilityVisibility="exclusive"
+            checked={el.visible}
+            onChange={(checked) => onUpdate(el.id, { visible: checked })}
+          />
           <s-button
             variant="tertiary"
             disabled={index === 0 || undefined}
@@ -103,8 +115,27 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
           >
             ↓
           </s-button>
+          {custom && onDelete && (
+            <s-button
+              variant="tertiary"
+              tone="critical"
+              onClick={() => onDelete(el.id)}
+            >
+              Delete
+            </s-button>
+          )}
         </s-stack>
       </s-stack>
+
+      {!el.visible && isCarrierCore && (
+        <s-box paddingBlockStart="small-200">
+          <s-text tone="subdued" fontSize="small">
+            Hidden on storefront — delivery companies (Ecotrack) need name,
+            phone, wilaya, and commune when uploading a parcel, so you can fill
+            missing details on the Orders page later.
+          </s-text>
+        </s-box>
+      )}
 
       {open && (
         <s-box paddingBlockStart="small">
@@ -115,7 +146,7 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
               onChange={(val) => onUpdate(el.id, { label: val })}
             />
 
-            {el.id === "custom" && (
+            {custom && (
               <PSelect
                 label="Input type"
                 value={el.type}
@@ -129,8 +160,8 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
               </PSelect>
             )}
 
-            {(el.id !== "custom"
-              ? ["name", "phone", "wilaya", "commune"].includes(el.id)
+            {(!custom
+              ? CARRIER_CORE_IDS.includes(el.id)
               : PLACEHOLDER_TYPES.includes(el.type)) && (
               <PTextField
                 label="Placeholder text"
@@ -139,7 +170,7 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
               />
             )}
 
-            {el.id === "custom" && CHOICE_TYPES.includes(el.type) && (
+            {custom && CHOICE_TYPES.includes(el.type) && (
               <PTextArea
                 label="Choices (one per line)"
                 rows={4}
@@ -153,7 +184,7 @@ export function FieldEditorCard({ el, index, total, onMove, onUpdate }) {
               />
             )}
 
-            {!locked && el.id === "custom" && (
+            {canRequire && (
               <PCheckbox
                 label="Require customer answer"
                 checked={el.required}

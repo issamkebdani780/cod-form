@@ -156,4 +156,21 @@ describe("Form Template v1 -> v2 Normalization", () => {
     assert.ok(upgraded.summary.enabled);
     assert.ok(Array.isArray(upgraded.trustBadges.items));
   });
+
+  it("preserves multiple custom fields up to MAX_CUSTOM_FIELDS and normalizes types", () => {
+    const customList = Array.from({ length: 10 }, (_, i) => ({
+      id: i === 0 ? "custom" : `custom_${i}`,
+      type: i === 2 ? "invalid_type" : i === 3 ? "select" : "text",
+      label: `Extra ${i + 1}`,
+      options: i === 3 ? ["A", "B"] : [],
+      visible: true,
+    }));
+    const upgraded = normalizeConfig({ elements: customList });
+    const keptCustom = upgraded.elements.filter(
+      (e) => e.id === "custom" || e.id.startsWith("custom_"),
+    );
+    assert.equal(keptCustom.length, 8);
+    assert.equal(keptCustom[2].type, "text");
+    assert.equal(keptCustom[3].optionsText, "A\nB");
+  });
 });
