@@ -123,6 +123,7 @@ export default function DashboardPage() {
     carrier,
     defaultTemplateId,
     blockedCount,
+    pixelCount,
     kpis,
     queue,
     onboarding,
@@ -410,6 +411,30 @@ export default function DashboardPage() {
                 </s-stack>
                 <s-button variant="secondary" href="/app/shipping">
                   Manage
+                </s-button>
+              </s-stack>
+            </s-box>
+
+            <s-box padding="small-100" border="base" borderRadius="base">
+              <s-stack
+                direction="inline"
+                justifyContent="space-between"
+                alignItems="center"
+              >
+                <s-stack direction="block" gap="none">
+                  <s-stack direction="inline" gap="small-200" alignItems="center">
+                    <s-text fontweight="semibold">Marketing Pixels &amp; CAPI</s-text>
+                    <s-badge tone={pixelCount > 0 ? "success" : "neutral"}>
+                      {pixelCount > 0 ? `${pixelCount} active` : "Not set"}
+                    </s-badge>
+                  </s-stack>
+                  <s-text tone="subdued" fontSize="small">
+                    Meta Pixel + CAPI, TikTok Events API &amp; Snapchat with
+                    event deduplication
+                  </s-text>
+                </s-stack>
+                <s-button variant="secondary" href="/app/pixels">
+                  Configure
                 </s-button>
               </s-stack>
             </s-box>

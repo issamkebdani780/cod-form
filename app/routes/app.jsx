@@ -20,6 +20,7 @@ export default function App() {
         <s-link href="/app/builder">Form builder</s-link>
         <s-link href="/app/orders">Orders</s-link>
         <s-link href="/app/shipping">Shipping &amp; delivery</s-link>
+        <s-link href="/app/pixels">Pixels &amp; tracking</s-link>
         <s-link href="/app/blocked">Anti-fraud</s-link>
       </s-app-nav>
       <Outlet />

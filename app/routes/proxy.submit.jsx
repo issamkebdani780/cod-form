@@ -62,8 +62,13 @@ export const action = async ({ request }) => {
       shop: session.shop,
       input,
       ip,
+      userAgent: request.headers.get("user-agent") || "",
     });
-    return Response.json({ ok: true, orderName: result.orderName });
+    return Response.json({
+      ok: true,
+      orderName: result.orderName,
+      eventId: result.eventId,
+    });
   } catch (error) {
     if (error instanceof OrderError) {
       const status =

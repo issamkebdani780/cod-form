@@ -53,6 +53,7 @@ export async function getDashboardData({ shop, range = "30d" }) {
     rateCount,
     defaultTemplate,
     blockedCount,
+    pixelCount,
     periodOrders,
     pendingNew,
     readyToUpload,
@@ -64,6 +65,7 @@ export async function getDashboardData({ shop, range = "30d" }) {
     prisma.shippingRate.count({ where: { shop } }),
     ensureDefaultTemplate(shop),
     prisma.blocked.count({ where: { shop } }),
+    prisma.pixelConfig.count({ where: { shop, enabled: true } }),
     prisma.codOrder.findMany({
       where: { shop, ...dateFilter },
       select: {
@@ -160,6 +162,7 @@ export async function getDashboardData({ shop, range = "30d" }) {
     carrier,
     defaultTemplateId: defaultTemplate.id,
     blockedCount,
+    pixelCount,
     kpis: {
       totalOrders,
       revenue,

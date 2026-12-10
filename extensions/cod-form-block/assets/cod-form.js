@@ -99,6 +99,32 @@
     }
   }
 
+  function readCookie(name) {
+    var match = document.cookie.match(
+      new RegExp("(?:^|; )" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "=([^;]*)"),
+    );
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  function collectAttribution() {
+    return {
+      fbp: readCookie("_fbp"),
+      fbc: readCookie("_fbc"),
+      ttp: readCookie("_ttp"),
+      scid: readCookie("_scid"),
+      sourceUrl: window.location.href,
+    };
+  }
+
+  function makeEventId() {
+    return (
+      "cod_" +
+      Date.now().toString(36) +
+      "_" +
+      Math.random().toString(36).slice(2, 10)
+    );
+  }
+
   function readImage(file, done) {
     if (
       !/^image\/(jpeg|png|webp)$/.test(file.type) ||
@@ -1121,6 +1147,7 @@
       function onSuccess(result, submittedPayload) {
         var cost = shippingCost() || 0;
         emitCodEvent("cod:order_created", {
+          eventId: result.eventId || submittedPayload.eventId || "",
           orderName: result.orderName || "",
           productId: submittedPayload.productId,
           variantId: submittedPayload.variantId,
@@ -1155,7 +1182,10 @@
         var customItem = config.elements.find(function (e) {
           return e.id === "custom";
         });
+        var eventId = makeEventId();
         var payload = {
+          eventId: eventId,
+          attribution: collectAttribution(),
           productId: root.dataset.productId,
           variantId: state.variantId,
           quantity: state.quantity,

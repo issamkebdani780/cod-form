@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
+import { dispatchPurchaseCapi } from "./capi.server";
 import {
   MANUAL_ORDER_STATUSES,
   VALID_ORDER_STATUSES,
@@ -95,7 +96,13 @@ async function customFieldOf(shop) {
  * Prices are never taken from the browser: shipping comes from our database
  * and the product price comes from Shopify.
  */
-export async function createCodOrder({ admin, shop, input, ip }) {
+export async function createCodOrder({
+  admin,
+  shop,
+  input,
+  ip,
+  userAgent = "",
+}) {
   // 1. validate and clean the input
   const name = clean(input.name, 100);
   if (!name) throw new OrderError("name");
@@ -293,8 +300,29 @@ export async function createCodOrder({ admin, shop, input, ip }) {
     );
   }
 
+  const totalAmount = Math.round(Number(created.totalPriceSet.shopMoney.amount));
+  const rawAttr =
+    input.attribution && typeof input.attribution === "object"
+      ? input.attribution
+      : {};
+  const eventId =
+    clean(input.eventId || rawAttr.eventId, 80) ||
+    `cod_${randomBytes(10).toString("hex")}`;
+  const attribution = {
+    eventId,
+    productId: clean(input.productId, 40),
+    currency: currencyCode,
+    fbp: clean(rawAttr.fbp, 120),
+    fbc: clean(rawAttr.fbc, 160),
+    ttp: clean(rawAttr.ttp, 120),
+    scid: clean(rawAttr.scid, 120),
+    sourceUrl: clean(rawAttr.sourceUrl, 500),
+    ip: clean(ip, 80),
+    userAgent: clean(userAgent, 300),
+  };
+
   // 7. save our own record (used by the Orders page, carriers and the team later)
-  await prisma.codOrder.create({
+  const codOrder = await prisma.codOrder.create({
     data: {
       shop,
       shopifyOrderId: created.id,
@@ -310,12 +338,31 @@ export async function createCodOrder({ admin, shop, input, ip }) {
       quantity,
       deliveryType,
       shipping,
-      total: Math.round(Number(created.totalPriceSet.shopMoney.amount)),
+      total: totalAmount,
       note: clean(orderNote, 500),
+      attribution: JSON.stringify(attribution),
     },
   });
 
-  return { orderId: created.id, orderName: created.name };
+  // 8. non-blocking Server-Side Conversions API (Meta / TikTok / Snapchat)
+  dispatchPurchaseCapi({
+    shop,
+    trigger: "on_submit",
+    payload: {
+      ...attribution,
+      orderId: codOrder.id,
+      orderName: created.name,
+      customerName: name,
+      phone,
+      wilayaName,
+      commune,
+      productTitle,
+      quantity,
+      total: totalAmount,
+    },
+  }).catch(() => {});
+
+  return { orderId: created.id, orderName: created.name, eventId };
 }
 
 /**
@@ -407,7 +454,6 @@ export async function updateOrderStatus({ shop, id, status }) {
   }
   const existing = await prisma.codOrder.findFirst({
     where: { id: String(id || ""), shop },
-    select: { id: true, trackingNumber: true },
   });
   if (!existing) return false;
   if (existing.trackingNumber) {
@@ -420,6 +466,33 @@ export async function updateOrderStatus({ shop, id, status }) {
     where: { id: existing.id },
     data: { status },
   });
+
+  // Fire server-side CAPI "on_confirm" Purchase events when an order becomes confirmed
+  if (status === "confirmed" && existing.status !== "confirmed") {
+    let attr = {};
+    try {
+      attr = existing.attribution ? JSON.parse(existing.attribution) : {};
+    } catch {
+      attr = {};
+    }
+    dispatchPurchaseCapi({
+      shop,
+      trigger: "on_confirm",
+      payload: {
+        ...attr,
+        eventId: attr.eventId ? `${attr.eventId}_confirmed` : `cod_cf_${existing.id}`,
+        orderId: existing.id,
+        orderName: existing.orderName,
+        customerName: existing.customerName,
+        phone: existing.phone,
+        wilayaName: existing.wilayaName,
+        commune: existing.commune,
+        productTitle: existing.productTitle,
+        quantity: existing.quantity,
+        total: existing.total,
+      },
+    }).catch(() => {});
+  }
   return true;
 }
 

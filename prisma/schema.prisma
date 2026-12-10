@@ -86,6 +86,7 @@ model CodOrder {
   labelPrinted     Boolean   @default(false)
   sentToCarrierAt  DateTime?
   lastSyncedAt     DateTime?
+  attribution      String    @default("")
   createdAt      DateTime @default(now())
   @@index([shop, createdAt])
   @@index([shop, status])
@@ -144,4 +145,28 @@ model ShippingSettings {
   deskEnabled Boolean @default(true)
   homeLabel   String  @default("")
   deskLabel   String  @default("")
+}
+
+model PixelConfig {
+  id                    String    @id @default(cuid())
+  shop                  String
+  platform              String
+  label                 String    @default("")
+  pixelId               String
+  accessTokenCipher     String    @default("")
+  tokenHint             String    @default("")
+  testEventCode         String    @default("")
+  enabled               Boolean   @default(true)
+  trackPurchase         Boolean   @default(true)
+  trackInitiateCheckout Boolean   @default(true)
+  trackAddToCart        Boolean   @default(false)
+  trackViewContent      Boolean   @default(false)
+  purchaseTrigger       String    @default("on_submit")
+  lastEventAt           DateTime?
+  lastError             String    @default("")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([shop, platform])
+  @@index([shop, enabled])
 }

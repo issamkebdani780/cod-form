@@ -101,3 +101,14 @@ export async function publishShipping(admin, { shipping, locations }) {
 export function clearShipping(admin) {
   return deleteMetafields(admin, ["shipping", "locations"]);
 }
+
+// Publishes ONLY public non-secret pixel IDs & event flags to app.metafields.cod.pixels
+export async function publishPixels(admin, pixels) {
+  if (!Array.isArray(pixels) || pixels.length === 0) {
+    await deleteMetafields(admin, ["pixels"]);
+    return;
+  }
+  await setMetafields(admin, [
+    { key: "pixels", value: scriptSafeJson(pixels) },
+  ]);
+}
