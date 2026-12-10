@@ -115,6 +115,14 @@ export async function savePixel({ shop, id = "", input }) {
     });
     if (!existing) throw new PixelError("Pixel configuration not found.");
 
+    const willHaveToken =
+      !clearToken && Boolean(rawToken || existing.accessTokenCipher);
+    if (purchaseTrigger === "on_confirm" && !willHaveToken) {
+      throw new PixelError(
+        'Server CAPI Access Token is required when Purchase trigger is set to "On order confirmation".',
+      );
+    }
+
     const tokenPatch = clearToken
       ? { accessTokenCipher: "", tokenHint: "" }
       : rawToken

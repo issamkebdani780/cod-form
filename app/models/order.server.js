@@ -143,11 +143,12 @@ export async function createCodOrder({
   });
   if (blocked) throw new OrderError("blocked");
 
-  // 3. duplicate orders from the same phone number
+  // 3. duplicate orders from the same phone number (cancelled orders do not block re-ordering)
   const duplicate = await prisma.codOrder.findFirst({
     where: {
       shop,
       phone,
+      status: { not: "cancelled" },
       createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
     },
   });
@@ -301,10 +302,16 @@ export async function createCodOrder({
     promos: offers.promos,
   });
 
-  const mainDiscount = Math.min(
-    qtyCalc.gross,
-    qtyCalc.discount + (promoResult.valid ? promoResult.discount : 0),
-  );
+  const promoDiscount = promoResult.valid ? promoResult.discount : 0;
+  const desiredMainDiscount = qtyCalc.discount + promoDiscount;
+  const mainDiscount = Math.min(qtyCalc.gross, desiredMainDiscount);
+  const promoSpillover = Math.max(0, desiredMainDiscount - qtyCalc.gross);
+  if (upsellLineItem && promoSpillover > 0) {
+    const extraOff = Math.min(upsellNet, promoSpillover);
+    upsellNet = Math.max(0, upsellNet - extraOff);
+    upsellDiscount += extraOff;
+    upsellLineItem.priceSet.shopMoney.amount = upsellNet.toFixed(2);
+  }
   const totalDiscount = Math.round(mainDiscount + upsellDiscount);
   if (qtyCalc.freeShipping || (promoResult.valid && promoResult.freeShipping)) {
     shipping = 0;
@@ -471,7 +478,12 @@ export async function createCodOrder({
     },
   }).catch(() => {});
 
-  return { orderId: created.id, orderName: created.name, eventId };
+  return {
+    orderId: created.id,
+    orderName: created.name,
+    eventId,
+    total: totalAmount,
+  };
 }
 
 /**
@@ -516,6 +528,8 @@ export async function listOrders({
       { commune: { contains: query } },
       { wilayaName: { contains: query } },
       { productTitle: { contains: query } },
+      { trackingNumber: { contains: query } },
+      { upsellTitle: { contains: query } },
     ];
     if (digits && digits !== query) {
       or.push({ phone: { contains: digits } });

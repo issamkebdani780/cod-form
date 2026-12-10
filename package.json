@@ -17,6 +17,7 @@
     "prisma": "prisma",
     "graphql-codegen": "graphql-codegen",
     "vite": "vite",
+    "test": "node --import ./tests/register-loader.mjs --test tests/*.test.mjs",
     "typecheck": "react-router typegen && tsc --noEmit"
   },
   "type": "module",

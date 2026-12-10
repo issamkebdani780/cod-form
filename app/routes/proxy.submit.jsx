@@ -68,6 +68,7 @@ export const action = async ({ request }) => {
       ok: true,
       orderName: result.orderName,
       eventId: result.eventId,
+      total: result.total,
     });
   } catch (error) {
     if (error instanceof OrderError) {

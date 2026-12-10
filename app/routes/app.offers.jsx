@@ -115,12 +115,23 @@ export const action = async ({ request }) => {
 };
 
 function OffersLivePreview({ offers, currencyCode }) {
-  const [selectedQty, setSelectedQty] = useState(
+  const defaultQty =
     offers.quantityOffers.tiers.find((t) => t.isDefault)?.quantity ||
-      offers.quantityOffers.tiers[0]?.quantity ||
-      1,
-  );
+    offers.quantityOffers.tiers[0]?.quantity ||
+    1;
+  const [selectedQty, setSelectedQty] = useState(defaultQty);
   const [bumpOn, setBumpOn] = useState(Boolean(offers.upsell.preselected));
+
+  useEffect(() => {
+    setBumpOn(Boolean(offers.upsell.preselected));
+  }, [offers.upsell.preselected]);
+
+  useEffect(() => {
+    const exists = offers.quantityOffers.tiers.some(
+      (t) => t.quantity === selectedQty,
+    );
+    if (!exists) setSelectedQty(defaultQty);
+  }, [offers.quantityOffers.tiers, selectedQty, defaultQty]);
 
   const sampleUnit = 3500;
   const upsellPricing = computeUpsellPrice({

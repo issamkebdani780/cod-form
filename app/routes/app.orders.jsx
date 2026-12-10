@@ -462,7 +462,7 @@ export default function OrdersPage() {
   const carrierModalOrder =
     orders.find((o) => o.id === carrierModalId) || null;
   const editModalOrder = orders.find((o) => o.id === editModalId) || null;
-  const allCount = Object.values(statusCounts).reduce((a, b) => a + b, 0);
+  const allCount = Number(statusCounts.all || 0);
 
   return (
     <s-page heading="COD Orders" inlineSize="large">

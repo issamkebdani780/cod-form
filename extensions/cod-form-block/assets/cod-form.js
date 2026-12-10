@@ -436,6 +436,7 @@
       var submitBtn = null;
       var deliveryBox = null;
       var offersBox = null;
+      var promoFeedbackNode = null;
       var startedCheckout = false;
 
       function calcTierPricing(unitCents, qty) {
@@ -569,7 +570,19 @@
         var v = currentVariant();
         var tier = calcTierPricing(v.price, state.quantity);
         var up = state.upsellAccepted ? calcUpsellCents() : { original: 0, discount: 0, final: 0 };
-        var promo = calcPromo(tier.net + up.final);
+        var promoSubtotal = tier.net + up.final;
+        if (state.promoApplied && promoFeedbackNode) {
+          var minCents = Math.round((Number(state.promoApplied.minSubtotal) || 0) * 100);
+          if (promoSubtotal < minCents) {
+            promoFeedbackNode.textContent = t.promoMin;
+            promoFeedbackNode.className = "cod-promo-feedback is-err";
+          } else {
+            promoFeedbackNode.textContent =
+              "✓ " + t.promoApplied + " (" + state.promoApplied.code + ")";
+            promoFeedbackNode.className = "cod-promo-feedback is-ok";
+          }
+        }
+        var promo = calcPromo(promoSubtotal);
         var totalDiscountCents = tier.discount + promo.discount;
         var baseCost = shippingCost();
         var freeByOffer = tier.freeShipping || promo.freeShipping;
@@ -1318,6 +1331,7 @@
           autocomplete: "off",
         });
         var promoFeedback = el("div", { class: "cod-promo-feedback" });
+        promoFeedbackNode = promoFeedback;
         var promoBtn = el("button", {
           type: "button",
           class: "cod-promo-btn",
@@ -1492,7 +1506,22 @@
       }
 
       function onSuccess(result, submittedPayload) {
-        var cost = shippingCost() || 0;
+        var v = currentVariant();
+        var tier = calcTierPricing(v.price, submittedPayload.quantity);
+        var up = submittedPayload.upsellAccepted
+          ? calcUpsellCents()
+          : { final: 0 };
+        var promo = calcPromo(tier.net + up.final);
+        var effectiveCost =
+          tier.freeShipping || promo.freeShipping ? 0 : shippingCost() || 0;
+        var computedValue =
+          Math.max(0, tier.net + up.final - promo.discount) / 100 +
+          effectiveCost;
+        var finalValue =
+          result && typeof result.total === "number"
+            ? result.total
+            : computedValue;
+
         emitCodEvent("cod:order_created", {
           eventId: result.eventId || submittedPayload.eventId || "",
           orderName: result.orderName || "",
@@ -1500,7 +1529,7 @@
           variantId: submittedPayload.variantId,
           quantity: submittedPayload.quantity,
           currency: currency,
-          value: (currentVariant().price * submittedPayload.quantity) / 100 + cost,
+          value: finalValue,
           wilayaCode: submittedPayload.wilayaCode,
         });
 

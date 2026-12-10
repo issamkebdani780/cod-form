@@ -34,7 +34,10 @@ export function encryptSecret(plain) {
 }
 
 export function decryptSecret(packed) {
-  const raw = Buffer.from(String(packed), "base64");
+  const raw = Buffer.from(String(packed || ""), "base64");
+  if (raw.length < 29) {
+    throw new Error("Invalid encrypted secret.");
+  }
   const decipher = createDecipheriv(
     "aes-256-gcm",
     encryptionKey(),

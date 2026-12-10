@@ -54,6 +54,7 @@ export const action = async ({ request }) => {
             phone: "0000000000",
             address: "",
             note: "",
+            attribution: "",
           },
         }),
       ]);
@@ -67,6 +68,8 @@ export const action = async ({ request }) => {
       prisma.upload.deleteMany({ where: { shop } }),
       prisma.codOrder.deleteMany({ where: { shop } }),
       prisma.blocked.deleteMany({ where: { shop } }),
+      prisma.pixelConfig.deleteMany({ where: { shop } }),
+      prisma.offerSettings.deleteMany({ where: { shop } }),
       prisma.shippingRate.deleteMany({ where: { shop } }),
       prisma.shippingSettings.deleteMany({ where: { shop } }),
       prisma.carrierData.deleteMany({ where: { shop } }),
