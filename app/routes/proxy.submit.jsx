@@ -1,5 +1,6 @@
 import { authenticate } from "../shopify.server";
 import { createCodOrder, OrderError } from "../models/order.server";
+import { checkRateLimit } from "../lib/rateLimit.server";
 
 // Storefront URL:  https://<shop>/apps/cod/submit
 // Shopify forwards it to: <app proxy url>/submit  (this route), signed by Shopify.
@@ -24,6 +25,30 @@ export const action = async ({ request }) => {
     return Response.json({ ok: false, error: "unavailable" }, { status: 401 });
   }
 
+  const ip = clientIp(request);
+  const shopRate = checkRateLimit(`shop:${session.shop}`, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!shopRate.ok) {
+    return Response.json(
+      { ok: false, error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(shopRate.retryAfterSec) } },
+    );
+  }
+  if (ip) {
+    const ipRate = checkRateLimit(`ip:${session.shop}:${ip}`, {
+      limit: 6,
+      windowMs: 60_000,
+    });
+    if (!ipRate.ok) {
+      return Response.json(
+        { ok: false, error: "rate_limited" },
+        { status: 429, headers: { "Retry-After": String(ipRate.retryAfterSec) } },
+      );
+    }
+  }
+
   let input;
   try {
     input = await request.json();
@@ -36,7 +61,7 @@ export const action = async ({ request }) => {
       admin,
       shop: session.shop,
       input,
-      ip: clientIp(request),
+      ip,
     });
     return Response.json({ ok: true, orderName: result.orderName });
   } catch (error) {

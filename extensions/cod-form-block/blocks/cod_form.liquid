@@ -5,7 +5,7 @@
 {%- if cfg == blank -%}
   {%- if request.design_mode -%}
     <p style="padding: 12px; border: 1px dashed #999;">
-      COD form: open the app, then press Save on your default template to publish it.
+      COD form: open the app, then press Save &amp; Publish in the Form Builder to activate it.
     </p>
   {%- endif -%}
 {%- elsif product.id -%}
@@ -14,6 +14,8 @@
     {{ block.shopify_attributes }}
     data-config="{{ cfg | escape }}"
     data-product-id="{{ product.id }}"
+    data-product-title="{{ product.title | escape }}"
+    data-product-image="{% if product.featured_image %}{{ product.featured_image | image_url: width: 160 }}{% endif %}"
     data-currency="{{ shop.currency }}"
     data-proxy="/apps/cod"
     data-variants-id="cod-variants-{{ block.id }}"

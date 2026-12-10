@@ -1,11 +1,14 @@
 import prisma from "../db.server";
-import { createEcotrackClient } from "../carriers/ecotrack.server";
+import { createCarrierClient } from "../carriers/index.server";
 import {
   FINAL_CARRIER_STATUSES,
   normalizeStatusKey,
   shopifyEventForCarrierStatus,
 } from "../lib/orders";
 import { decryptSecret } from "./crypto.server";
+
+const AUTO_SYNC_COOLDOWN_MS = 15 * 60 * 1000;
+const lastAutoSyncByShop = new Map();
 
 const NOT_SHIPPED = new Set([
   "en_preparation",
@@ -19,7 +22,11 @@ export async function getShopCarrierClient(shop) {
   const carrier = await prisma.carrier.findUnique({ where: { shop } });
   if (!carrier || !carrier.tokenCipher) return null;
   const token = decryptSecret(carrier.tokenCipher);
-  const client = createEcotrackClient({ baseUrl: carrier.baseUrl, token });
+  const client = createCarrierClient({
+    provider: carrier.provider || "ecotrack",
+    baseUrl: carrier.baseUrl,
+    token,
+  });
   return { carrier, client };
 }
 
@@ -210,7 +217,7 @@ export async function uploadOrderToCarrier({ shop, orderId }) {
   return { ok: true, tracking: created.tracking };
 }
 
-export async function uploadConfirmedOrdersBulk({ shop }) {
+export async function uploadConfirmedOrdersBulk({ shop, orderIds = null }) {
   const conn = await getShopCarrierClient(shop);
   if (!conn) {
     return {
@@ -219,13 +226,28 @@ export async function uploadConfirmedOrdersBulk({ shop }) {
     };
   }
 
+  const cleanIds = Array.isArray(orderIds)
+    ? orderIds.map((v) => String(v || "").trim()).filter(Boolean)
+    : [];
+
   const orders = await prisma.codOrder.findMany({
-    where: { shop, status: "confirmed", trackingNumber: "" },
+    where: {
+      shop,
+      status: "confirmed",
+      trackingNumber: "",
+      ...(cleanIds.length > 0 ? { id: { in: cleanIds } } : {}),
+    },
     orderBy: { createdAt: "asc" },
     take: 50,
   });
   if (orders.length === 0) {
-    return { ok: false, error: "No confirmed orders waiting to be uploaded." };
+    return {
+      ok: false,
+      error:
+        cleanIds.length > 0
+          ? "None of the selected orders are confirmed and waiting to be uploaded."
+          : "No confirmed orders waiting to be uploaded.",
+    };
   }
 
   let bulkRes;
@@ -520,5 +542,103 @@ export async function getCarrierOrderDetails({ shop, orderId }) {
     info: trackingRes.ok ? trackingRes.info : null,
     infoError: trackingRes.ok ? "" : trackingRes.error,
     maj: majRes.ok ? majRes.items : [],
+  };
+}
+
+// Lightweight auto-sync when viewing the orders table: refreshes active carrier
+// shipments at most once every 15 minutes per shop so Ecotrack rate limits are respected.
+export async function syncCarrierStatusesIfStale({ admin, shop }) {
+  const now = Date.now();
+  const last = lastAutoSyncByShop.get(shop) || 0;
+  if (now - last < AUTO_SYNC_COOLDOWN_MS) return { skipped: true };
+
+  const staleThreshold = new Date(now - AUTO_SYNC_COOLDOWN_MS);
+  const hasStale = await prisma.codOrder.findFirst({
+    where: {
+      shop,
+      trackingNumber: { not: "" },
+      carrierStatus: { notIn: FINAL_CARRIER_STATUSES },
+      OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: staleThreshold } }],
+    },
+    select: { id: true },
+  });
+
+  lastAutoSyncByShop.set(shop, now);
+  if (!hasStale) return { skipped: true };
+
+  return syncCarrierOrderStatuses({ admin, shop });
+}
+
+// Fetches PDF labels for up to 30 selected orders and marks successfully
+// fetched orders as labelPrinted = true. Returns base64 PDFs for the print deck.
+export async function fetchBulkLabels({ shop, orderIds }) {
+  const cleanIds = Array.isArray(orderIds)
+    ? [...new Set(orderIds.map((v) => String(v || "").trim()).filter(Boolean))].slice(0, 30)
+    : [];
+  if (cleanIds.length === 0) {
+    return { ok: false, status: 400, error: "Select at least one uploaded order." };
+  }
+
+  const conn = await getShopCarrierClient(shop);
+  if (!conn) {
+    return { ok: false, status: 400, error: "Delivery company is not connected." };
+  }
+
+  const orders = await prisma.codOrder.findMany({
+    where: { shop, id: { in: cleanIds }, trackingNumber: { not: "" } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (orders.length === 0) {
+    return {
+      ok: false,
+      status: 404,
+      error: "None of the selected orders have a tracking number yet.",
+    };
+  }
+
+  const labels = [];
+  const printedIds = [];
+  const errors = [];
+
+  for (const order of orders) {
+    try {
+      const label = await conn.client.getOrderLabel(order.trackingNumber);
+      if (!label.ok || !label.bytes) {
+        errors.push(`${order.orderName}: ${label.error || "Label unavailable"}`);
+        continue;
+      }
+      labels.push({
+        id: order.id,
+        orderName: order.orderName,
+        trackingNumber: order.trackingNumber,
+        customerName: order.customerName,
+        wilayaName: order.wilayaName,
+        contentType: label.contentType || "application/pdf",
+        base64: Buffer.from(label.bytes).toString("base64"),
+      });
+      printedIds.push(order.id);
+    } catch (error) {
+      errors.push(`${order.orderName}: ${error?.message || "Invalid PDF"}`);
+    }
+  }
+
+  if (printedIds.length === 0) {
+    return {
+      ok: false,
+      status: 502,
+      error: errors[0] || "Could not load labels from the delivery company.",
+    };
+  }
+
+  await prisma.codOrder.updateMany({
+    where: { shop, id: { in: printedIds } },
+    data: { labelPrinted: true },
+  });
+
+  return {
+    ok: true,
+    labels,
+    errors,
+    count: printedIds.length,
   };
 }

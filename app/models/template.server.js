@@ -38,12 +38,24 @@ export function normalizeConfig(config) {
   const thankYou = { ...defaultConfig.thankYou, ...config.thankYou };
   if (thankYou.mode === "shopify") thankYou.mode = "message";
 
+  const trustBadges = {
+    ...defaultConfig.trustBadges,
+    ...(config.trustBadges || {}),
+  };
+  if (!Array.isArray(trustBadges.items)) {
+    trustBadges.items = [...defaultConfig.trustBadges.items];
+  }
+
   return {
     ...defaultConfig,
     ...config,
+    schemaVersion: 2,
     elements,
     design: { ...defaultConfig.design, ...config.design },
     button: { ...defaultConfig.button, ...config.button },
+    summary: { ...defaultConfig.summary, ...(config.summary || {}) },
+    stickyBar: { ...defaultConfig.stickyBar, ...(config.stickyBar || {}) },
+    trustBadges,
     thankYou,
   };
 }

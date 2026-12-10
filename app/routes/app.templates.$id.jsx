@@ -1,16 +1,15 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from "react";
-import {
-  useFetcher,
-  useLoaderData,
-  useRouteError,
-} from "react-router";
+import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { getTemplate, saveTemplate } from "../models/template.server";
-import { CUSTOM_FIELD_TYPES, defaultConfig } from "../lib/defaultConfig";
+import { LANGUAGE_DEFAULTS } from "../lib/defaultConfig";
 import { publishConfig } from "../models/publish.server";
+import { PresetsPicker } from "../components/builder/PresetsPicker";
+import { FieldEditorCard } from "../components/builder/FieldEditorCard";
+import { LiveFormPreview } from "../components/builder/LiveFormPreview";
 
 /* ---------- server: load and save ---------- */
 
@@ -44,7 +43,6 @@ export const action = async ({ request, params }) => {
 
   await saveTemplate(session.shop, params.id, name, config);
 
-  // the default template is published to the storefront
   const saved = await getTemplate(session.shop, params.id);
   if (saved?.isDefault) {
     try {
@@ -59,139 +57,24 @@ export const action = async ({ request, params }) => {
   return { ok: true };
 };
 
-/* ---------- small helpers ---------- */
+/* ---------- helper control for numeric range ---------- */
 
-const LOCKED = ["name", "phone", "wilaya", "commune"];
-const TYPE_NAMES = {
-  name: "First name",
-  phone: "Phone",
-  wilaya: "Wilaya",
-  commune: "Commune",
-  delivery: "Shipping method",
-  variant: "Variant",
-  quantity: "Quantity",
-  custom: "Custom field",
-};
-
-const CUSTOM_TYPE_LABELS = {
-  text: "Text (one line)",
-  textarea: "Long text",
-  number: "Number",
-  select: "Dropdown list",
-  radio: "Choose one (radio buttons)",
-  checkboxes: "Choose several (checkboxes)",
-  checkbox: "Single checkbox (yes / no)",
-  image: "Image upload",
-};
-const CHOICE_TYPES = ["select", "radio", "checkboxes"];
-const PLACEHOLDER_TYPES = ["text", "textarea", "number", "select"];
-
-// "Small\nMedium\nLarge" -> ["Small", "Medium", "Large"] (max 20 choices)
-function parseOptions(raw) {
-  const list = [];
-  String(raw)
-    .split("\n")
-    .forEach((line) => {
-      const value = line.trim().slice(0, 80);
-      if (value && !list.includes(value)) list.push(value);
-    });
-  return list.slice(0, 20);
-}
-
-const HINTS = {
-  variant:
-    "Used only when a product has a single option. With several options (for example Color and Size) each option is shown on its own line with its own name.",
-  delivery:
-    "Home delivery or stop desk, with the prices from Shipping fees. Hide it to offer home delivery only.",
-  custom:
-    "One extra field. Choose what it collects (text, number, choices, a checkbox or a photo) and rename it as you like. The answer is saved in the order note. Hidden until you tick Show.",
-};
-
-const inputStyle = {
-  width: "100%",
-  padding: "8px 10px",
-  border: "1px solid #c9cccf",
-  borderRadius: 8,
-  fontSize: 14,
-  boxSizing: "border-box",
-};
-const rowStyle = {
-  border: "1px solid #e1e3e5",
-  borderRadius: 8,
-  padding: 12,
-  marginBottom: 12,
-};
-
-function TextInput({ label, value, onChange, placeholder }) {
+function RangeControl({ label, value, min, max, unit = "", onChange }) {
   return (
-    <label style={{ display: "block", marginBottom: 12, fontSize: 13 }}>
-      <div style={{ marginBottom: 4 }}>{label}</div>
-      <input
-        style={inputStyle}
-        value={value ?? ""}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </label>
-  );
-}
-
-function SelectInput({ label, value, onChange, options }) {
-  return (
-    <label style={{ display: "block", marginBottom: 12, fontSize: 13 }}>
-      <div style={{ marginBottom: 4 }}>{label}</div>
-      <select
-        style={inputStyle}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function Check({ label, checked, onChange, disabled }) {
-  return (
-    <label
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        fontSize: 14,
-        opacity: disabled ? 0.5 : 1,
-      }}
-    >
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      {label}
-    </label>
-  );
-}
-
-function Slider({ label, value, min, max, onChange, unit = "" }) {
-  return (
-    <div style={{ marginBottom: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           fontSize: 13,
+          color: "#303030",
         }}
       >
         <span>{label}</span>
-        <span>
+        <strong>
           {value}
           {unit}
-        </span>
+        </strong>
       </div>
       <input
         type="range"
@@ -199,303 +82,41 @@ function Slider({ label, value, min, max, onChange, unit = "" }) {
         max={max}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        style={{ width: "100%" }}
+        style={{ width: "100%", accentColor: "#059669" }}
       />
     </div>
   );
 }
 
-function ColorInput({ label, value, onChange }) {
-  return (
-    <label
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        marginBottom: 12,
-        fontSize: 13,
-      }}
-    >
-      <span>{label}</span>
-      <input
-        type="color"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </label>
-  );
-}
-
-function hexToRgba(hex, opacity) {
-  const h = hex.replace("#", "");
-  const full =
-    h.length === 3
-      ? h
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : h;
-  const n = parseInt(full, 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${
-    opacity / 100
-  })`;
-}
-
-/* ---------- live preview ---------- */
-
-function PreviewField({ el, fieldStyle }) {
-  let control;
-  if (el.type === "textarea") {
-    control = (
-      <textarea
-        readOnly
-        placeholder={el.placeholder}
-        style={{ ...fieldStyle, height: 80, padding: 10 }}
-      />
-    );
-  } else if (
-    el.type === "wilaya" ||
-    el.type === "commune" ||
-    el.type === "select"
-  ) {
-    control = (
-      <select disabled style={fieldStyle}>
-        <option>{el.placeholder}</option>
-      </select>
-    );
-  } else if (el.type === "radio" || el.type === "checkboxes") {
-    const sample =
-      el.options && el.options.length ? el.options : ["Option 1", "Option 2"];
-    control = (
-      <div>
-        {sample.map((option) => (
-          <label
-            key={option}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              border: "1px solid #ddd",
-              borderRadius: 8,
-              padding: "8px 12px",
-              marginBottom: 6,
-              fontSize: 14,
-            }}
-          >
-            <input
-              type={el.type === "radio" ? "radio" : "checkbox"}
-              disabled
-            />
-            {option}
-          </label>
-        ))}
-      </div>
-    );
-  } else if (el.type === "checkbox") {
-    control = (
-      <label
-        style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}
-      >
-        <input type="checkbox" disabled />
-        {el.label}
-      </label>
-    );
-  } else if (el.type === "image") {
-    control = (
-      <div
-        style={{
-          border: "1px dashed #999",
-          borderRadius: 8,
-          padding: 12,
-          fontSize: 13,
-          color: "#6d7175",
-          textAlign: "center",
-        }}
-      >
-        Upload image
-      </div>
-    );
-  } else if (el.type === "variant") {
-    control = (
-      <div>
-        {[
-          ["Color", ["Brown", "Black"]],
-          ["Size", ["43", "42", "41"]],
-        ].map(([optionName, values]) => (
-          <div key={optionName} style={{ marginBottom: 8 }}>
-            <div style={{ fontSize: 13, marginBottom: 4 }}>{optionName}</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {values.map((v, i) => (
-                <span
-                  key={v}
-                  style={{
-                    padding: "8px 16px",
-                    borderRadius: 999,
-                    border: "1px solid #999",
-                    background: i === 0 ? "#111" : "#fff",
-                    color: i === 0 ? "#fff" : "#111",
-                    fontSize: 14,
-                  }}
-                >
-                  {v}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  } else if (el.type === "quantity") {
-    control = (
-      <div
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 16,
-          border: "1px solid #ccc",
-          borderRadius: 8,
-          padding: "6px 14px",
-          fontSize: 16,
-        }}
-      >
-        <span>−</span>
-        <span>1</span>
-        <span>+</span>
-      </div>
-    );
-  } else if (el.type === "delivery") {
-    control = (
-      <div style={{ display: "grid", gap: 8 }}>
-        {["Home delivery", "Stop desk"].map((label, i) => (
-          <div
-            key={label}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              border: "1px solid #ccc",
-              borderRadius: 8,
-              padding: "10px 12px",
-              fontSize: 14,
-            }}
-          >
-            <input type="radio" readOnly checked={i === 0} />
-            <span>{label}</span>
-          </div>
-        ))}
-      </div>
-    );
-  } else {
-    control = (
-      <input readOnly placeholder={el.placeholder} style={fieldStyle} />
-    );
-  }
-
-  return (
-    <div style={{ marginBottom: 10 }}>
-      <div
-        style={{
-          fontSize: 14,
-          marginBottom: 4,
-          display:
-            el.type === "variant" || el.type === "checkbox" ? "none" : "block",
-        }}
-      >
-        {el.label}
-        {el.required && <span style={{ color: "#d82c0d" }}> *</span>}
-      </div>
-      {control}
-    </div>
-  );
-}
-
-function FormPreview({ config }) {
-  const d = config.design;
-  const fieldStyle = {
-    width: "100%",
-    height: d.fieldHeight,
-    border: `${d.fieldBorder}px solid ${d.borderColor}`,
-    borderRadius: d.fieldRadius,
-    padding: "0 12px",
-    boxSizing: "border-box",
-    background: "#fff",
-    fontSize: 14,
-  };
-  return (
-    <div
-      dir={config.language === "ar" ? "rtl" : "ltr"}
-      style={{
-        background: hexToRgba(d.bg, d.bgOpacity),
-        border: `${d.borderWidth}px solid ${d.borderColor}`,
-        borderRadius: d.radius,
-        boxShadow: `0 ${d.shadow}px ${d.shadow * 4}px rgba(0,0,0,0.15)`,
-        padding: 16,
-      }}
-    >
-      <h3 style={{ margin: 0, textAlign: "center" }}>{config.title}</h3>
-      <p style={{ margin: "4px 0 12px", textAlign: "center", fontSize: 13 }}>
-        {config.subtitle}
-      </p>
-      {config.elements
-        .filter((e) => e.visible)
-        .map((el) => (
-          <PreviewField key={el.id} el={el} fieldStyle={fieldStyle} />
-        ))}
-      <button
-        type="button"
-        style={{
-          width: "100%",
-          height: d.fieldHeight,
-          border: 0,
-          borderRadius: d.fieldRadius,
-          background: d.buttonColor,
-          color: d.buttonTextColor,
-          fontSize: 16,
-          fontWeight: 600,
-          marginTop: 8,
-        }}
-      >
-        {config.button.text}
-      </button>
-    </div>
-  );
-}
-
-/* ---------- the builder page ---------- */
+/* ---------- main visual builder page ---------- */
 
 export default function TemplateBuilder() {
   const { template } = useLoaderData();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
-  const saveBarId = "template-save-bar";
 
+  const [tab, setTab] = useState("presets");
   const [name, setName] = useState(template.name);
   const [config, setConfig] = useState(template.config);
-  const [tab, setTab] = useState("elements");
-
-  // snapshot of what is currently saved in the database
-  const [savedSnapshot, setSavedSnapshot] = useState(
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
     JSON.stringify({ name: template.name, config: template.config }),
   );
   const pendingSnapshot = useRef(savedSnapshot);
+
   const currentSnapshot = JSON.stringify({ name, config });
   const dirty = currentSnapshot !== savedSnapshot;
-
   const saving = fetcher.state !== "idle";
+  const saveBarId = "template-save-bar";
 
-  // after a successful save, remember what was saved
   useEffect(() => {
     if (fetcher.data?.ok) {
       setSavedSnapshot(pendingSnapshot.current);
-      shopify.toast.show("Saved");
-    } else if (fetcher.data?.ok === false) {
-      shopify.toast.show(fetcher.data.error || "Could not save", {
-        isError: true,
-      });
+      shopify.toast.show("Form saved & published to storefront");
+    } else if (fetcher.data?.error) {
+      shopify.toast.show(fetcher.data.error, { isError: true });
     }
   }, [fetcher.data, shopify]);
 
-  // show or hide Shopify's save bar
   useEffect(() => {
     const run = dirty
       ? shopify.saveBar.show(saveBarId)
@@ -503,7 +124,6 @@ export default function TemplateBuilder() {
     Promise.resolve(run).catch(() => {});
   }, [dirty, shopify]);
 
-  // warn when closing or reloading the browser tab
   useEffect(() => {
     if (!dirty) return undefined;
     const warn = (e) => {
@@ -545,18 +165,41 @@ export default function TemplateBuilder() {
       return { ...c, elements: els };
     });
 
+  const applyPreset = (preset) => {
+    setConfig((c) => ({
+      ...c,
+      design: { ...c.design, ...preset.design },
+    }));
+  };
+
+  const applyLanguageDefaults = (lang) => {
+    const defaults = LANGUAGE_DEFAULTS[lang];
+    if (!defaults) return;
+    setConfig((c) => ({
+      ...c,
+      language: lang,
+      title: defaults.title,
+      subtitle: defaults.subtitle,
+      button: { ...c.button, text: defaults.buttonText },
+      trustBadges: { ...c.trustBadges, items: [...defaults.trustBadges] },
+      thankYou: { ...c.thankYou, text: defaults.thankYouText },
+    }));
+  };
+
   const d = config.design;
   const tabs = [
-    ["elements", "Form Elements"],
-    ["design", "General Settings"],
-    ["thanks", "Thank You Page"],
+    ["presets", "Presets & Layout"],
+    ["fields", "Fields"],
+    ["design", "Styling"],
+    ["conversion", "Conversion"],
+    ["thanks", "Thank You"],
   ];
 
   return (
-    <s-page heading="Form builder">
+    <s-page heading="COD Form Builder" inlineSize="large">
       <ui-save-bar id={saveBarId}>
         <button variant="primary" onClick={save}>
-          Save
+          Save &amp; Publish
         </button>
         <button onClick={discard}>Discard</button>
       </ui-save-bar>
@@ -564,318 +207,442 @@ export default function TemplateBuilder() {
       <s-button
         slot="primary-action"
         variant="primary"
+        loading={saving || undefined}
+        disabled={saving || !dirty || undefined}
         onClick={save}
-        {...(saving ? { loading: true } : {})}
       >
-        Save
+        Save &amp; Publish
       </s-button>
 
-      <s-section>
-        <s-stack direction="inline" gap="small">
-          {tabs.map(([key, label]) => (
-            <s-button
-              key={key}
-              variant={tab === key ? "primary" : "secondary"}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </s-button>
-          ))}
-        </s-stack>
-      </s-section>
-
-      {tab === "elements" && (
-        <>
-          <s-section heading="Appearance">
-            <SelectInput
-              label="Display mode"
-              value={config.appearance}
-              onChange={(v) => setTop("appearance", v)}
-              options={[
-                { value: "direct", label: "Direct form (on the page)" },
-                { value: "popup", label: "Popup form" },
-              ]}
-            />
-            <SelectInput
-              label="Form language"
-              value={config.language}
-              onChange={(v) => setTop("language", v)}
-              options={[
-                { value: "ar", label: "Arabic (right to left)" },
-                { value: "fr", label: "French" },
-                { value: "en", label: "English" },
-              ]}
-            />
-            <TextInput
-              label="Form title"
-              value={config.title}
-              onChange={(v) => setTop("title", v)}
-            />
-            <TextInput
-              label="Form subtitle"
-              value={config.subtitle}
-              onChange={(v) => setTop("subtitle", v)}
-            />
+      <s-grid
+        gridTemplateColumns="minmax(340px, 1.15fr) minmax(340px, 0.95fr)"
+        gap="base"
+        alignItems="start"
+      >
+        {/* Left column: Visual builder controls */}
+        <s-stack direction="block" gap="base">
+          <s-section>
+            <s-stack direction="inline" gap="small-200">
+              {tabs.map(([key, label]) => (
+                <s-button
+                  key={key}
+                  variant={tab === key ? "primary" : "secondary"}
+                  onClick={() => setTab(key)}
+                >
+                  {label}
+                </s-button>
+              ))}
+            </s-stack>
           </s-section>
 
-          <s-section heading="Form fields">
-            {config.elements.map((el, i) => {
-              const locked = LOCKED.includes(el.id);
-              return (
-                <div key={el.id} style={rowStyle}>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      marginBottom: 8,
-                    }}
+          {tab === "presets" && (
+            <>
+              <s-section heading="1-click design presets">
+                <s-box paddingBlockEnd="small">
+                  <s-text tone="subdued" fontSize="small">
+                    Start from a proven high-converting style, then fine-tune
+                    colors or borders in the Styling tab.
+                  </s-text>
+                </s-box>
+                <PresetsPicker
+                  activePreset={d.preset}
+                  onSelect={applyPreset}
+                />
+              </s-section>
+
+              <s-section heading="Layout & language">
+                <s-stack direction="block" gap="base">
+                  <s-grid
+                    gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))"
+                    gap="base"
                   >
-                    <strong style={{ flex: 1 }}>
-                      {TYPE_NAMES[el.id] ?? el.id}
-                    </strong>
-                    <button type="button" onClick={() => move(i, -1)}>
-                      ↑
-                    </button>
-                    <button type="button" onClick={() => move(i, 1)}>
-                      ↓
-                    </button>
-                  </div>
-                  <TextInput
-                    label="Label"
-                    value={el.label}
-                    onChange={(v) => updateEl(el.id, { label: v })}
-                  />
-                  {HINTS[el.id] && (
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: "#6d7175",
-                        margin: "-6px 0 10px",
-                      }}
+                    <s-select
+                      label="Display mode"
+                      value={config.appearance}
+                      onChange={(e) =>
+                        setTop("appearance", e.currentTarget.value)
+                      }
                     >
-                      {HINTS[el.id]}
-                    </div>
-                  )}
-                  {el.id === "custom" && (
+                      <s-option value="direct">
+                        Direct inline form (on product page)
+                      </s-option>
+                      <s-option value="popup">
+                        Popup modal (opens on Buy button click)
+                      </s-option>
+                    </s-select>
+
+                    <s-select
+                      label="Form language"
+                      value={config.language}
+                      onChange={(e) =>
+                        setTop("language", e.currentTarget.value)
+                      }
+                    >
+                      <s-option value="ar">Arabic (RTL — Algeria/MENA)</s-option>
+                      <s-option value="fr">French</s-option>
+                      <s-option value="en">English</s-option>
+                    </s-select>
+                  </s-grid>
+
+                  <s-button
+                    variant="secondary"
+                    onClick={() => applyLanguageDefaults(config.language)}
+                  >
+                    Apply default copy for{" "}
+                    {config.language === "ar"
+                      ? "Arabic"
+                      : config.language === "fr"
+                        ? "French"
+                        : "English"}
+                  </s-button>
+
+                  <s-text-field
+                    label="Form heading"
+                    value={config.title}
+                    onInput={(e) => setTop("title", e.currentTarget.value)}
+                  />
+                  <s-text-field
+                    label="Form subtitle"
+                    value={config.subtitle}
+                    onInput={(e) => setTop("subtitle", e.currentTarget.value)}
+                  />
+                  <s-text-field
+                    label="Submit button label"
+                    value={config.button?.text || ""}
+                    onInput={(e) =>
+                      setGroup("button", "text", e.currentTarget.value)
+                    }
+                  />
+                </s-stack>
+              </s-section>
+            </>
+          )}
+
+          {tab === "fields" && (
+            <s-section heading="Form fields & order">
+              <s-box paddingBlockEnd="small">
+                <s-text tone="subdued" fontSize="small">
+                  Reorder fields or click any row to customize its label,
+                  placeholder, or extra custom input (including customer photo
+                  uploads).
+                </s-text>
+              </s-box>
+              <s-stack direction="block" gap="small">
+                {config.elements.map((el, index) => (
+                  <FieldEditorCard
+                    key={el.id}
+                    el={el}
+                    index={index}
+                    total={config.elements.length}
+                    onMove={move}
+                    onUpdate={updateEl}
+                  />
+                ))}
+              </s-stack>
+            </s-section>
+          )}
+
+          {tab === "design" && (
+            <>
+              <s-section heading="Colors & surface">
+                <s-grid
+                  gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))"
+                  gap="base"
+                >
+                  <s-color-field
+                    label="Card background"
+                    value={d.bg}
+                    onInput={(e) =>
+                      setGroup("design", "bg", e.currentTarget.value)
+                    }
+                  />
+                  <s-color-field
+                    label="Field background"
+                    value={d.fieldBg || "#ffffff"}
+                    onInput={(e) =>
+                      setGroup("design", "fieldBg", e.currentTarget.value)
+                    }
+                  />
+                  <s-color-field
+                    label="Text color"
+                    value={d.textColor || "#111827"}
+                    onInput={(e) =>
+                      setGroup("design", "textColor", e.currentTarget.value)
+                    }
+                  />
+                  <s-color-field
+                    label="Accent color"
+                    value={d.accentColor || d.buttonColor}
+                    onInput={(e) =>
+                      setGroup("design", "accentColor", e.currentTarget.value)
+                    }
+                  />
+                  <s-color-field
+                    label="Border color"
+                    value={d.borderColor}
+                    onInput={(e) =>
+                      setGroup("design", "borderColor", e.currentTarget.value)
+                    }
+                  />
+                  <s-color-field
+                    label="CTA button color"
+                    value={d.buttonColor}
+                    onInput={(e) =>
+                      setGroup("design", "buttonColor", e.currentTarget.value)
+                    }
+                  />
+                  <s-color-field
+                    label="CTA text color"
+                    value={d.buttonTextColor}
+                    onInput={(e) =>
+                      setGroup(
+                        "design",
+                        "buttonTextColor",
+                        e.currentTarget.value,
+                      )
+                    }
+                  />
+                </s-grid>
+              </s-section>
+
+              <s-section heading="Shape & visual polish">
+                <s-stack direction="block" gap="base">
+                  <RangeControl
+                    label="Card corner radius"
+                    value={d.radius}
+                    min={0}
+                    max={24}
+                    unit="px"
+                    onChange={(v) => setGroup("design", "radius", v)}
+                  />
+                  <RangeControl
+                    label="Field corner radius"
+                    value={d.fieldRadius}
+                    min={0}
+                    max={20}
+                    unit="px"
+                    onChange={(v) => setGroup("design", "fieldRadius", v)}
+                  />
+                  <RangeControl
+                    label="Field height"
+                    value={d.fieldHeight}
+                    min={40}
+                    max={60}
+                    unit="px"
+                    onChange={(v) => setGroup("design", "fieldHeight", v)}
+                  />
+                  <RangeControl
+                    label="Card shadow depth"
+                    value={d.shadow}
+                    min={0}
+                    max={6}
+                    onChange={(v) => setGroup("design", "shadow", v)}
+                  />
+                  <s-switch
+                    label="Show input icons (user, phone, location)"
+                    checked={d.showIcons !== false || undefined}
+                    onChange={(e) =>
+                      setGroup("design", "showIcons", e.currentTarget.checked)
+                    }
+                  />
+                  <s-select
+                    label="Submit button animation"
+                    value={d.buttonAnimation || "none"}
+                    onChange={(e) =>
+                      setGroup(
+                        "design",
+                        "buttonAnimation",
+                        e.currentTarget.value,
+                      )
+                    }
+                  >
+                    <s-option value="none">None (static)</s-option>
+                    <s-option value="pulse">Subtle pulse (recommended)</s-option>
+                    <s-option value="shake">Attention wiggle</s-option>
+                  </s-select>
+                </s-stack>
+              </s-section>
+            </>
+          )}
+
+          {tab === "conversion" && (
+            <>
+              <s-section heading="Order summary card">
+                <s-stack direction="block" gap="small">
+                  <s-switch
+                    label="Show itemized order summary inside form"
+                    checked={config.summary?.enabled !== false || undefined}
+                    onChange={(e) =>
+                      setGroup("summary", "enabled", e.currentTarget.checked)
+                    }
+                  />
+                  {config.summary?.enabled !== false && (
                     <>
-                      <SelectInput
-                        label="Field type"
-                        value={el.type}
-                        onChange={(v) => updateEl("custom", { type: v })}
-                        options={CUSTOM_FIELD_TYPES.map((value) => ({
-                          value,
-                          label: CUSTOM_TYPE_LABELS[value],
-                        }))}
+                      <s-checkbox
+                        label="Show product thumbnail, title & variant badge"
+                        checked={
+                          config.summary?.showProduct !== false || undefined
+                        }
+                        onChange={(e) =>
+                          setGroup(
+                            "summary",
+                            "showProduct",
+                            e.currentTarget.checked,
+                          )
+                        }
                       />
-                      {CHOICE_TYPES.includes(el.type) && (
-                        <label
-                          style={{
-                            display: "block",
-                            marginBottom: 12,
-                            fontSize: 13,
-                          }}
-                        >
-                          <div style={{ marginBottom: 4 }}>
-                            Choices (one per line, up to 20)
-                          </div>
-                          <textarea
-                            style={{ ...inputStyle, minHeight: 90 }}
-                            value={el.optionsText ?? ""}
-                            onChange={(e) =>
-                              updateEl("custom", {
-                                optionsText: e.target.value,
-                                options: parseOptions(e.target.value),
-                              })
-                            }
-                          />
-                        </label>
-                      )}
-                      {el.type === "image" && (
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: "#6d7175",
-                            margin: "-6px 0 10px",
-                          }}
-                        >
-                          The customer picks a photo. It is shrunk in the
-                          browser, stored by the app, and its link is added to
-                          the order note.
-                        </div>
-                      )}
+                      <s-checkbox
+                        label="Show live shipping cost line"
+                        checked={
+                          config.summary?.showShipping !== false || undefined
+                        }
+                        onChange={(e) =>
+                          setGroup(
+                            "summary",
+                            "showShipping",
+                            e.currentTarget.checked,
+                          )
+                        }
+                      />
                     </>
                   )}
-                  {el.placeholder !== undefined &&
-                    (el.id !== "custom" ||
-                      PLACEHOLDER_TYPES.includes(el.type)) && (
-                    <TextInput
-                      label="Placeholder"
-                      value={el.placeholder}
-                      onChange={(v) => updateEl(el.id, { placeholder: v })}
+                </s-stack>
+              </s-section>
+
+              <s-section heading="Sticky mobile buy bar">
+                <s-stack direction="block" gap="small">
+                  <s-switch
+                    label="Enable floating bottom CTA bar on mobile"
+                    checked={config.stickyBar?.enabled || undefined}
+                    onChange={(e) =>
+                      setGroup("stickyBar", "enabled", e.currentTarget.checked)
+                    }
+                  />
+                  <s-text tone="subdued" fontSize="small">
+                    Stays pinned at the bottom of mobile screens and scrolls
+                    smoothly to the form (or opens the popup). Proven to lift
+                    mobile COD conversions.
+                  </s-text>
+                  {config.stickyBar?.enabled && (
+                    <s-text-field
+                      label="Sticky bar button text (optional)"
+                      value={config.stickyBar.text || ""}
+                      placeholder="Leave empty to use main submit button text"
+                      onInput={(e) =>
+                        setGroup("stickyBar", "text", e.currentTarget.value)
+                      }
                     />
                   )}
-                  <div style={{ display: "flex", gap: 24 }}>
-                    <Check
-                      label="Show"
-                      checked={el.visible}
-                      disabled={locked}
-                      onChange={(v) => updateEl(el.id, { visible: v })}
+                </s-stack>
+              </s-section>
+
+              <s-section heading="Trust badges">
+                <s-stack direction="block" gap="small">
+                  <s-switch
+                    label="Show trust badges under CTA button"
+                    checked={config.trustBadges?.enabled || undefined}
+                    onChange={(e) =>
+                      setGroup(
+                        "trustBadges",
+                        "enabled",
+                        e.currentTarget.checked,
+                      )
+                    }
+                  />
+                  {config.trustBadges?.enabled && (
+                    <s-text-area
+                      label="Badges (one per line, up to 3)"
+                      rows={3}
+                      value={(config.trustBadges.items || []).join("\n")}
+                      onInput={(e) =>
+                        setGroup(
+                          "trustBadges",
+                          "items",
+                          e.currentTarget.value
+                            .split("\n")
+                            .map((s) => s.trim().slice(0, 48))
+                            .slice(0, 3),
+                        )
+                      }
                     />
-                    <Check
-                      label="Required"
-                      checked={el.required}
-                      disabled={locked}
-                      onChange={(v) => updateEl(el.id, { required: v })}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </s-section>
-        </>
-      )}
-
-      {tab === "design" && (
-        <>
-          <s-section heading="Form design">
-            <s-button
-              onClick={() =>
-                setConfig((c) => ({ ...c, design: defaultConfig.design }))
-              }
-            >
-              Restore defaults
-            </s-button>
-            <div style={{ height: 12 }} />
-            <ColorInput
-              label="Background color"
-              value={d.bg}
-              onChange={(v) => setGroup("design", "bg", v)}
-            />
-            <Slider
-              label="Background opacity"
-              value={d.bgOpacity}
-              min={0}
-              max={100}
-              unit="%"
-              onChange={(v) => setGroup("design", "bgOpacity", v)}
-            />
-            <ColorInput
-              label="Border color"
-              value={d.borderColor}
-              onChange={(v) => setGroup("design", "borderColor", v)}
-            />
-            <Slider
-              label="Border width"
-              value={d.borderWidth}
-              min={0}
-              max={6}
-              unit="px"
-              onChange={(v) => setGroup("design", "borderWidth", v)}
-            />
-            <Slider
-              label="Rounded corners"
-              value={d.radius}
-              min={0}
-              max={30}
-              unit="px"
-              onChange={(v) => setGroup("design", "radius", v)}
-            />
-            <Slider
-              label="Shadow"
-              value={d.shadow}
-              min={0}
-              max={12}
-              unit="px"
-              onChange={(v) => setGroup("design", "shadow", v)}
-            />
-          </s-section>
-
-          <s-section heading="Fields and button">
-            <Slider
-              label="Field corners"
-              value={d.fieldRadius}
-              min={0}
-              max={30}
-              unit="px"
-              onChange={(v) => setGroup("design", "fieldRadius", v)}
-            />
-            <Slider
-              label="Field border"
-              value={d.fieldBorder}
-              min={0}
-              max={4}
-              unit="px"
-              onChange={(v) => setGroup("design", "fieldBorder", v)}
-            />
-            <Slider
-              label="Field height"
-              value={d.fieldHeight}
-              min={36}
-              max={64}
-              unit="px"
-              onChange={(v) => setGroup("design", "fieldHeight", v)}
-            />
-            <TextInput
-              label="Button text"
-              value={config.button.text}
-              onChange={(v) => setGroup("button", "text", v)}
-            />
-            <ColorInput
-              label="Button color"
-              value={d.buttonColor}
-              onChange={(v) => setGroup("design", "buttonColor", v)}
-            />
-            <ColorInput
-              label="Button text color"
-              value={d.buttonTextColor}
-              onChange={(v) => setGroup("design", "buttonTextColor", v)}
-            />
-          </s-section>
-        </>
-      )}
-
-      {tab === "thanks" && (
-        <s-section heading="After the customer submits an order">
-          <SelectInput
-            label="What happens next"
-            value={config.thankYou.mode}
-            onChange={(v) => setGroup("thankYou", "mode", v)}
-            options={[
-              { value: "message", label: "Show a thank-you message only" },
-              { value: "page", label: "Redirect to a specific page" },
-              { value: "whatsapp", label: "Redirect to WhatsApp" },
-            ]}
-          />
-          {config.thankYou.mode === "message" && (
-            <TextInput
-              label="Message"
-              value={config.thankYou.text}
-              onChange={(v) => setGroup("thankYou", "text", v)}
-            />
+                  )}
+                </s-stack>
+              </s-section>
+            </>
           )}
-          {config.thankYou.mode === "page" && (
-            <TextInput
-              label="Page URL"
-              value={config.thankYou.pageUrl}
-              placeholder="https://..."
-              onChange={(v) => setGroup("thankYou", "pageUrl", v)}
-            />
-          )}
-          {config.thankYou.mode === "whatsapp" && (
-            <TextInput
-              label="WhatsApp number (with country code)"
-              value={config.thankYou.whatsappNumber}
-              placeholder="213xxxxxxxxx"
-              onChange={(v) => setGroup("thankYou", "whatsappNumber", v)}
-            />
-          )}
-        </s-section>
-      )}
 
-      <s-section slot="aside" heading="Live preview">
-        <FormPreview config={config} />
-      </s-section>
+          {tab === "thanks" && (
+            <s-section heading="After order submission">
+              <s-stack direction="block" gap="base">
+                <s-select
+                  label="Post-purchase behavior"
+                  value={config.thankYou.mode}
+                  onChange={(e) =>
+                    setGroup("thankYou", "mode", e.currentTarget.value)
+                  }
+                >
+                  <s-option value="message">
+                    Show rich confirmation card (with order number)
+                  </s-option>
+                  <s-option value="page">Redirect to custom Thank You page</s-option>
+                  <s-option value="whatsapp">
+                    Open WhatsApp confirmation chat
+                  </s-option>
+                </s-select>
+
+                {config.thankYou.mode === "message" && (
+                  <s-text-area
+                    label="Confirmation message"
+                    rows={3}
+                    value={config.thankYou.text}
+                    onInput={(e) =>
+                      setGroup("thankYou", "text", e.currentTarget.value)
+                    }
+                  />
+                )}
+
+                {config.thankYou.mode === "page" && (
+                  <s-url-field
+                    label="Thank You page URL"
+                    value={config.thankYou.pageUrl}
+                    placeholder="https://yourstore.com/pages/thank-you"
+                    onInput={(e) =>
+                      setGroup("thankYou", "pageUrl", e.currentTarget.value)
+                    }
+                  />
+                )}
+
+                {config.thankYou.mode === "whatsapp" && (
+                  <s-text-field
+                    label="WhatsApp phone number (with country code)"
+                    value={config.thankYou.whatsappNumber}
+                    placeholder="213555123456"
+                    details="Digits only, starting with country code (213 for Algeria)."
+                    onInput={(e) =>
+                      setGroup(
+                        "thankYou",
+                        "whatsappNumber",
+                        e.currentTarget.value,
+                      )
+                    }
+                  />
+                )}
+
+                <s-text-field
+                  label="Internal template name"
+                  value={name}
+                  onInput={(e) => setName(e.currentTarget.value)}
+                />
+              </s-stack>
+            </s-section>
+          )}
+        </s-stack>
+
+        {/* Right column: Sticky live preview */}
+        <div style={{ position: "sticky", top: 16 }}>
+          <LiveFormPreview config={config} />
+        </div>
+      </s-grid>
     </s-page>
   );
 }
@@ -884,6 +651,4 @@ export function ErrorBoundary() {
   return boundary.error(useRouteError());
 }
 
-export const headers = (headersArgs) => {
-  return boundary.headers(headersArgs);
-};
+export const headers = (headersArgs) => boundary.headers(headersArgs);

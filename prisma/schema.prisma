@@ -92,11 +92,14 @@ model CodOrder {
 }
 
 model Blocked {
-  id    String @id @default(cuid())
-  shop  String
-  type  String
-  value String
+  id        String   @id @default(cuid())
+  shop      String
+  type      String
+  value     String
+  reason    String   @default("")
+  createdAt DateTime @default(now())
   @@unique([shop, type, value])
+  @@index([shop, createdAt])
 }
 
 model Upload {
@@ -114,6 +117,7 @@ model Upload {
 model Carrier {
   id          String    @id @default(cuid())
   shop        String    @unique
+  provider    String    @default("ecotrack")
   name        String
   baseUrl     String
   tokenCipher String

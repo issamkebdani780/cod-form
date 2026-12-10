@@ -4,7 +4,11 @@ import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { CarrierError, KNOWN_CARRIERS } from "../carriers/ecotrack.server";
+import {
+  CarrierError,
+  findCarrierPreset,
+  listCarrierPresets,
+} from "../carriers/index.server";
 import {
   connectCarrier,
   disconnectCarrier,
@@ -20,6 +24,8 @@ import {
   saveSettings,
 } from "../models/shipping.server";
 import { DEFAULT_SETTINGS, parsePrice } from "../lib/shippingRules";
+import { CarrierCard } from "../components/shipping/CarrierCard";
+import { WilayaRatesTable } from "../components/shipping/WilayaRatesTable";
 
 /* ------------------------------------------------------------------ server */
 
@@ -63,8 +69,7 @@ export const loader = async ({ request }) => {
     defaultSource: carrier ? null : getDefaultShippingSource(),
     settings,
     rates,
-    knownCarriers: KNOWN_CARRIERS.map(({ id, name }) => ({ id, name })),
-    // nothing connected and nothing saved: this is the merchant's first visit
+    knownCarriers: listCarrierPresets().map(({ id, name }) => ({ id, name })),
     firstTime: !carrier && !settings.exists,
   };
 };
@@ -75,7 +80,6 @@ export const action = async ({ request }) => {
   const form = await request.formData();
   const intent = String(form.get("intent") || "");
 
-  // publishing to the storefront must not undo what was saved
   async function publish() {
     try {
       await publishShippingData(admin, shop);
@@ -88,9 +92,10 @@ export const action = async ({ request }) => {
 
   try {
     if (intent === "connect") {
-      const known = KNOWN_CARRIERS.find((c) => c.id === form.get("carrier"));
+      const known = findCarrierPreset(String(form.get("carrier") || ""));
       const summary = await connectCarrier({
         shop,
+        provider: known ? known.provider : "ecotrack",
         name: known ? known.name : String(form.get("companyName") || ""),
         baseUrl: known ? known.baseUrl : String(form.get("baseUrl") || ""),
         token: String(form.get("token") || ""),
@@ -189,227 +194,6 @@ export const action = async ({ request }) => {
   return { ok: false, intent, error: "Unknown action." };
 };
 
-/* ------------------------------------------------------------------ styles */
-
-const inputStyle = {
-  width: "100%",
-  padding: "8px 10px",
-  border: "1px solid #c9cccf",
-  borderRadius: 8,
-  fontSize: 14,
-  boxSizing: "border-box",
-};
-const buttonStyle = {
-  padding: "8px 14px",
-  border: "1px solid #8a8a8a",
-  borderRadius: 8,
-  background: "#f6f6f7",
-  fontSize: 14,
-  cursor: "pointer",
-};
-const primaryStyle = {
-  ...buttonStyle,
-  background: "#111",
-  borderColor: "#111",
-  color: "#fff",
-};
-const hintStyle = { fontSize: 12, color: "#6d7175", margin: "4px 0 12px" };
-
-function Field({ label, children, hint }) {
-  return (
-    <label style={{ display: "block", marginBottom: 12, fontSize: 13 }}>
-      <div style={{ marginBottom: 4 }}>{label}</div>
-      {children}
-      {hint && <div style={hintStyle}>{hint}</div>}
-    </label>
-  );
-}
-
-/* --------------------------------------------------------- delivery company */
-
-function CarrierSection({ carrier, knownCarriers, firstTime }) {
-  const fetcher = useFetcher();
-  const shopify = useAppBridge();
-  const busy = fetcher.state !== "idle";
-  const result = fetcher.data;
-  const [choice, setChoice] = useState(knownCarriers[0]?.id || "other");
-  const [confirming, setConfirming] = useState(false);
-
-  useEffect(() => {
-    if (result?.ok && result.message) shopify.toast.show(result.message);
-  }, [result, shopify]);
-
-  const run = (intent) => fetcher.submit({ intent }, { method: "POST" });
-
-  return (
-    <s-section heading="Delivery company">
-      {firstTime && (
-        <div style={{ marginBottom: 16 }}>
-          <s-banner tone="info">
-            Welcome! Step 1: connect your delivery company. The app checks your
-            token, then loads the wilayas, communes, stop desks and prices
-            automatically.
-          </s-banner>
-        </div>
-      )}
-
-      {result && !result.ok && (
-        <div style={{ marginBottom: 16 }}>
-          <s-banner tone="critical">{result.error}</s-banner>
-        </div>
-      )}
-      {result?.warning && (
-        <div style={{ marginBottom: 16 }}>
-          <s-banner tone="warning">{result.warning}</s-banner>
-        </div>
-      )}
-
-      {!carrier ? (
-        <>
-          <fetcher.Form method="post">
-            <input type="hidden" name="intent" value="connect" />
-            <Field label="Delivery company">
-              <select
-                style={inputStyle}
-                name="carrier"
-                value={choice}
-                onChange={(e) => setChoice(e.target.value)}
-              >
-                {knownCarriers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-                <option value="other">Another Ecotrack company</option>
-              </select>
-            </Field>
-            {choice === "other" && (
-              <>
-                <Field label="Company name">
-                  <input style={inputStyle} name="companyName" />
-                </Field>
-                <Field
-                  label="API address"
-                  hint="The web address of the company's Ecotrack API, for example https://your-company.example.com"
-                >
-                  <input
-                    style={inputStyle}
-                    name="baseUrl"
-                    placeholder="https://"
-                  />
-                </Field>
-              </>
-            )}
-            <Field
-              label="API token"
-              hint="Copy it from your delivery company account (API / integration). It is stored encrypted."
-            >
-              <input
-                style={inputStyle}
-                type="password"
-                name="token"
-                autoComplete="off"
-              />
-            </Field>
-            <button type="submit" style={primaryStyle} disabled={busy}>
-              {busy ? "Checking the token..." : "Connect"}
-            </button>
-          </fetcher.Form>
-
-          {firstTime && (
-            <div style={{ marginTop: 16 }}>
-              <fetcher.Form method="post">
-                <input type="hidden" name="intent" value="skip" />
-                <button type="submit" style={buttonStyle} disabled={busy}>
-                  Skip for now (free delivery)
-                </button>
-              </fetcher.Form>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <div style={{ fontSize: 15, marginBottom: 4 }}>
-            <strong>{carrier.name}</strong>{" "}
-            <span style={{ color: "#6d7175" }}>{carrier.host}</span>{" "}
-            {carrier.status === "connected" ? (
-              <s-badge tone="success">Connected</s-badge>
-            ) : (
-              <s-badge tone="critical">Token refused</s-badge>
-            )}
-          </div>
-          <div style={hintStyle}>
-            Token ending in {carrier.tokenHint}. Last update:{" "}
-            {carrier.lastSyncAt
-              ? carrier.lastSyncAt.replace("T", " ").slice(0, 16) + " UTC"
-              : "never"}
-            .
-          </div>
-          <div style={{ fontSize: 14, marginBottom: 12 }}>
-            {carrier.summary.wilayas} wilayas · {carrier.summary.communes}{" "}
-            communes · {carrier.summary.deskCommunes} communes with a stop desk
-            · {carrier.summary.desks} desks
-          </div>
-          {carrier.status !== "connected" && (
-            <div style={{ marginBottom: 12 }}>
-              <s-banner tone="critical">
-                The company no longer accepts this token. Disconnect, then
-                connect again with a new token.
-              </s-banner>
-            </div>
-          )}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              style={buttonStyle}
-              disabled={busy}
-              onClick={() => run("sync")}
-            >
-              {busy ? "Working..." : "Update from company"}
-            </button>
-            {!confirming ? (
-              <button
-                type="button"
-                style={buttonStyle}
-                disabled={busy}
-                onClick={() => setConfirming(true)}
-              >
-                Disconnect
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  style={{
-                    ...buttonStyle,
-                    borderColor: "#d82c0d",
-                    color: "#d82c0d",
-                  }}
-                  disabled={busy}
-                  onClick={() => run("disconnect")}
-                >
-                  Yes, disconnect
-                </button>
-                <button
-                  type="button"
-                  style={buttonStyle}
-                  onClick={() => setConfirming(false)}
-                >
-                  Cancel
-                </button>
-              </>
-            )}
-          </div>
-          <div style={hintStyle}>
-            Updating reloads the wilayas, communes, stop desks and the
-            company&apos;s prices. The prices you changed below are kept.
-          </div>
-        </>
-      )}
-    </s-section>
-  );
-}
-
 /* --------------------------------------------------------- delivery options */
 
 function startingRows(wilayas, rates, defaultFees) {
@@ -449,7 +233,6 @@ function DeliveryOptions({ source, settings, rates }) {
   const [form, setForm] = useState(initial);
   const [saved, setSaved] = useState(JSON.stringify(initial));
   const pending = useRef(saved);
-  const [bulk, setBulk] = useState({ home: "", desk: "" });
 
   const current = JSON.stringify(form);
   const dirty = current !== saved;
@@ -459,7 +242,7 @@ function DeliveryOptions({ source, settings, rates }) {
   useEffect(() => {
     if (result?.ok) {
       setSaved(pending.current);
-      shopify.toast.show("Saved");
+      shopify.toast.show("Shipping settings saved & published");
     }
   }, [result, shopify]);
 
@@ -506,13 +289,30 @@ function DeliveryOptions({ source, settings, rates }) {
       return { ...f, rows };
     });
 
-  const applyToAll = () =>
+  const applyMargin = (delta) =>
+    setForm((f) => {
+      const rows = {};
+      for (const w of source.wilayas) {
+        const fee = source.fees[w.code];
+        rows[w.code] = {
+          home:
+            fee && fee.home > 0 ? String(Math.max(0, fee.home + delta)) : "",
+          desk:
+            fee && fee.desk > 0 && w.desks > 0
+              ? String(Math.max(0, fee.desk + delta))
+              : "",
+        };
+      }
+      return { ...f, rows };
+    });
+
+  const applyBulk = ({ home, desk }) =>
     setForm((f) => {
       const rows = {};
       for (const w of source.wilayas) {
         const row = { ...f.rows[w.code] };
-        if (bulk.home !== "") row.home = bulk.home;
-        if (bulk.desk !== "" && w.desks > 0) row.desk = bulk.desk;
+        if (home !== "") row.home = home;
+        if (desk !== "" && w.desks > 0) row.desk = desk;
         rows[w.code] = row;
       }
       return { ...f, rows };
@@ -527,6 +327,16 @@ function DeliveryOptions({ source, settings, rates }) {
         <button onClick={discard}>Discard</button>
       </ui-save-bar>
 
+      <s-button
+        slot="primary-action"
+        variant="primary"
+        loading={saving || undefined}
+        disabled={saving || !dirty || undefined}
+        onClick={save}
+      >
+        Save shipping
+      </s-button>
+
       {result && !result.ok && result.intent === "save" && (
         <s-section>
           <s-banner tone="critical">{result.error}</s-banner>
@@ -538,206 +348,81 @@ function DeliveryOptions({ source, settings, rates }) {
         </s-section>
       )}
 
-      <s-section heading="Delivery options">
-        <div style={{ fontSize: 13, marginBottom: 6 }}>Delivery price</div>
-        {[
-          ["province", "Price by wilaya", "Each wilaya has its own price (below)."],
-          ["free", "Free delivery", "Customers pay nothing for delivery."],
-        ].map(([value, title, text]) => (
-          <label
-            key={value}
-            style={{
-              display: "flex",
-              gap: 10,
-              alignItems: "flex-start",
-              border: "1px solid #e1e3e5",
-              borderRadius: 8,
-              padding: "10px 12px",
-              marginBottom: 8,
-            }}
-          >
-            <input
-              type="radio"
-              name="mode"
-              aria-label={title}
-              checked={form.mode === value}
-              onChange={() => set({ mode: value })}
-            />
-            <span>
-              <strong style={{ fontSize: 14 }}>{title}</strong>
-              <div style={hintStyle}>{text}</div>
-            </span>
-          </label>
-        ))}
+      <s-section heading="Delivery pricing & methods">
+        <s-grid
+          gridTemplateColumns="repeat(auto-fit, minmax(280px, 1fr))"
+          gap="base"
+        >
+          <s-box padding="base" border="base" borderRadius="base">
+            <s-stack direction="block" gap="small">
+              <s-text fontweight="semibold">Pricing mode</s-text>
+              <s-select
+                label="How shipping is calculated"
+                value={form.mode}
+                onChange={(e) => set({ mode: e.currentTarget.value })}
+              >
+                <s-option value="province">
+                  Price by wilaya (58 wilayas)
+                </s-option>
+                <s-option value="free">Free delivery nationwide</s-option>
+              </s-select>
+              <s-text tone="subdued" fontSize="small">
+                {form.mode === "free"
+                  ? "Customers pay 0 DZD shipping across all active wilayas."
+                  : "Shipping fees update dynamically on the storefront as soon as the customer selects their wilaya & delivery method."}
+              </s-text>
+            </s-stack>
+          </s-box>
 
-        <div style={{ fontSize: 13, margin: "16px 0 6px" }}>
-          Delivery methods
-        </div>
-        {[
-          ["homeEnabled", "homeLabel", "Home delivery", "Door delivery label"],
-          ["deskEnabled", "deskLabel", "Stop desk", "Stop desk label"],
-        ].map(([enabledKey, labelKey, title, labelTitle]) => (
-          <div
-            key={enabledKey}
-            style={{
-              border: "1px solid #e1e3e5",
-              borderRadius: 8,
-              padding: "10px 12px",
-              marginBottom: 8,
-            }}
-          >
-            <label style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <input
-                type="checkbox"
-                checked={form[enabledKey]}
-                onChange={(e) => set({ [enabledKey]: e.target.checked })}
+          <s-box padding="base" border="base" borderRadius="base">
+            <s-stack direction="block" gap="small">
+              <s-text fontweight="semibold">Available methods</s-text>
+              <s-switch
+                label="Home delivery (À domicile)"
+                checked={form.homeEnabled || undefined}
+                onChange={(e) => set({ homeEnabled: e.currentTarget.checked })}
               />
-              <strong style={{ fontSize: 14 }}>{title}</strong>
-            </label>
-            {form[enabledKey] && (
-              <div style={{ marginTop: 8 }}>
-                <Field
-                  label={`${labelTitle} (optional)`}
-                  hint="Shown to customers instead of the default text."
-                >
-                  <input
-                    style={inputStyle}
-                    maxLength={40}
-                    value={form[labelKey]}
-                    onChange={(e) => set({ [labelKey]: e.target.value })}
-                  />
-                </Field>
-              </div>
-            )}
-          </div>
-        ))}
-        <div style={hintStyle}>
-          Offer one method and customers are not asked to choose. With stop desk
-          only, only the communes that have a desk can be picked.
-        </div>
+              {form.homeEnabled && (
+                <s-text-field
+                  label="Custom home delivery label (optional)"
+                  value={form.homeLabel}
+                  maxlength={40}
+                  placeholder="Leave blank to use form language default"
+                  onInput={(e) => set({ homeLabel: e.currentTarget.value })}
+                />
+              )}
+
+              <s-divider />
+
+              <s-switch
+                label="Stop desk pickup (Point relais)"
+                checked={form.deskEnabled || undefined}
+                onChange={(e) => set({ deskEnabled: e.currentTarget.checked })}
+              />
+              {form.deskEnabled && (
+                <s-text-field
+                  label="Custom stop desk label (optional)"
+                  value={form.deskLabel}
+                  maxlength={40}
+                  placeholder="Leave blank to use form language default"
+                  onInput={(e) => set({ deskLabel: e.currentTarget.value })}
+                />
+              )}
+            </s-stack>
+          </s-box>
+        </s-grid>
       </s-section>
 
       {form.mode === "province" && (
-        <s-section heading="Prices by wilaya">
-          <div style={hintStyle}>
-            Start from your delivery company&apos;s prices and add your own margin.
-            Leave a price empty to not offer that method in the wilaya. A price
-            of 0 means free.
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-              flexWrap: "wrap",
-              alignItems: "flex-end",
-              marginBottom: 12,
-            }}
-          >
-            <button type="button" style={buttonStyle} onClick={useCompanyPrices}>
-              {source.isDefault
-                ? "Use default DHD prices"
-                : "Use the company's prices"}
-            </button>
-            <label style={{ fontSize: 13 }}>
-              <div>Home price for all</div>
-              <input
-                style={{ ...inputStyle, width: 120 }}
-                type="number"
-                min="0"
-                value={bulk.home}
-                onChange={(e) => setBulk({ ...bulk, home: e.target.value })}
-              />
-            </label>
-            <label style={{ fontSize: 13 }}>
-              <div>Stop desk price for all</div>
-              <input
-                style={{ ...inputStyle, width: 120 }}
-                type="number"
-                min="0"
-                value={bulk.desk}
-                onChange={(e) => setBulk({ ...bulk, desk: e.target.value })}
-              />
-            </label>
-            <button type="button" style={buttonStyle} onClick={applyToAll}>
-              Apply to all
-            </button>
-          </div>
-
-          <div style={{ maxHeight: 520, overflow: "auto" }}>
-            <table style={{ width: "100%", fontSize: 13, textAlign: "left" }}>
-              <thead>
-                <tr>
-                  <th>Wilaya</th>
-                  <th>Home price</th>
-                  <th>Stop desk price</th>
-                  <th>Company price</th>
-                </tr>
-              </thead>
-              <tbody>
-                {source.wilayas.map((w) => {
-                  const row = form.rows[w.code] || { home: "", desk: "" };
-                  const fee = source.fees[w.code];
-                  return (
-                    <tr key={w.code}>
-                      <td>
-                        {String(w.code).padStart(2, "0")} {w.name}
-                      </td>
-                      <td>
-                        <input
-                          style={{ ...inputStyle, width: 110 }}
-                          type="number"
-                          min="0"
-                          disabled={!form.homeEnabled}
-                          value={row.home}
-                          onChange={(e) =>
-                            setRow(w.code, { home: e.target.value })
-                          }
-                        />
-                      </td>
-                      <td>
-                        {w.desks > 0 ? (
-                          <input
-                            style={{ ...inputStyle, width: 110 }}
-                            type="number"
-                            min="0"
-                            disabled={!form.deskEnabled}
-                            value={row.desk}
-                            onChange={(e) =>
-                              setRow(w.code, { desk: e.target.value })
-                            }
-                          />
-                        ) : (
-                          <span style={{ color: "#6d7175" }}>No stop desk</span>
-                        )}
-                      </td>
-                      <td style={{ color: "#6d7175" }}>
-                        {fee
-                          ? `${fee.home > 0 ? fee.home : "—"} / ${fee.desk > 0 ? fee.desk : "—"}`
-                          : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div style={hintStyle}>
-            Company price: home / stop desk, as returned by {source.name}.
-          </div>
-        </s-section>
+        <WilayaRatesTable
+          source={source}
+          form={form}
+          onSetRow={setRow}
+          onUseCompanyPrices={useCompanyPrices}
+          onApplyBulk={applyBulk}
+          onAddMargin={applyMargin}
+        />
       )}
-
-      <s-section>
-        <button
-          type="button"
-          style={primaryStyle}
-          disabled={saving || !dirty}
-          onClick={save}
-        >
-          {saving ? "Saving..." : "Save"}
-        </button>
-      </s-section>
     </>
   );
 }
@@ -751,7 +436,7 @@ export default function ShippingPage() {
 
   return (
     <s-page heading="Shipping & delivery">
-      <CarrierSection
+      <CarrierCard
         carrier={carrier}
         knownCarriers={knownCarriers}
         firstTime={firstTime}
@@ -770,6 +455,4 @@ export function ErrorBoundary() {
   return boundary.error(useRouteError());
 }
 
-export const headers = (headersArgs) => {
-  return boundary.headers(headersArgs);
-};
+export const headers = (headersArgs) => boundary.headers(headersArgs);

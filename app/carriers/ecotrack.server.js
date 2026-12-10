@@ -14,10 +14,14 @@ export class CarrierError extends Error {
   }
 }
 
-// Companies whose address we know. Any other Ecotrack company is added by its address.
+// Companies whose Ecotrack address we know. Any other Ecotrack company can be
+// added by its subdomain or web address (https://<company>.ecotrack.dz).
 export const KNOWN_CARRIERS = [
-  { id: "dhd", name: "DHD", baseUrl: "https://platform.dhd-dz.com" },
-];
+  { id: "dhd", name: "DHD Livraison", baseUrl: "https://platform.dhd-dz.com" },
+  { id: "anderson", name: "Anderson Delivery", baseUrl: "https://anderson.ecotrack.dz" },
+  { id: "kazitour", name: "Kazitour Express", baseUrl: "https://kazitour.ecotrack.dz" },
+  { id: "maystro_eco", name: "Ecotrack (custom subdomain)", baseUrl: "" },
+].filter((c) => Boolean(c.baseUrl));
 
 /* ------------------------------------------------------------ address safety */
 

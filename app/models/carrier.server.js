@@ -5,9 +5,9 @@ import { decryptSecret, encryptSecret } from "./crypto.server";
 import {
   CarrierError,
   buildLocations,
-  createEcotrackClient,
   normalizeBaseUrl,
 } from "../carriers/ecotrack.server";
+import { createCarrierClient } from "../carriers/index.server";
 import { NOT_OFFERED } from "../lib/shippingRules";
 
 function safeParse(text, fallback) {
@@ -41,6 +41,7 @@ export async function getCarrierSummary(shop) {
     desks: data ? safeParse(data.desks, []) : [],
   };
   return {
+    provider: carrier.provider || "ecotrack",
     name: carrier.name,
     host: new URL(carrier.baseUrl).hostname,
     tokenHint: carrier.tokenHint,
@@ -109,11 +110,19 @@ async function seedPrices(shop, fees, overwrite) {
 }
 
 // 1. checks the token with the company, 2. downloads the data, 3. saves everything
-export async function connectCarrier({ shop, name, baseUrl, token, client }) {
+export async function connectCarrier({
+  shop,
+  provider = "ecotrack",
+  name,
+  baseUrl,
+  token,
+  client,
+}) {
   const cleanToken = String(token || "").trim();
   if (!cleanToken) throw new CarrierError("token");
   const base = normalizeBaseUrl(baseUrl);
-  const api = client || createEcotrackClient({ baseUrl: base, token: cleanToken });
+  const api =
+    client || createCarrierClient({ provider, baseUrl: base, token: cleanToken });
 
   const check = await api.validateToken();
   if (!check.ok) throw new CarrierError(check.reason);
@@ -122,6 +131,7 @@ export async function connectCarrier({ shop, name, baseUrl, token, client }) {
 
   const previous = await prisma.carrier.findUnique({ where: { shop } });
   const values = {
+    provider: String(provider || "ecotrack").slice(0, 40),
     name: String(name || new URL(base).hostname).trim().slice(0, 60),
     baseUrl: base,
     tokenCipher: encryptSecret(cleanToken),
@@ -149,7 +159,8 @@ export async function syncCarrier(shop, { client } = {}) {
 
   const api =
     client ||
-    createEcotrackClient({
+    createCarrierClient({
+      provider: carrier.provider || "ecotrack",
       baseUrl: carrier.baseUrl,
       token: decryptSecret(carrier.tokenCipher),
     });

@@ -4,64 +4,85 @@
   var MESSAGES = {
     ar: {
       required: "هذا الحقل مطلوب",
-      phone: "رقم الهاتف غير صحيح",
-      sending: "جاري الإرسال...",
+      phone: "رقم الهاتف غير صحيح (05 / 06 / 07)",
+      sending: "جاري تأكيد الطلب...",
       error: "حدث خطأ، يرجى المحاولة مرة أخرى",
       blocked: "تعذر إتمام الطلب",
       duplicate: "لقد أرسلت طلباً مؤخراً، سنتصل بك قريباً",
+      rate_limited: "طلبات كثيرة في وقت قصير، حاول بعد دقيقة",
       unavailable: "هذا المنتج غير متوفر حالياً",
       number: "أدخل رقماً صحيحاً",
       image: "تعذر استخدام هذه الصورة، اختر صورة JPG أو PNG أو WEBP",
       yes: "نعم",
       area: "التوصيل غير متوفر في ولايتك حالياً",
       desk: "التوصيل إلى المكتب غير متوفر في هذه البلدية",
+      subtotal: "سعر المنتج",
       shipping: "التوصيل",
       free: "مجاني",
       homeLabel: "التوصيل إلى المنزل",
       deskLabel: "التوصيل إلى مكتب شركة التوصيل (Stop desk)",
       deskUnavailable: "غير متوفر",
-      total: "المجموع",
+      total: "المجموع الكلي",
+      orderRef: "رقم الطلب",
     },
     fr: {
       required: "Ce champ est obligatoire",
-      phone: "Numéro de téléphone invalide",
-      sending: "Envoi en cours...",
+      phone: "Numéro invalide (05 / 06 / 07)",
+      sending: "Confirmation en cours...",
       error: "Une erreur est survenue, veuillez réessayer",
       blocked: "Impossible de passer la commande",
-      duplicate: "Vous avez déjà passé une commande récemment, nous vous contacterons bientôt",
+      duplicate:
+        "Vous avez déjà passé une commande récemment, nous vous contacterons bientôt",
+      rate_limited: "Trop de tentatives. Veuillez réessayer dans une minute",
       unavailable: "Ce produit n'est plus disponible",
       number: "Entrez un nombre valide",
       image: "Cette image ne peut pas être utilisée (JPG, PNG ou WEBP)",
       yes: "Oui",
       area: "Livraison indisponible dans votre wilaya",
       desk: "Le stop desk n'est pas disponible dans cette commune",
+      subtotal: "Sous-total",
       shipping: "Livraison",
       free: "Gratuit",
       homeLabel: "Livraison à domicile",
       deskLabel: "Retrait en point relais (Stop desk)",
       deskUnavailable: "Indisponible",
-      total: "Total",
+      total: "Total à payer",
+      orderRef: "Commande",
     },
     en: {
       required: "This field is required",
-      phone: "Invalid phone number",
-      sending: "Sending...",
+      phone: "Invalid phone number (05 / 06 / 07)",
+      sending: "Confirming order...",
       error: "Something went wrong, please try again",
       blocked: "Your order could not be placed",
-      duplicate: "You already placed an order recently, we will contact you soon",
+      duplicate:
+        "You already placed an order recently, we will contact you soon",
+      rate_limited: "Too many requests. Please wait a minute and try again",
       unavailable: "This product is currently unavailable",
       number: "Enter a valid number",
       image: "This image cannot be used (use JPG, PNG or WEBP)",
       yes: "Yes",
       area: "We do not deliver to your wilaya",
       desk: "Stop desk is not available in this commune",
+      subtotal: "Subtotal",
       shipping: "Shipping",
       free: "Free",
       homeLabel: "Home delivery",
       deskLabel: "Pick up at a stop desk",
       deskUnavailable: "Not available",
       total: "Total",
+      orderRef: "Order",
     },
+  };
+
+  var SVG_ICONS = {
+    name: '<svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+    phone:
+      '<svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+    wilaya:
+      '<svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+    commune:
+      '<svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
   };
 
   // Algerian mobile numbers: 05 / 06 / 07 + 8 digits (also +213 / 213)
@@ -69,7 +90,15 @@
   var NUMBER_RE = /^-?\d+([.,]\d+)?$/;
   var formCounter = 0;
 
-  // reads a photo chosen by the customer and shrinks it (max 1280 px, JPEG)
+  // Phase-2 extension bus for Meta / TikTok / Snapchat Pixels & CAPI scripts
+  function emitCodEvent(name, detail) {
+    try {
+      window.dispatchEvent(new CustomEvent(name, { detail: detail || {} }));
+    } catch (e) {
+      // ignore older browsers
+    }
+  }
+
   function readImage(file, done) {
     if (
       !/^image\/(jpeg|png|webp)$/.test(file.type) ||
@@ -95,12 +124,11 @@
           canvas.width = Math.max(1, Math.round(img.width * scale));
           canvas.height = Math.max(1, Math.round(img.height * scale));
           var ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#ffffff"; // transparent PNGs become white
+          ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           done(null, canvas.toDataURL("image/jpeg", 0.82));
         } catch (e) {
-          // it could not be shrunk: only a small original is accepted
           if (original.length <= 900000) done(null, original);
           else done("invalid");
         }
@@ -139,6 +167,7 @@
         .join("");
     }
     var n = parseInt(h, 16);
+    if (isNaN(n)) return "#ffffff";
     return (
       "rgba(" +
       ((n >> 16) & 255) +
@@ -147,7 +176,7 @@
       ", " +
       (n & 255) +
       ", " +
-      opacity / 100 +
+      (opacity == null ? 100 : opacity) / 100 +
       ")"
     );
   }
@@ -185,7 +214,6 @@
     }
     if (!variants.length) return;
 
-    // product options (Color, Size...): one row of buttons per option
     var optionNames = [];
     try {
       var optionsTag = document.getElementById(root.dataset.optionsId);
@@ -209,7 +237,10 @@
 
     var lang = MESSAGES[config.language] ? config.language : "en";
     var t = MESSAGES[lang];
-    var currency = root.dataset.currency;
+    var currency = root.dataset.currency || "DZD";
+    var productTitle = root.dataset.productTitle || "";
+    var productImage = root.dataset.productImage || "";
+
     function readJson(id, fallback) {
       try {
         var node = id ? document.getElementById(id) : null;
@@ -220,19 +251,15 @@
       }
     }
 
-    // the wilayas and communes of the merchant's delivery company (published by
-    // the app); the built-in list is only used when no company is connected
     var locations = readJson(root.dataset.locationsId, null);
     if (!Array.isArray(locations) || !locations.length) {
       locations = window.COD_LOCATIONS || [];
     }
-    // delivery settings: { mode, labels: { home, desk }, rates: { "16": { home, desk } } }
-    // a price of null means "not offered"
     var shipping = readJson(root.dataset.shippingId, null);
     var rates = shipping && shipping.rates ? shipping.rates : {};
     var hasRates = Object.keys(rates).length > 0;
-    var globalHome = false; // home delivery offered somewhere
-    var globalDesk = false; // stop desk offered somewhere
+    var globalHome = false;
+    var globalDesk = false;
     Object.keys(rates).forEach(function (code) {
       if (rates[code].home !== null && rates[code].home !== undefined) {
         globalHome = true;
@@ -245,20 +272,38 @@
       (shipping && shipping.labels && shipping.labels.home) || t.homeLabel;
     var deskText =
       (shipping && shipping.labels && shipping.labels.desk) || t.deskLabel;
-    var d = config.design;
 
-    // design tokens, inherited by the trigger button and the form
+    var d = config.design || {};
     var rs = root.style;
-    rs.setProperty("--cod-bg", hexToRgba(d.bg, d.bgOpacity));
-    rs.setProperty("--cod-border-color", d.borderColor);
-    rs.setProperty("--cod-border-width", d.borderWidth + "px");
-    rs.setProperty("--cod-radius", d.radius + "px");
-    rs.setProperty("--cod-shadow", d.shadow + "px");
-    rs.setProperty("--cod-field-radius", d.fieldRadius + "px");
-    rs.setProperty("--cod-field-border", d.fieldBorder + "px");
-    rs.setProperty("--cod-field-height", d.fieldHeight + "px");
-    rs.setProperty("--cod-button-bg", d.buttonColor);
-    rs.setProperty("--cod-button-color", d.buttonTextColor);
+    rs.setProperty("--cod-bg", hexToRgba(d.bg || "#ffffff", d.bgOpacity));
+    rs.setProperty("--cod-text", d.textColor || "#111827");
+    rs.setProperty("--cod-muted", d.mutedColor || "#6b7280");
+    rs.setProperty("--cod-accent", d.accentColor || d.buttonColor || "#059669");
+    rs.setProperty("--cod-field-bg", d.fieldBg || "#ffffff");
+    rs.setProperty("--cod-border-color", d.borderColor || "#e5e7eb");
+    rs.setProperty("--cod-border-width", (d.borderWidth != null ? d.borderWidth : 1) + "px");
+    rs.setProperty("--cod-radius", (d.radius != null ? d.radius : 14) + "px");
+    rs.setProperty("--cod-shadow", (d.shadow != null ? d.shadow : 2) + "px");
+    rs.setProperty("--cod-field-radius", (d.fieldRadius != null ? d.fieldRadius : 10) + "px");
+    rs.setProperty("--cod-field-border", (d.fieldBorder != null ? d.fieldBorder : 1) + "px");
+    rs.setProperty("--cod-field-height", (d.fieldHeight != null ? d.fieldHeight : 48) + "px");
+    rs.setProperty("--cod-button-bg", d.buttonColor || "#059669");
+    rs.setProperty("--cod-button-color", d.buttonTextColor || "#ffffff");
+
+    var animClass =
+      d.buttonAnimation === "pulse"
+        ? " cod-anim-pulse"
+        : d.buttonAnimation === "shake"
+          ? " cod-anim-shake"
+          : "";
+    var showIcons = d.showIcons !== false;
+    var summaryCfg = config.summary || {
+      enabled: true,
+      showProduct: true,
+      showShipping: true,
+    };
+    var stickyCfg = config.stickyBar || { enabled: false, text: "" };
+    var trustCfg = config.trustBadges || { enabled: false, items: [] };
 
     var urlVariant = Number(
       new URLSearchParams(window.location.search).get("variant"),
@@ -271,14 +316,16 @@
         return v.available;
       }) ||
       variants[0];
+
     var state = {
       variantId: firstVariant.id,
       quantity: 1,
-      deliveryType: "home",
-      options: [],
+      deliveryType: globalDesk && !globalHome ? "desk" : "home",
+      options: optionsUsable ? variantOptions(firstVariant).slice() : [],
     };
-    state.options = optionsUsable ? variantOptions(firstVariant).slice() : [];
-    if (globalDesk && !globalHome) state.deliveryType = "desk";
+
+    var stickyTotalNode = null;
+    var stickyBarNode = null;
 
     function currentVariant() {
       return (
@@ -288,6 +335,13 @@
       );
     }
 
+    emitCodEvent("cod:form_view", {
+      productId: root.dataset.productId,
+      productTitle: productTitle,
+      currency: currency,
+      price: firstVariant.price / 100,
+    });
+
     function buildForm() {
       var form = el("form", {
         class: "cod-form",
@@ -295,15 +349,32 @@
         dir: config.language === "ar" ? "rtl" : "ltr",
       });
 
-      var fields = {}; // element id -> input / select / textarea
-      var errors = {}; // element id -> error element
-      var getters = {}; // element id -> function giving its answer as text
-      var pickedImages = {}; // element id -> function giving the photo (data URL)
+      var fields = {};
+      var errors = {};
+      var getters = {};
+      var pickedImages = {};
       var formUid = ++formCounter;
       var communePlaceholder = "";
-      var totalValue = el("strong");
+      var subtotalValue = el("span");
       var shippingValue = el("span");
+      var totalValue = el("strong");
+      var productMetaNode = null;
+      var productPriceNode = null;
+      var submitBtn = null;
       var deliveryBox = null;
+      var startedCheckout = false;
+
+      function markCheckoutStart() {
+        if (startedCheckout) return;
+        startedCheckout = true;
+        emitCodEvent("cod:checkout_start", {
+          productId: root.dataset.productId,
+          variantId: state.variantId,
+          quantity: state.quantity,
+          currency: currency,
+          value: (currentVariant().price * state.quantity) / 100,
+        });
+      }
 
       function selectedWilaya() {
         var code = fields.wilaya ? fields.wilaya.value : "";
@@ -319,7 +390,6 @@
         return wilaya && rates[wilaya.code] ? rates[wilaya.code] : null;
       }
 
-      // a stop desk needs: a price for the wilaya AND a commune that has a desk
       function deskAvailable() {
         var wilaya = selectedWilaya();
         var rate = currentRate();
@@ -339,7 +409,6 @@
         return !!(rate && rate.home !== null && rate.home !== undefined);
       }
 
-      // the customer's choice when it is possible, otherwise the first possible method
       function selectedMethod() {
         var homeOk = homeOffered();
         var deskOk = deskAvailable();
@@ -350,7 +419,6 @@
         return null;
       }
 
-      // null = not known yet (no wilaya chosen, or no commune with a stop desk yet)
       function shippingCost() {
         if (!hasRates) return 0;
         var rate = currentRate();
@@ -365,12 +433,44 @@
       }
 
       function updateTotal() {
+        var v = currentVariant();
+        var itemCents = v.price * state.quantity;
         var cost = shippingCost();
-        shippingValue.textContent = cost === null ? "—" : money(cost);
-        totalValue.textContent = formatMoney(
-          currentVariant().price * state.quantity + (cost || 0) * 100,
-          currency,
-        );
+        var totalCents = itemCents + (cost || 0) * 100;
+        var formattedTotal = formatMoney(totalCents, currency);
+
+        subtotalValue.textContent = formatMoney(itemCents, currency);
+        shippingValue.innerHTML = "";
+        if (cost === null) {
+          shippingValue.textContent = "—";
+        } else if (cost === 0) {
+          shippingValue.appendChild(
+            el("span", { class: "cod-free-pill", text: t.free }),
+          );
+        } else {
+          shippingValue.textContent = formatMoney(cost * 100, currency);
+        }
+
+        totalValue.textContent = formattedTotal;
+
+        if (productMetaNode) {
+          var vTitle = v.title && v.title !== "Default Title" ? v.title : "";
+          productMetaNode.textContent = vTitle
+            ? vTitle + " × " + state.quantity
+            : "× " + state.quantity;
+        }
+        if (productPriceNode) {
+          productPriceNode.textContent = formatMoney(itemCents, currency);
+        }
+        if (submitBtn && !submitBtn.disabled) {
+          submitBtn.textContent =
+            (config.button && config.button.text ? config.button.text : "Order") +
+            " — " +
+            formattedTotal;
+        }
+        if (stickyTotalNode) {
+          stickyTotalNode.textContent = formattedTotal;
+        }
       }
 
       function renderDelivery() {
@@ -380,7 +480,6 @@
           if (method) state.deliveryType = method;
           deliveryBox.innerHTML = "";
 
-          // what is offered in this wilaya (before a wilaya is chosen: what is offered anywhere)
           var options = [];
           var showHome = rate
             ? rate.home !== null && rate.home !== undefined
@@ -388,6 +487,7 @@
           var showDesk = rate
             ? rate.desk !== null && rate.desk !== undefined
             : globalDesk;
+
           if (showHome) {
             options.push({
               type: "home",
@@ -406,15 +506,16 @@
           }
 
           options.forEach(function (option) {
+            var isSelected = method === option.type && option.enabled;
             var input = el("input", {
               type: "radio",
-              name: "cod-delivery",
+              name: "cod-delivery-" + formUid,
               value: option.type,
-              checked: method === option.type ? "checked" : false,
+              checked: isSelected ? "checked" : false,
               disabled: option.enabled ? false : "disabled",
               onchange: function () {
                 state.deliveryType = option.type;
-                updateTotal();
+                renderDelivery();
               },
             });
             var children = [
@@ -423,17 +524,28 @@
             ];
             if (!option.enabled) {
               children.push(
-                el("span", { class: "cod-option-price", text: t.deskUnavailable }),
+                el("span", {
+                  class: "cod-option-price",
+                  text: t.deskUnavailable,
+                }),
               );
             } else if (option.price !== null && option.price !== undefined) {
               children.push(
-                el("span", { class: "cod-option-price", text: money(option.price) }),
+                el("span", {
+                  class: "cod-option-price",
+                  text: money(option.price),
+                }),
               );
             }
             deliveryBox.appendChild(
               el(
                 "label",
-                { class: "cod-option" + (option.enabled ? "" : " is-disabled") },
+                {
+                  class:
+                    "cod-option" +
+                    (isSelected ? " is-selected" : "") +
+                    (option.enabled ? "" : " is-disabled"),
+                },
                 children,
               ),
             );
@@ -457,7 +569,7 @@
         if (wilaya && hasRates && rates[wilaya.code]) {
           var wilayaRate = rates[wilaya.code];
           if (wilayaRate.home === null || wilayaRate.home === undefined) {
-            list = wilaya.desk || []; // only the stop desk is offered here
+            list = wilaya.desk || [];
           }
         }
         list.forEach(function (c) {
@@ -468,10 +580,9 @@
         renderDelivery();
       }
 
-      // one row per product option: Color: [Brown] [Black]  /  Size: [43] [42] ...
       function buildOptionRows(showNames) {
         var box = el("div", { class: "cod-options" });
-        var rows = []; // per option: [{ value, button }]
+        var rows = [];
 
         function matching(index, value) {
           return variants.filter(function (v) {
@@ -491,8 +602,6 @@
           });
         }
 
-        // picking a value keeps the other choices when that combination exists,
-        // otherwise it moves to the closest variant that is in stock
         function choose(index, value) {
           var candidates = matching(index, value);
           if (!candidates.length) return;
@@ -583,7 +692,7 @@
           el("button", {
             type: "button",
             text: "−",
-            "aria-label": "-",
+            "aria-label": "Decrease quantity",
             onclick: function () {
               change(-1);
             },
@@ -592,7 +701,7 @@
           el("button", {
             type: "button",
             text: "+",
-            "aria-label": "+",
+            "aria-label": "Increase quantity",
             onclick: function () {
               change(1);
             },
@@ -600,25 +709,6 @@
         ]);
       }
 
-      form.appendChild(el("h3", { class: "cod-title", text: config.title }));
-      if (config.subtitle) {
-        form.appendChild(
-          el("p", { class: "cod-subtitle", text: config.subtitle }),
-        );
-      }
-
-      // honeypot: real people never see or fill this field
-      var honeypot = el("input", {
-        type: "text",
-        name: "website",
-        class: "cod-hp",
-        tabindex: "-1",
-        autocomplete: "off",
-        "aria-hidden": "true",
-      });
-      form.appendChild(honeypot);
-
-      // radio buttons ("choose one") or checkboxes ("choose several")
       function buildChoices(item) {
         var several = item.type === "checkboxes";
         var group = el("div", { class: "cod-choices" });
@@ -649,7 +739,6 @@
         return group;
       }
 
-      // one box to tick (yes / no); its label sits next to the box
       function buildSingleCheckbox(item) {
         var box = el("input", { type: "checkbox" });
         var line = el("label", { class: "cod-choice" }, [
@@ -665,7 +754,6 @@
         return line;
       }
 
-      // a photo upload: the picture is shrunk in the browser and sent with the order
       function buildImagePicker(item) {
         var holder = el("div", { class: "cod-image" });
         var input = el("input", {
@@ -723,14 +811,72 @@
         return holder;
       }
 
-      config.elements
+      // Header
+      var header = el("div", { class: "cod-header" }, [
+        el("h3", { class: "cod-title", text: config.title }),
+      ]);
+      if (config.subtitle) {
+        header.appendChild(
+          el("p", { class: "cod-subtitle", text: config.subtitle }),
+        );
+      }
+      form.appendChild(header);
+
+      // Product summary strip
+      if (
+        summaryCfg.enabled !== false &&
+        summaryCfg.showProduct !== false &&
+        productTitle
+      ) {
+        productMetaNode = el("div", { class: "cod-product-meta" });
+        productPriceNode = el("div", { class: "cod-product-price" });
+        var cardChildren = [];
+        if (productImage) {
+          cardChildren.push(
+            el("img", {
+              class: "cod-product-thumb",
+              src: productImage,
+              alt: productTitle,
+              loading: "lazy",
+            }),
+          );
+        }
+        cardChildren.push(
+          el("div", { class: "cod-product-info" }, [
+            el("div", { class: "cod-product-title", text: productTitle }),
+            productMetaNode,
+          ]),
+        );
+        cardChildren.push(productPriceNode);
+        form.appendChild(
+          el("div", { class: "cod-product-card" }, cardChildren),
+        );
+      }
+
+      // Honeypot
+      var honeypot = el("input", {
+        type: "text",
+        name: "website",
+        class: "cod-hp",
+        tabindex: "-1",
+        autocomplete: "off",
+        "aria-hidden": "true",
+      });
+      form.appendChild(honeypot);
+
+      // Fields
+      (config.elements || [])
         .filter(function (item) {
           return item.visible;
         })
         .forEach(function (item) {
           if (item.type === "variant" && variants.length < 2) return;
 
-          var wrap = el("div", { class: "cod-field" });
+          var wrap = el("div", {
+            class:
+              "cod-field" +
+              (item.type === "quantity" ? " cod-qty-field" : ""),
+          });
           var label = el("label", { class: "cod-label", text: item.label });
           if (item.required) {
             label.appendChild(el("span", { class: "cod-star", text: " *" }));
@@ -769,7 +915,9 @@
               el("option", { value: "", text: placeholder }),
             ]);
             (item.options || []).forEach(function (option) {
-              control.appendChild(el("option", { value: option, text: option }));
+              control.appendChild(
+                el("option", { value: option, text: option }),
+              );
             });
             control.selectedIndex = 0;
           } else if (item.type === "radio" || item.type === "checkboxes") {
@@ -797,7 +945,10 @@
               })
               .forEach(function (w) {
                 control.appendChild(
-                  el("option", { value: String(w.code), text: w.name }),
+                  el("option", {
+                    value: String(w.code),
+                    text: String(w.code).padStart(2, "0") + " — " + w.name,
+                  }),
                 );
               });
             control.selectedIndex = 0;
@@ -817,7 +968,6 @@
           } else if (item.type === "variant") {
             if (optionsUsable) {
               var multiple = optionNames.length > 1;
-              // several options: each row carries its own name (Color, Size...)
               if (multiple) wrap.removeChild(label);
               wrap.appendChild(buildOptionRows(multiple));
             } else {
@@ -833,38 +983,83 @@
             return;
           }
 
+          control.addEventListener("focus", markCheckoutStart);
           fields[item.id] = control;
           errors[item.id] = el("div", { class: "cod-error" });
-          wrap.appendChild(control);
+
+          var iconSvg = showIcons ? SVG_ICONS[item.id] : null;
+          if (iconSvg) {
+            var iconNode = el("span", {
+              class: "cod-input-icon",
+              "aria-hidden": "true",
+            });
+            iconNode.innerHTML = iconSvg;
+            wrap.appendChild(
+              el("div", { class: "cod-input-wrap has-icon" }, [
+                iconNode,
+                control,
+              ]),
+            );
+          } else {
+            wrap.appendChild(control);
+          }
+
           wrap.appendChild(errors[item.id]);
           form.appendChild(wrap);
         });
 
-      fillCommunes();
-      renderDelivery();
-      if (hasRates) {
-        form.appendChild(
+      // Order summary box
+      if (summaryCfg.enabled !== false) {
+        var summaryBox = el("div", { class: "cod-summary-box" });
+        summaryBox.appendChild(
           el("div", { class: "cod-row" }, [
-            el("span", { text: t.shipping }),
-            shippingValue,
+            el("span", { text: t.subtotal }),
+            subtotalValue,
           ]),
         );
+        if (hasRates && summaryCfg.showShipping !== false) {
+          summaryBox.appendChild(
+            el("div", { class: "cod-row" }, [
+              el("span", { text: t.shipping }),
+              shippingValue,
+            ]),
+          );
+        }
+        summaryBox.appendChild(
+          el("div", { class: "cod-total" }, [
+            el("span", { text: t.total }),
+            totalValue,
+          ]),
+        );
+        form.appendChild(summaryBox);
       }
-      form.appendChild(
-        el("div", { class: "cod-total" }, [
-          el("span", { text: t.total }),
-          totalValue,
-        ]),
-      );
 
       var message = el("div", { class: "cod-message", role: "alert" });
-      var submit = el("button", {
+      submitBtn = el("button", {
         type: "submit",
-        class: "cod-submit",
+        class: "cod-submit" + animClass,
         text: config.button.text,
       });
       form.appendChild(message);
-      form.appendChild(submit);
+      form.appendChild(submitBtn);
+
+      // Trust badges
+      if (trustCfg.enabled && Array.isArray(trustCfg.items) && trustCfg.items.length) {
+        var strip = el("div", { class: "cod-trust-strip" });
+        trustCfg.items.forEach(function (badgeText) {
+          if (!badgeText) return;
+          strip.appendChild(
+            el("span", { class: "cod-trust-item" }, [
+              el("span", { class: "cod-trust-check", text: "✓" }),
+              el("span", { text: badgeText }),
+            ]),
+          );
+        });
+        form.appendChild(strip);
+      }
+
+      fillCommunes();
+      renderDelivery();
 
       function value(id) {
         if (getters[id]) return getters[id]();
@@ -873,7 +1068,7 @@
 
       function selectedText(select) {
         return select && select.selectedIndex > 0
-          ? select.options[select.selectedIndex].text
+          ? select.options[select.selectedIndex].text.replace(/^\d{2}\s+—\s+/, "")
           : "";
       }
 
@@ -903,14 +1098,38 @@
         return ok;
       }
 
-      function showThanks() {
+      function showThanks(result) {
+        if (stickyBarNode) stickyBarNode.classList.remove("is-visible");
         form.innerHTML = "";
-        form.appendChild(
-          el("div", { class: "cod-thanks", text: config.thankYou.text }),
+        var box = el("div", { class: "cod-thanks" }, [
+          el("div", { class: "cod-thanks-icon", text: "✓" }),
+        ]);
+        if (result && result.orderName) {
+          box.appendChild(
+            el("div", {
+              class: "cod-thanks-ref",
+              text: t.orderRef + ": " + result.orderName,
+            }),
+          );
+        }
+        box.appendChild(
+          el("p", { class: "cod-thanks-text", text: config.thankYou.text }),
         );
+        form.appendChild(box);
       }
 
-      function onSuccess(result) {
+      function onSuccess(result, submittedPayload) {
+        var cost = shippingCost() || 0;
+        emitCodEvent("cod:order_created", {
+          orderName: result.orderName || "",
+          productId: submittedPayload.productId,
+          variantId: submittedPayload.variantId,
+          quantity: submittedPayload.quantity,
+          currency: currency,
+          value: (currentVariant().price * submittedPayload.quantity) / 100 + cost,
+          wilayaCode: submittedPayload.wilayaCode,
+        });
+
         var ty = config.thankYou;
         if (ty.mode === "page" && ty.pageUrl) {
           window.location.href = ty.pageUrl;
@@ -925,12 +1144,12 @@
             encodeURIComponent(result.orderName || "");
           return;
         }
-        showThanks();
+        showThanks(result);
       }
 
       form.addEventListener("submit", function (event) {
         event.preventDefault();
-        if (honeypot.value) return; // a bot filled the hidden field
+        if (honeypot.value) return;
         if (!validate()) return;
 
         var customItem = config.elements.find(function (e) {
@@ -952,8 +1171,8 @@
           deliveryType: selectedMethod() || state.deliveryType,
         };
 
-        submit.disabled = true;
-        submit.textContent = t.sending;
+        submitBtn.disabled = true;
+        submitBtn.textContent = t.sending;
         message.textContent = "";
 
         fetch(root.dataset.proxy + "/submit", {
@@ -969,12 +1188,15 @@
               return result;
             });
           })
-          .then(onSuccess)
+          .then(function (result) {
+            onSuccess(result, payload);
+          })
           .catch(function (err) {
             var known = [
               "phone",
               "blocked",
               "duplicate",
+              "rate_limited",
               "unavailable",
               "area",
               "desk",
@@ -982,12 +1204,39 @@
             ];
             message.textContent =
               known.indexOf(err.message) !== -1 ? t[err.message] : t.error;
-            submit.disabled = false;
-            submit.textContent = config.button.text;
+            submitBtn.disabled = false;
+            updateTotal();
           });
       });
 
       return form;
+    }
+
+    function mountStickyBar(onAction) {
+      if (!stickyCfg.enabled) return;
+      stickyTotalNode = el("strong", {
+        text: formatMoney(firstVariant.price, currency),
+      });
+      stickyBarNode = el(
+        "div",
+        {
+          class: "cod-sticky-bar is-visible",
+          dir: config.language === "ar" ? "rtl" : "ltr",
+        },
+        [
+          el("div", { class: "cod-sticky-price" }, [
+            el("small", { text: t.total }),
+            stickyTotalNode,
+          ]),
+          el("button", {
+            type: "button",
+            class: "cod-sticky-btn",
+            text: stickyCfg.text || (config.button && config.button.text) || "Order",
+            onclick: onAction,
+          }),
+        ],
+      );
+      root.appendChild(stickyBarNode);
     }
 
     if (config.appearance === "popup") {
@@ -998,6 +1247,17 @@
       var close = function () {
         overlay.hidden = true;
         document.body.classList.remove("cod-lock");
+        if (stickyBarNode) stickyBarNode.classList.add("is-visible");
+      };
+
+      var openPopup = function () {
+        if (!formBuilt) {
+          dialog.appendChild(buildForm());
+          formBuilt = true;
+        }
+        overlay.hidden = false;
+        document.body.classList.add("cod-lock");
+        if (stickyBarNode) stickyBarNode.classList.remove("is-visible");
       };
 
       dialog.appendChild(
@@ -1020,21 +1280,19 @@
       root.appendChild(
         el("button", {
           type: "button",
-          class: "cod-trigger",
+          class: "cod-trigger" + animClass,
           text: config.button.text,
-          onclick: function () {
-            if (!formBuilt) {
-              dialog.appendChild(buildForm());
-              formBuilt = true;
-            }
-            overlay.hidden = false;
-            document.body.classList.add("cod-lock");
-          },
+          onclick: openPopup,
         }),
       );
       root.appendChild(overlay);
+      mountStickyBar(openPopup);
     } else {
-      root.appendChild(buildForm());
+      var inlineForm = buildForm();
+      root.appendChild(inlineForm);
+      mountStickyBar(function () {
+        inlineForm.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
     }
   }
 
@@ -1043,6 +1301,5 @@
   }
 
   init();
-  // the theme editor re-renders sections without reloading the page
   document.addEventListener("shopify:section:load", init);
 })();

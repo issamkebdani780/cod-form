@@ -1,4 +1,6 @@
-// the kinds of answer the custom field can collect
+// Form configuration schema (v2) + high-converting presets shared by
+// the Form Builder UI, backend normalizer, and storefront renderer.
+
 export const CUSTOM_FIELD_TYPES = [
   "text",
   "textarea",
@@ -10,25 +12,167 @@ export const CUSTOM_FIELD_TYPES = [
   "image",
 ];
 
+export const LANGUAGE_DEFAULTS = {
+  ar: {
+    title: "أكمل طلبك الآن",
+    subtitle: "الدفع نقداً عند الاستلام — التوصيل متوفر لـ 58 ولاية",
+    buttonText: "تأكيد الطلب الآن",
+    thankYouText: "شكراً لك! تم استلام طلبك بنجاح وسنتصل بك قريباً لتأكيده.",
+    trustBadges: ["الدفع عند الاستلام", "توصيل لـ 58 ولاية", "منتج مضمون"],
+  },
+  fr: {
+    title: "Commandez en 1 clic",
+    subtitle: "Paiement à la livraison — Disponible dans 58 wilayas",
+    buttonText: "Confirmer ma commande",
+    thankYouText:
+      "Merci ! Votre commande a bien été enregistrée. Nous vous contacterons très vite.",
+    trustBadges: [
+      "Paiement à la livraison",
+      "Livraison 58 wilayas",
+      "Qualité garantie",
+    ],
+  },
+  en: {
+    title: "Complete your COD order",
+    subtitle: "Pay cash on delivery — Fast shipping across 58 wilayas",
+    buttonText: "Confirm Order Now",
+    thankYouText:
+      "Thank you! Your order has been received. We will call you shortly to confirm.",
+    trustBadges: [
+      "Cash on Delivery",
+      "58 Wilayas Delivery",
+      "Quality Guaranteed",
+    ],
+  },
+};
+
+export const DESIGN_PRESETS = [
+  {
+    id: "conversion",
+    name: "Bold Conversion",
+    description: "High-contrast emerald CTA with pulse — top performer in DZ/MENA",
+    swatch: ["#ffffff", "#059669", "#111827"],
+    design: {
+      preset: "conversion",
+      bg: "#ffffff",
+      bgOpacity: 100,
+      textColor: "#111827",
+      mutedColor: "#6b7280",
+      accentColor: "#059669",
+      borderColor: "#e5e7eb",
+      borderWidth: 1,
+      radius: 14,
+      shadow: 3,
+      fieldBg: "#f9fafb",
+      fieldRadius: 10,
+      fieldBorder: 1,
+      fieldHeight: 48,
+      buttonColor: "#059669",
+      buttonTextColor: "#ffffff",
+      buttonAnimation: "pulse",
+      showIcons: true,
+    },
+  },
+  {
+    id: "modern",
+    name: "Clean Modern",
+    description: "Crisp Shopify-native aesthetic with slate borders and dark CTA",
+    swatch: ["#ffffff", "#111827", "#2563eb"],
+    design: {
+      preset: "modern",
+      bg: "#ffffff",
+      bgOpacity: 100,
+      textColor: "#0f172a",
+      mutedColor: "#64748b",
+      accentColor: "#2563eb",
+      borderColor: "#e2e8f0",
+      borderWidth: 1,
+      radius: 12,
+      shadow: 2,
+      fieldBg: "#ffffff",
+      fieldRadius: 10,
+      fieldBorder: 1,
+      fieldHeight: 48,
+      buttonColor: "#111827",
+      buttonTextColor: "#ffffff",
+      buttonAnimation: "none",
+      showIcons: true,
+    },
+  },
+  {
+    id: "luxury",
+    name: "Minimal Luxury",
+    description: "Refined monochrome card with sharp lines for fashion & beauty",
+    swatch: ["#fcfbf9", "#1c1917", "#a16207"],
+    design: {
+      preset: "luxury",
+      bg: "#fcfbf9",
+      bgOpacity: 100,
+      textColor: "#1c1917",
+      mutedColor: "#78716c",
+      accentColor: "#1c1917",
+      borderColor: "#d6d3d1",
+      borderWidth: 1,
+      radius: 6,
+      shadow: 1,
+      fieldBg: "#ffffff",
+      fieldRadius: 6,
+      fieldBorder: 1,
+      fieldHeight: 48,
+      buttonColor: "#1c1917",
+      buttonTextColor: "#ffffff",
+      buttonAnimation: "none",
+      showIcons: false,
+    },
+  },
+  {
+    id: "dark",
+    name: "Dark Express",
+    description: "Sleek dark surface with high-visibility CTA for tech & streetwear",
+    swatch: ["#111827", "#10b981", "#f9fafb"],
+    design: {
+      preset: "dark",
+      bg: "#111827",
+      bgOpacity: 100,
+      textColor: "#f9fafb",
+      mutedColor: "#9ca3af",
+      accentColor: "#10b981",
+      borderColor: "#374151",
+      borderWidth: 1,
+      radius: 14,
+      shadow: 4,
+      fieldBg: "#1f2937",
+      fieldRadius: 10,
+      fieldBorder: 1,
+      fieldHeight: 48,
+      buttonColor: "#10b981",
+      buttonTextColor: "#06281e",
+      buttonAnimation: "pulse",
+      showIcons: true,
+    },
+  },
+];
+
 export const defaultConfig = {
+  schemaVersion: 2,
   appearance: "direct", // direct | popup
   language: "ar",
-  title: "الدفع عند الاستلام",
-  subtitle: "المرجو إدخال معلوماتك الخاصة بك",
+  title: LANGUAGE_DEFAULTS.ar.title,
+  subtitle: LANGUAGE_DEFAULTS.ar.subtitle,
   elements: [
     {
       id: "name",
       type: "text",
-      label: "الاسم",
-      placeholder: "أدخل اسمك",
+      label: "الاسم الكامل",
+      placeholder: "أدخل اسمك الكامل",
       required: true,
       visible: true,
     },
     {
       id: "phone",
       type: "phone",
-      label: "الهاتف",
-      placeholder: "أدخل رقم هاتفك",
+      label: "رقم الهاتف",
+      placeholder: "05 / 06 / 07 XX XX XX XX",
       required: true,
       visible: true,
     },
@@ -58,7 +202,7 @@ export const defaultConfig = {
     {
       id: "variant",
       type: "variant",
-      label: "المقاس",
+      label: "الخيار",
       required: true,
       visible: true,
     },
@@ -70,35 +214,35 @@ export const defaultConfig = {
       visible: true,
     },
     {
-      // one extra field the merchant can rename (a note, a size, a gift message...)
       id: "custom",
-      type: "text", // one of CUSTOM_FIELD_TYPES
-      label: "معلومات إضافية",
+      type: "text",
+      label: "ملاحظة إضافية",
       placeholder: "",
-      options: [], // for select / radio / checkboxes
-      optionsText: "", // the same list as typed in the builder, one per line
+      options: [],
+      optionsText: "",
       required: false,
       visible: false,
     },
   ],
-  design: {
-    bg: "#ffffff",
-    bgOpacity: 100,
-    borderColor: "#e5e7eb",
-    borderWidth: 1,
-    radius: 8,
-    shadow: 1,
-    fieldRadius: 12,
-    fieldBorder: 1,
-    fieldHeight: 50,
-    buttonColor: "#111111",
-    buttonTextColor: "#ffffff",
+  design: { ...DESIGN_PRESETS[0].design },
+  button: { text: LANGUAGE_DEFAULTS.ar.buttonText },
+  summary: {
+    enabled: true,
+    showProduct: true,
+    showShipping: true,
   },
-  button: { text: "اطلب الآن" },
+  stickyBar: {
+    enabled: true,
+    text: "",
+  },
+  trustBadges: {
+    enabled: true,
+    items: [...LANGUAGE_DEFAULTS.ar.trustBadges],
+  },
   thankYou: {
     mode: "message", // message | page | whatsapp
     pageUrl: "",
     whatsappNumber: "",
-    text: "تم استلام طلبك بنجاح، سنتصل بك قريبا",
+    text: LANGUAGE_DEFAULTS.ar.thankYouText,
   },
 };
