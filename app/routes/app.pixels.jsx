@@ -14,6 +14,7 @@ import {
 } from "../models/pixels.server";
 import { sendTestPixelEvent } from "../models/capi.server";
 import { publishPixels } from "../models/publish.server";
+import { ConfirmModal } from "../components/ConfirmModal";
 import {
   PCheckbox,
   PPasswordField,
@@ -178,6 +179,7 @@ export default function PixelsPage() {
   const shopify = useAppBridge();
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const editing = Boolean(form.id);
 
   useEffect(() => {
@@ -598,14 +600,7 @@ export default function PixelsPage() {
                         variant="tertiary"
                         tone="critical"
                         disabled={rowBusy || undefined}
-                        onClick={() => {
-                          if (window.confirm(`Delete pixel ${p.pixelId}?`)) {
-                            rowFetcher.submit(
-                              { intent: "delete", id: p.id },
-                              { method: "POST" },
-                            );
-                          }
-                        }}
+                        onClick={() => setDeleteTarget(p)}
                       >
                         Delete
                       </s-button>
@@ -617,6 +612,24 @@ export default function PixelsPage() {
           </s-table>
         )}
       </s-section>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete marketing pixel?"
+        message={`Remove pixel ${deleteTarget?.pixelId || ""} and stop tracking its storefront & server CAPI events?`}
+        confirmLabel="Delete pixel"
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) {
+            rowFetcher.submit(
+              { intent: "delete", id: deleteTarget.id },
+              { method: "POST" },
+            );
+          }
+          setDeleteTarget(null);
+        }}
+      />
     </s-page>
   );
 }

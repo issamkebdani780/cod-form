@@ -5,11 +5,16 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { getTemplate, saveTemplate } from "../models/template.server";
-import { LANGUAGE_DEFAULTS } from "../lib/defaultConfig";
+import {
+  LANGUAGE_DEFAULTS,
+  buildDefaultConfig,
+  buildDefaultElements,
+} from "../lib/defaultConfig";
 import { publishConfig } from "../models/publish.server";
 import { PresetsPicker } from "../components/builder/PresetsPicker";
 import { FieldEditorCard } from "../components/builder/FieldEditorCard";
 import { LiveFormPreview } from "../components/builder/LiveFormPreview";
+import { ConfirmModal } from "../components/ConfirmModal";
 import {
   PCheckbox,
   PColorField,
@@ -105,6 +110,7 @@ export default function TemplateBuilder() {
   const shopify = useAppBridge();
 
   const [tab, setTab] = useState("presets");
+  const [confirmAction, setConfirmAction] = useState(null); // null | "fields" | "all"
   const [name, setName] = useState(template.name);
   const [config, setConfig] = useState(template.config);
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
@@ -189,10 +195,34 @@ export default function TemplateBuilder() {
       language: lang,
       title: defaults.title,
       subtitle: defaults.subtitle,
+      elements: c.elements.map((el) => {
+        const copy = defaults.fields?.[el.id];
+        return copy
+          ? { ...el, label: copy.label, placeholder: copy.placeholder }
+          : el;
+      }),
       button: { ...c.button, text: defaults.buttonText },
       trustBadges: { ...c.trustBadges, items: [...defaults.trustBadges] },
       thankYou: { ...c.thankYou, text: defaults.thankYouText },
     }));
+  };
+
+  const runReset = () => {
+    if (confirmAction === "fields") {
+      setConfig((c) => ({
+        ...c,
+        elements: buildDefaultElements(c.language),
+      }));
+      shopify.toast.show(
+        "Fields reset to default — click Save & Publish to apply",
+      );
+    } else if (confirmAction === "all") {
+      setConfig((c) => buildDefaultConfig(c.language));
+      shopify.toast.show(
+        "Form reset to default — click Save & Publish to apply",
+      );
+    }
+    setConfirmAction(null);
   };
 
   const d = config.design;
@@ -221,6 +251,13 @@ export default function TemplateBuilder() {
         onClick={save}
       >
         Save &amp; Publish
+      </s-button>
+      <s-button
+        slot="secondary-actions"
+        disabled={saving || undefined}
+        onClick={() => setConfirmAction("all")}
+      >
+        Reset to default
       </s-button>
 
       <s-grid
@@ -323,13 +360,25 @@ export default function TemplateBuilder() {
 
           {tab === "fields" && (
             <s-section heading="Form fields & order">
-              <s-box paddingBlockEnd="small">
+              <s-stack
+                direction="inline"
+                justifyContent="space-between"
+                alignItems="center"
+                gap="small"
+                paddingBlockEnd="small"
+              >
                 <s-text tone="subdued" fontSize="small">
                   Reorder fields or click any row to customize its label,
                   placeholder, or extra custom input (including customer photo
                   uploads).
                 </s-text>
-              </s-box>
+                <s-button
+                  variant="secondary"
+                  onClick={() => setConfirmAction("fields")}
+                >
+                  Reset fields
+                </s-button>
+              </s-stack>
               <s-stack direction="block" gap="small">
                 {config.elements.map((el, index) => (
                   <FieldEditorCard
@@ -598,6 +647,26 @@ export default function TemplateBuilder() {
           <LiveFormPreview config={config} />
         </div>
       </s-grid>
+
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction === "fields"
+            ? "Reset form fields?"
+            : "Reset COD form to defaults?"
+        }
+        message={
+          confirmAction === "fields"
+            ? "This restores all field labels, placeholders, order, and visibility back to defaults for the current language. You can still Discard before saving."
+            : "This restores layout, fields, styling, conversion settings, and Thank You copy back to factory defaults. You can still Discard before saving."
+        }
+        confirmLabel={
+          confirmAction === "fields" ? "Reset fields" : "Reset form"
+        }
+        destructive
+        onConfirm={runReset}
+        onCancel={() => setConfirmAction(null)}
+      />
     </s-page>
   );
 }

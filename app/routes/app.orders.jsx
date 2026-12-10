@@ -42,6 +42,7 @@ import {
 } from "../lib/orders";
 import { CarrierDetailsModal } from "../components/orders/CarrierDetailsModal";
 import { EditOrderModal } from "../components/orders/EditOrderModal";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { PSearchField, PSelect } from "../components/PolarisControls";
 
 const PAGE_SIZE = 25;
@@ -403,6 +404,7 @@ export default function OrdersPage() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [carrierModalId, setCarrierModalId] = useState(null);
   const [editModalId, setEditModalId] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
 
   useEffect(() => {
     setSearchInput(filters.q);
@@ -905,22 +907,12 @@ export default function OrdersPage() {
                           <s-button
                             variant="tertiary"
                             tone="critical"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Block phone ${order.phone} from placing future orders?`,
-                                )
-                              ) {
-                                rowFetcher.submit(
-                                  {
-                                    intent: "block_phone",
-                                    phone: order.phone,
-                                    reason: `Blocked from ${order.orderName}`,
-                                  },
-                                  { method: "POST" },
-                                );
-                              }
-                            }}
+                            onClick={() =>
+                              setConfirmState({
+                                type: "block",
+                                order,
+                              })
+                            }
                           >
                             Block
                           </s-button>
@@ -928,18 +920,12 @@ export default function OrdersPage() {
                             <s-button
                               variant="tertiary"
                               tone="critical"
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Delete ${order.orderName} from app and cancel in Shopify?`,
-                                  )
-                                ) {
-                                  rowFetcher.submit(
-                                    { intent: "delete_order", id: order.id },
-                                    { method: "POST" },
-                                  );
-                                }
-                              }}
+                              onClick={() =>
+                                setConfirmState({
+                                  type: "delete",
+                                  order,
+                                })
+                              }
                             >
                               Delete
                             </s-button>
@@ -970,6 +956,43 @@ export default function OrdersPage() {
           onClose={() => setEditModalId(null)}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={
+          confirmState?.type === "block"
+            ? "Block customer phone?"
+            : "Delete COD order?"
+        }
+        message={
+          confirmState?.type === "block"
+            ? `Block ${confirmState.order.phone} (${confirmState.order.customerName}) from placing future COD orders?`
+            : `Delete ${confirmState?.order?.orderName} from the app and remove it in Shopify? This action cannot be undone.`
+        }
+        confirmLabel={
+          confirmState?.type === "block" ? "Block phone" : "Delete order"
+        }
+        destructive
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          if (confirmState?.type === "block") {
+            rowFetcher.submit(
+              {
+                intent: "block_phone",
+                phone: confirmState.order.phone,
+                reason: `Blocked from ${confirmState.order.orderName}`,
+              },
+              { method: "POST" },
+            );
+          } else if (confirmState?.type === "delete") {
+            rowFetcher.submit(
+              { intent: "delete_order", id: confirmState.order.id },
+              { method: "POST" },
+            );
+          }
+          setConfirmState(null);
+        }}
+      />
     </s-page>
   );
 }

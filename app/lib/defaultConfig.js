@@ -19,6 +19,16 @@ export const LANGUAGE_DEFAULTS = {
     buttonText: "تأكيد الطلب الآن",
     thankYouText: "شكراً لك! تم استلام طلبك بنجاح وسنتصل بك قريباً لتأكيده.",
     trustBadges: ["الدفع عند الاستلام", "توصيل لـ 58 ولاية", "منتج مضمون"],
+    fields: {
+      name: { label: "الاسم الكامل", placeholder: "أدخل اسمك الكامل" },
+      phone: { label: "رقم الهاتف", placeholder: "05 / 06 / 07 XX XX XX XX" },
+      wilaya: { label: "الولاية", placeholder: "اختر الولاية" },
+      commune: { label: "البلدية", placeholder: "اختر البلدية" },
+      delivery: { label: "طريقة التوصيل", placeholder: "" },
+      variant: { label: "الخيار", placeholder: "" },
+      quantity: { label: "الكمية", placeholder: "" },
+      custom: { label: "ملاحظة إضافية", placeholder: "" },
+    },
   },
   fr: {
     title: "Commandez en 1 clic",
@@ -31,6 +41,16 @@ export const LANGUAGE_DEFAULTS = {
       "Livraison 58 wilayas",
       "Qualité garantie",
     ],
+    fields: {
+      name: { label: "Nom complet", placeholder: "Entrez votre nom complet" },
+      phone: { label: "Téléphone", placeholder: "05 / 06 / 07 XX XX XX XX" },
+      wilaya: { label: "Wilaya", placeholder: "Choisissez votre wilaya" },
+      commune: { label: "Commune", placeholder: "Choisissez votre commune" },
+      delivery: { label: "Mode de livraison", placeholder: "" },
+      variant: { label: "Option", placeholder: "" },
+      quantity: { label: "Quantité", placeholder: "" },
+      custom: { label: "Remarque supplémentaire", placeholder: "" },
+    },
   },
   en: {
     title: "Complete your COD order",
@@ -43,6 +63,16 @@ export const LANGUAGE_DEFAULTS = {
       "58 Wilayas Delivery",
       "Quality Guaranteed",
     ],
+    fields: {
+      name: { label: "Full name", placeholder: "Enter your full name" },
+      phone: { label: "Phone number", placeholder: "05 / 06 / 07 XX XX XX XX" },
+      wilaya: { label: "Wilaya", placeholder: "Select your wilaya" },
+      commune: { label: "Commune", placeholder: "Select your commune" },
+      delivery: { label: "Shipping method", placeholder: "" },
+      variant: { label: "Option", placeholder: "" },
+      quantity: { label: "Quantity", placeholder: "" },
+      custom: { label: "Extra note", placeholder: "" },
+    },
   },
 };
 
@@ -246,3 +276,33 @@ export const defaultConfig = {
     text: LANGUAGE_DEFAULTS.ar.thankYouText,
   },
 };
+
+export function buildDefaultElements(lang = "ar") {
+  const fields = LANGUAGE_DEFAULTS[lang]?.fields || LANGUAGE_DEFAULTS.ar.fields;
+  return defaultConfig.elements.map((el) => {
+    const copy = fields[el.id];
+    return {
+      ...el,
+      ...(el.options ? { options: [...el.options] } : {}),
+      ...(copy ? { label: copy.label, placeholder: copy.placeholder } : {}),
+    };
+  });
+}
+
+export function buildDefaultConfig(lang = "ar") {
+  const safeLang = LANGUAGE_DEFAULTS[lang] ? lang : "ar";
+  const d = LANGUAGE_DEFAULTS[safeLang];
+  return {
+    ...defaultConfig,
+    language: safeLang,
+    title: d.title,
+    subtitle: d.subtitle,
+    elements: buildDefaultElements(safeLang),
+    design: { ...defaultConfig.design },
+    button: { text: d.buttonText },
+    summary: { ...defaultConfig.summary },
+    stickyBar: { ...defaultConfig.stickyBar },
+    trustBadges: { enabled: true, items: [...d.trustBadges] },
+    thankYou: { ...defaultConfig.thankYou, text: d.thankYouText },
+  };
+}

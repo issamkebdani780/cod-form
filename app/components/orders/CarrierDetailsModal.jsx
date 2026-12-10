@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { formatCarrierStatus, formatTrackingEvent } from "../../lib/orders";
+import { ConfirmModal } from "../ConfirmModal";
 import {
   PCheckbox,
   PNumberField,
@@ -18,6 +19,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
   const [askCollection, setAskCollection] = useState(false);
   const [majText, setMajText] = useState("");
   const [editMode, setEditMode] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [form, setForm] = useState({
     customerName: order.customerName,
     phone: order.phone,
@@ -187,18 +189,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                   variant="tertiary"
                   tone="critical"
                   disabled={busy || undefined}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Delete ${order.trackingNumber} from ${order.carrier || "carrier"}?`,
-                      )
-                    ) {
-                      opFetcher.submit(
-                        { intent: "delete_carrier", id: order.id },
-                        { method: "POST" },
-                      );
-                    }
-                  }}
+                  onClick={() => setConfirmDelete(true)}
                 >
                   Delete parcel
                 </s-button>
@@ -431,6 +422,22 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           </s-box>
         </s-grid>
       </div>
+
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete parcel from delivery company?"
+        message={`Cancel and delete tracking ${order.trackingNumber} from ${order.carrier || "the delivery company"}?`}
+        confirmLabel="Delete parcel"
+        destructive
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          opFetcher.submit(
+            { intent: "delete_carrier", id: order.id },
+            { method: "POST" },
+          );
+        }}
+      />
     </div>
   );
 }
