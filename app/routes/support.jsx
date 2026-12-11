@@ -1,3 +1,8 @@
+import { useLoaderData } from "react-router";
+import { supportEmail } from "../lib/support.server";
+
+export const loader = () => ({ email: supportEmail() });
+
 const pageStyle = {
   maxWidth: 760,
   margin: "40px auto",
@@ -9,6 +14,7 @@ const pageStyle = {
 };
 
 export default function Support() {
+  const { email } = useLoaderData();
   return (
     <main style={pageStyle}>
       <h1>COD Form — Merchant Support</h1>
@@ -16,6 +22,18 @@ export default function Support() {
         Need help setting up your Cash-on-Delivery form, shipping prices, or
         Ecotrack delivery company connection?
       </p>
+
+      <h2>Contact us</h2>
+      {email ? (
+        <p>
+          Email <a href={`mailto:${email}`}>{email}</a>. We answer within one
+          business day. Please include your store address
+          (your-store.myshopify.com) and, for an order problem, the order
+          number.
+        </p>
+      ) : (
+        <p>Contact details are being set up.</p>
+      )}
 
       <h2>Quick Setup Checklist</h2>
       <ol>
@@ -36,6 +54,15 @@ export default function Support() {
           and save.
         </li>
       </ol>
+
+      <h2>Marketing pixels</h2>
+      <p>
+        Open <strong>Pixels</strong> in the app, pick Meta, TikTok or Snapchat,
+        paste your Pixel ID and save. Add the Conversions API access token too,
+        so orders are also reported from our server (they are then counted
+        even with ad blockers). To check it, add the test code from your
+        platform&apos;s Test events page and click <strong>Send test</strong>.
+      </p>
 
       <h2>Orders &amp; Delivery</h2>
       <p>

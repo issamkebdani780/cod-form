@@ -18,6 +18,11 @@ export const ORDER_STATUS_MAP = Object.fromEntries(
 
 export const VALID_ORDER_STATUSES = ORDER_STATUSES.map((s) => s.value);
 
+// customers/redact (GDPR) replaces the buyer's name with this; such an order
+// must never get its personal data back from the delivery company's sync
+export const REDACTED_CUSTOMER_NAME = "Redacted";
+export const REDACTED_PHONE = "0000000000";
+
 // statuses the merchant can pick by hand (upload_to_delivery is reached by
 // uploading the order, and only from "confirmed")
 export const MANUAL_ORDER_STATUSES = ["new", "confirmed", "no_answer", "cancelled"];

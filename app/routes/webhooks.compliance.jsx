@@ -1,5 +1,6 @@
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { REDACTED_CUSTOMER_NAME, REDACTED_PHONE } from "../lib/orders";
 
 function extractUploadTokens(orders) {
   const tokens = [];
@@ -52,10 +53,13 @@ export const action = async ({ request }) => {
         prisma.codOrder.updateMany({
           where: { shop, shopifyOrderId: { in: orderGids } },
           data: {
-            customerName: "Redacted",
-            phone: "0000000000",
+            customerName: REDACTED_CUSTOMER_NAME,
+            phone: REDACTED_PHONE,
+            // second number written back by the delivery company's sync
+            phone2: "",
             address: "",
             note: "",
+            // holds the ad cookies, IP address and browser of the buyer
             attribution: "",
           },
         }),

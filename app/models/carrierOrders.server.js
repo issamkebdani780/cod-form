@@ -4,6 +4,7 @@ import { carrierProductLabel } from "../carriers/ecotrack.server";
 import {
   FINAL_CARRIER_STATUSES,
   normalizeStatusKey,
+  REDACTED_CUSTOMER_NAME,
   shopifyEventForCarrierStatus,
 } from "../lib/orders";
 import { decryptSecret } from "./crypto.server";
@@ -666,6 +667,14 @@ export function parcelChangesFor(order, row, info = null) {
   }
 
   if (!order.labelPrinted && labelPrintedFromCarrier(row, info)) changes.labelPrinted = true;
+
+  // a redacted buyer stays redacted: the company still has the parcel's
+  // contact details, but they must not come back into our records
+  if (order.customerName === REDACTED_CUSTOMER_NAME) {
+    for (const key of ["customerName", "phone", "phone2", "address", "note"]) {
+      delete changes[key];
+    }
+  }
 
   return Object.keys(changes).length > 0 ? changes : null;
 }
