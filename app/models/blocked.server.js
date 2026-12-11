@@ -38,8 +38,8 @@ export async function listBlocked({ shop, q = "", type = "" }) {
   const query = String(q || "").trim();
   if (query) {
     where.OR = [
-      { value: { contains: query } },
-      { reason: { contains: query } },
+      { value: { contains: query, mode: "insensitive" } },
+      { reason: { contains: query, mode: "insensitive" } },
     ];
   }
 

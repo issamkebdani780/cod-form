@@ -27,7 +27,7 @@ export default function App() {
   return (
     <div className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>COD Form for Shopify</h1>
+        <h1 className={styles.heading}>CODTrack — COD Form for Shopify</h1>
         <p className={styles.text}>
           Add a fast cash-on-delivery order form to your product pages with
           Algerian wilaya/commune shipping rates and Ecotrack carrier sync.

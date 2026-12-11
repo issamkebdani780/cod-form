@@ -1,3 +1,15 @@
-.cache
-build
 node_modules
+.git
+.gitignore
+.env
+.env.*
+.shopify
+.react-router
+build
+prisma/dev.sqlite
+prisma/dev.sqlite-journal
+*.sqlite
+*.log
+.DS_Store
+tests
+extensions

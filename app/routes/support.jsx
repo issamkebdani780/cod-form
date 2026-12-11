@@ -1,75 +1,90 @@
-import { useLoaderData } from "react-router";
-import { supportEmail } from "../lib/support.server";
-
-export const loader = () => ({ email: supportEmail() });
-
 const pageStyle = {
   maxWidth: 760,
   margin: "40px auto",
   padding: "0 20px 60px",
   fontFamily:
     'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-  lineHeight: 1.6,
+  lineHeight: 1.65,
   color: "#1f2937",
 };
 
+const cardStyle = {
+  background: "#f9fafb",
+  border: "1px solid #e5e7eb",
+  borderRadius: 12,
+  padding: "16px 20px",
+  margin: "20px 0",
+};
+
+const SUPPORT_EMAIL = "kebdaniissam780@gmail.com";
+
 export default function Support() {
-  const { email } = useLoaderData();
   return (
     <main style={pageStyle}>
-      <h1>COD Form — Merchant Support</h1>
+      <h1>CODTrack — Merchant Support</h1>
       <p>
-        Need help setting up your Cash-on-Delivery form, shipping prices, or
-        Ecotrack delivery company connection?
+        Need help setting up your Cash-on-Delivery form, 58-wilaya shipping
+        rates, Smart Offers &amp; Upsells, Marketing Pixels/CAPI, or Ecotrack
+        delivery integration? We are here to help.
       </p>
 
-      <h2>Contact us</h2>
-      {email ? (
-        <p>
-          Email <a href={`mailto:${email}`}>{email}</a>. We answer within one
-          business day. Please include your store address
-          (your-store.myshopify.com) and, for an order problem, the order
-          number.
+      <div style={cardStyle}>
+        <h2 style={{ marginTop: 0, fontSize: 18 }}>Contact Support</h2>
+        <p style={{ margin: "6px 0" }}>
+          Email:{" "}
+          <a
+            href={`mailto:${SUPPORT_EMAIL}?subject=CODTrack%20Support`}
+            style={{ color: "#059669", fontWeight: 600 }}
+          >
+            {SUPPORT_EMAIL}
+          </a>
         </p>
-      ) : (
-        <p>Contact details are being set up.</p>
-      )}
+        <p style={{ margin: "6px 0 0", fontSize: 14, color: "#6b7280" }}>
+          We typically respond within 24 hours. Please include your Shopify
+          store domain (<code>your-store.myshopify.com</code>) so we can assist
+          you faster.
+        </p>
+      </div>
 
       <h2>Quick Setup Checklist</h2>
       <ol>
         <li>
           <strong>Shipping &amp; delivery:</strong> Connect your Ecotrack
-          delivery company (such as DHD) with your API token, or configure the
-          built-in Algerian wilaya prices directly.
+          delivery company (such as DHD, Anderson, Kazitour, or any custom
+          Ecotrack domain) with your API token, or configure the built-in
+          58-wilaya Algerian rates directly.
         </li>
         <li>
-          <strong>Form builder:</strong> Customize your form fields, design, and
-          thank-you settings, then click <strong>Save</strong> to publish to
-          your storefront.
+          <strong>Form builder:</strong> Customize your fields, language (Arabic
+          RTL, French, or English), styling presets, and thank-you message, then
+          click <strong>Save &amp; Publish</strong>.
+        </li>
+        <li>
+          <strong>Smart offers &amp; upsells (optional):</strong> Enable
+          Quantity Breaks, 1-Click In-Form Upsell, or Promo Codes and choose
+          their exact position in your form.
+        </li>
+        <li>
+          <strong>Pixels &amp; tracking (optional):</strong> Add your Meta,
+          TikTok, or Snapchat Pixel ID and Conversions API token for accurate
+          deduplicated Purchase tracking.
         </li>
         <li>
           <strong>Theme editor:</strong> Open{" "}
           <em>Online Store &rarr; Themes &rarr; Customize</em>, navigate to a
-          Product page, click <strong>Add block &rarr; Apps &rarr; COD Form</strong>,
-          and save.
+          Product page, click{" "}
+          <strong>Add block &rarr; Apps &rarr; COD Form</strong>, and save.
         </li>
       </ol>
-
-      <h2>Marketing pixels</h2>
-      <p>
-        Open <strong>Pixels</strong> in the app, pick Meta, TikTok or Snapchat,
-        paste your Pixel ID and save. Add the Conversions API access token too,
-        so orders are also reported from our server (they are then counted
-        even with ad blockers). To check it, add the test code from your
-        platform&apos;s Test events page and click <strong>Send test</strong>.
-      </p>
 
       <h2>Orders &amp; Delivery</h2>
       <p>
         Orders submitted through the form appear in both your Shopify Admin{" "}
-        <strong>Orders</strong> and the app&apos;s <strong>Orders</strong> page.
-        Confirm an order, then select <strong>Upload to delivery</strong> to
-        create the parcel and print its PDF label.
+        <strong>Orders</strong> and CODTrack&apos;s <strong>Orders</strong>{" "}
+        page. Confirm orders, upload them individually or in bulk to your
+        delivery company, print merged PDF shipping labels, and let CODTrack
+        automatically sync parcel statuses and mark delivered orders as paid in
+        Shopify.
       </p>
 
       <p style={{ marginTop: 32, fontSize: 14, color: "#6b7280" }}>

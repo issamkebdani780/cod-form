@@ -681,19 +681,18 @@ export async function listOrders({
   const query = String(q || "").trim().slice(0, 100);
   if (query) {
     const digits = query.replace(/\D/g, "");
-    // Note: with PostgreSQL, add mode: "insensitive" to contains filters.
     const or = [
-      { orderName: { contains: query } },
-      { customerName: { contains: query } },
-      { phone: { contains: query } },
-      { commune: { contains: query } },
-      { wilayaName: { contains: query } },
-      { productTitle: { contains: query } },
-      { trackingNumber: { contains: query } },
-      { upsellTitle: { contains: query } },
+      { orderName: { contains: query, mode: "insensitive" } },
+      { customerName: { contains: query, mode: "insensitive" } },
+      { phone: { contains: query, mode: "insensitive" } },
+      { commune: { contains: query, mode: "insensitive" } },
+      { wilayaName: { contains: query, mode: "insensitive" } },
+      { productTitle: { contains: query, mode: "insensitive" } },
+      { trackingNumber: { contains: query, mode: "insensitive" } },
+      { upsellTitle: { contains: query, mode: "insensitive" } },
     ];
     if (digits && digits !== query) {
-      or.push({ phone: { contains: digits } });
+      or.push({ phone: { contains: digits, mode: "insensitive" } });
     }
     where.OR = or;
   }
