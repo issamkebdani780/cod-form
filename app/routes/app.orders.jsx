@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   useFetcher,
   useLoaderData,
+  useRevalidator,
   useRouteError,
   useSearchParams,
 } from "react-router";
@@ -27,24 +28,28 @@ import {
   getCarrierOrderDetails,
   syncCarrierOrderStatuses,
   syncCarrierStatusesIfStale,
-  updateCarrierOrder,
   uploadConfirmedOrdersBulk,
   uploadOrderToCarrier,
   validCarrierOrder,
+  validCarrierOrdersBulk,
   validCarrierReturn,
+  validCarrierReturnsBulk,
 } from "../models/carrierOrders.server";
 import {
+  CARRIER_STATUS_GROUPS,
   DELIVERY_TYPE_LABELS,
   MANUAL_ORDER_STATUSES,
   ORDER_STATUSES,
   ORDER_STATUS_MAP,
+  canConfirmCarrierReturn,
   extractOrderOffers,
   formatCarrierStatus,
 } from "../lib/orders";
 import { CarrierDetailsModal } from "../components/orders/CarrierDetailsModal";
 import { EditOrderModal } from "../components/orders/EditOrderModal";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { PSearchField, PSelect } from "../components/PolarisControls";
+import { PCheckbox, PSearchField, PSelect } from "../components/PolarisControls";
+import { openPdf } from "../lib/openPdf";
 
 const PAGE_SIZE = 25;
 
@@ -135,6 +140,7 @@ export const loader = async ({ request }) => {
   const status = url.searchParams.get("status") || "";
   const wilaya = Number(url.searchParams.get("wilaya")) || 0;
   const delivery = url.searchParams.get("delivery") || "";
+  const carrier = url.searchParams.get("carrier") || "";
   const page = Math.max(
     1,
     parseInt(url.searchParams.get("page") || "1", 10) || 1,
@@ -154,6 +160,7 @@ export const loader = async ({ request }) => {
         status,
         wilayaCode: wilaya,
         deliveryType: delivery,
+        carrierGroup: carrier,
         page,
         pageSize: PAGE_SIZE,
       }),
@@ -208,6 +215,9 @@ export const loader = async ({ request }) => {
       carrierStatus: o.carrierStatus,
       carrierValidated: o.carrierValidated,
       labelPrinted: o.labelPrinted,
+      phone2: o.phone2,
+      carrierPaid: o.carrierPaid,
+      carrierLastEvent: o.carrierLastEvent,
     })),
     totalCount: listResult.totalCount,
     statusCounts: listResult.statusCounts,
@@ -217,7 +227,7 @@ export const loader = async ({ request }) => {
     currencyCode,
     carrierName: carrierSummary?.name || "",
     carrierConnected: Boolean(carrierSummary),
-    filters: { q, status, wilaya, delivery },
+    filters: { q, status, wilaya, delivery, carrier },
   };
 };
 
@@ -226,6 +236,10 @@ export const action = async ({ request }) => {
   const form = await request.formData();
   const intent = String(form.get("intent") || "");
   const id = String(form.get("id") || "");
+  const ids = String(form.get("ids") || "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
 
   if (intent === "status") {
     const status = String(form.get("status") || "");
@@ -299,13 +313,17 @@ export const action = async ({ request }) => {
       admin,
       shop: session.shop,
       orderId: id || null,
+      orderIds: ids.length > 0 ? ids : null,
     });
     if (!res.ok) return { ok: false, error: res.error };
     return {
       ok: true,
-      message: res.updated
-        ? `Synced ${res.updated} shipment(s)`
-        : res.message || "Delivery statuses are up to date",
+      refreshDetails: Boolean(id),
+      message:
+        res.updated || res.detailsUpdated || res.markedPaid
+          ? `Synced: ${res.updated || 0} status change(s), ${res.detailsUpdated || 0} order(s) with new details` +
+            (res.markedPaid ? `, ${res.markedPaid} order(s) marked as paid in Shopify` : "")
+          : res.message || "Delivery statuses are up to date",
     };
   }
 
@@ -326,25 +344,31 @@ export const action = async ({ request }) => {
     return { ok: true, message };
   }
 
-  if (intent === "update_carrier") {
-    const res = await updateCarrierOrder({
+  if (intent === "valid_carrier_bulk") {
+    const res = await validCarrierOrdersBulk({
+      admin,
       shop: session.shop,
-      orderId: id,
-      patch: {
-        customerName: String(form.get("customerName") || ""),
-        phone: String(form.get("phone") || ""),
-        address: String(form.get("address") || ""),
-        commune: String(form.get("commune") || ""),
-        wilayaCode: String(form.get("wilayaCode") || ""),
-        wilayaName: String(form.get("wilayaName") || ""),
-        total: String(form.get("total") || ""),
-        productTitle: String(form.get("productTitle") || ""),
-        deliveryType: String(form.get("deliveryType") || ""),
-        note: String(form.get("note") || ""),
-      },
+      orderIds: ids,
+      askCollection: form.get("askCollection") === "true",
     });
     if (!res.ok) return { ok: false, error: res.error };
-    return { ok: true, message: res.message || "Order updated in carrier" };
+    return {
+      ok: true,
+      message:
+        res.failed > 0
+          ? `Shipped ${res.sent} parcel(s), ${res.failed} failed: ${res.error}`
+          : `Shipped ${res.sent} parcel(s)`,
+    };
+  }
+
+  if (intent === "valid_return_bulk") {
+    const res = await validCarrierReturnsBulk({
+      admin,
+      shop: session.shop,
+      orderIds: ids,
+    });
+    if (!res.ok) return { ok: false, error: res.error };
+    return { ok: true, message: res.message };
   }
 
   if (intent === "delete_carrier") {
@@ -371,13 +395,13 @@ export const action = async ({ request }) => {
   if (intent === "ask_return") {
     const res = await askCarrierReturn({ shop: session.shop, orderId: id });
     if (!res.ok) return { ok: false, error: res.error };
-    return { ok: true, message: res.message };
+    return { ok: true, refreshDetails: true, message: res.message };
   }
 
   if (intent === "valid_return") {
     const res = await validCarrierReturn({ shop: session.shop, orderId: id });
     if (!res.ok) return { ok: false, error: res.error };
-    return { ok: true, message: res.message };
+    return { ok: true, refreshDetails: true, message: res.message };
   }
 
   if (intent === "delete_order") {
@@ -495,6 +519,24 @@ export default function OrdersPage() {
   const selectedLabelIds = selectedOrders
     .filter((o) => Boolean(o.trackingNumber))
     .map((o) => o.id);
+  const selectedShipIds = selectedOrders
+    .filter((o) => o.trackingNumber && !o.carrierValidated)
+    .map((o) => o.id);
+  const selectedReturnIds = selectedOrders
+    .filter((o) => o.trackingNumber && canConfirmCarrierReturn(o.carrierStatus))
+    .map((o) => o.id);
+  const [bulkAskCollection, setBulkAskCollection] = useState(false);
+  const revalidator = useRevalidator();
+
+  // labels are fetched by the page (with the Shopify session), see openPdf
+  const printLabels = (url) =>
+    openPdf(url, {
+      onError: (message) => shopify.toast.show(message, { isError: true }),
+      onDone: (warnings) => {
+        if (warnings) shopify.toast.show(warnings, { isError: true });
+        revalidator.revalidate(); // shows the "Printed" badge
+      },
+    });
 
   const allSelected =
     orders.length > 0 && selectedIds.length === orders.length;
@@ -540,7 +582,7 @@ export default function OrdersPage() {
           bulkFetcher.submit({ intent: "sync_carrier" }, { method: "POST" })
         }
       >
-        Sync carrier statuses
+        Sync with delivery company
       </s-button>
 
       {!carrierConnected && (
@@ -582,7 +624,7 @@ export default function OrdersPage() {
 
         {/* Search & filters */}
         <s-grid
-          gridTemplateColumns="minmax(220px, 2fr) minmax(160px, 1fr) minmax(150px, 1fr) auto"
+          gridTemplateColumns="minmax(220px, 2fr) minmax(150px, 1fr) minmax(140px, 1fr) minmax(150px, 1fr) auto"
           gap="small"
           alignItems="end"
         >
@@ -626,6 +668,20 @@ export default function OrdersPage() {
             <s-option value="desk">Stop desk</s-option>
           </PSelect>
 
+          <PSelect
+            label="Delivery status"
+            labelAccessibilityVisibility="exclusive"
+            value={filters.carrier}
+            onChange={(val) => setFilter({ carrier: val })}
+          >
+            <s-option value="">All delivery statuses</s-option>
+            {CARRIER_STATUS_GROUPS.map((g) => (
+              <s-option key={g.value} value={g.value}>
+                {g.label}
+              </s-option>
+            ))}
+          </PSelect>
+
           <s-stack direction="inline" gap="small-200">
             <s-button
               variant="secondary"
@@ -633,7 +689,7 @@ export default function OrdersPage() {
             >
               Apply
             </s-button>
-            {(filters.q || filters.status || filters.wilaya || filters.delivery) && (
+            {(filters.q || filters.status || filters.wilaya || filters.delivery || filters.carrier) && (
               <s-button
                 variant="tertiary"
                 onClick={() => {
@@ -648,13 +704,14 @@ export default function OrdersPage() {
         </s-grid>
 
         {/* Contextual bulk selection bar */}
+        {/* s-box has no margin props: the wrapper gives the spacing */}
         {selectedIds.length > 0 && (
+          <div style={{ marginBlockStart: 16 }}>
           <s-box
             padding="small-100"
             border="base"
             borderRadius="base"
             background="subdued"
-            marginBlockStart="base"
           >
             <s-stack
               direction="inline"
@@ -686,10 +743,66 @@ export default function OrdersPage() {
                 {selectedLabelIds.length > 0 && carrierConnected && (
                   <s-button
                     variant="secondary"
-                    href={`/app/orders/labels?ids=${encodeURIComponent(selectedLabelIds.join(","))}`}
-                    target="_blank"
+                    onClick={() =>
+                      printLabels(
+                        `/app/orders/labels?ids=${encodeURIComponent(selectedLabelIds.join(","))}`,
+                      )
+                    }
                   >
                     Print combined PDF labels ({selectedLabelIds.length})
+                  </s-button>
+                )}
+                {selectedShipIds.length > 0 && carrierConnected && (
+                  <>
+                    <s-button
+                      variant="secondary"
+                      disabled={bulkBusy || undefined}
+                      onClick={() =>
+                        bulkFetcher.submit(
+                          {
+                            intent: "valid_carrier_bulk",
+                            ids: selectedShipIds.join(","),
+                            askCollection: String(bulkAskCollection),
+                          },
+                          { method: "POST" },
+                        )
+                      }
+                    >
+                      Validate &amp; ship ({selectedShipIds.length})
+                    </s-button>
+                    <PCheckbox
+                      label="Request pickup"
+                      checked={bulkAskCollection}
+                      onChange={(checked) => setBulkAskCollection(checked)}
+                    />
+                  </>
+                )}
+                {selectedLabelIds.length > 0 && carrierConnected && (
+                  <s-button
+                    variant="secondary"
+                    disabled={bulkBusy || undefined}
+                    onClick={() =>
+                      bulkFetcher.submit(
+                        { intent: "sync_carrier", ids: selectedLabelIds.join(",") },
+                        { method: "POST" },
+                      )
+                    }
+                  >
+                    Refresh statuses ({selectedLabelIds.length})
+                  </s-button>
+                )}
+                {selectedReturnIds.length > 0 && carrierConnected && (
+                  <s-button
+                    variant="secondary"
+                    disabled={bulkBusy || undefined}
+                    onClick={() =>
+                      bulkFetcher.submit(
+                        { intent: "valid_return_bulk", ids: selectedReturnIds.join(",") },
+                        { method: "POST" },
+                      )
+                    }
+                  >
+                    Confirm returns received ({selectedReturnIds.length})
                   </s-button>
                 )}
                 <s-button
@@ -701,6 +814,7 @@ export default function OrdersPage() {
               </s-stack>
             </s-stack>
           </s-box>
+          </div>
         )}
 
         {/* Orders index table */}
@@ -802,7 +916,7 @@ export default function OrdersPage() {
                           <s-text fontWeight="semibold">
                             {order.orderName}
                           </s-text>
-                          <s-text tone="subdued" fontSize="small">
+                          <s-text color="subdued" fontSize="small">
                             {order.createdAt}
                           </s-text>
                         </div>
@@ -834,7 +948,7 @@ export default function OrdersPage() {
                               {order.phone}
                             </a>
                           ) : (
-                            <s-text tone="subdued" fontSize="small">
+                            <s-text color="subdued" fontSize="small">
                               {order.phone || "—"}
                             </s-text>
                           )}
@@ -853,7 +967,7 @@ export default function OrdersPage() {
                             {String(order.wilayaCode).padStart(2, "0")}{" "}
                             {order.wilayaName}
                           </s-text>
-                          <s-text tone="subdued" fontSize="small">
+                          <s-text color="subdued" fontSize="small">
                             {order.commune} ·{" "}
                             {DELIVERY_TYPE_LABELS[order.deliveryType] ||
                               order.deliveryType}
@@ -874,7 +988,7 @@ export default function OrdersPage() {
                             {order.productTitle} ×{order.quantity}
                           </s-text>
                           {order.variantTitle && (
-                            <s-text tone="subdued" fontSize="small">
+                            <s-text color="subdued" fontSize="small">
                               {order.variantTitle}
                             </s-text>
                           )}
@@ -938,7 +1052,7 @@ export default function OrdersPage() {
                             </div>
                           )}
                           {order.note && (
-                            <s-text tone="subdued" fontSize="small">
+                            <s-text color="subdued" fontSize="small">
                               Note: {order.note.slice(0, 48)}
                             </s-text>
                           )}
@@ -1052,7 +1166,26 @@ export default function OrdersPage() {
                               {order.labelPrinted && (
                                 <s-badge tone="neutral">Printed</s-badge>
                               )}
+                              {/* payment_id: in a payment slip (the status says when it is paid) */}
+                              {order.carrierPaid &&
+                                !["paye", "paye_et_archive"].includes(order.carrierStatus) && (
+                                  <s-badge tone="success">In payment</s-badge>
+                                )}
                             </div>
+                            {order.carrierLastEvent && (
+                              <div
+                                title={order.carrierLastEvent}
+                                style={{
+                                  maxWidth: 220,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                <s-text color="subdued" fontSize="small">
+                                  {order.carrierLastEvent}
+                                </s-text>
+                              </div>
+                            )}
                           </div>
                         ) : order.status === "confirmed" && carrierConnected ? (
                           <s-button
@@ -1071,7 +1204,7 @@ export default function OrdersPage() {
                             Upload
                           </s-button>
                         ) : (
-                          <s-text tone="subdued" fontSize="small">
+                          <s-text color="subdued" fontSize="small">
                             —
                           </s-text>
                         )}
@@ -1097,8 +1230,9 @@ export default function OrdersPage() {
                               </s-button>
                               <s-button
                                 variant="tertiary"
-                                href={`/app/orders/${order.id}/label`}
-                                target="_blank"
+                                onClick={() =>
+                                  printLabels(`/app/orders/${order.id}/label`)
+                                }
                               >
                                 Label
                               </s-button>

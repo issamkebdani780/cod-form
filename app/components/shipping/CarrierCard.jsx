@@ -154,7 +154,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
             >
               <s-stack direction="block" gap="small-200">
                 <s-stack direction="inline" gap="small" alignItems="center">
-                  <s-heading fontSize="medium">{carrier.name}</s-heading>
+                  <s-heading fontSize="base">{carrier.name}</s-heading>
                   <s-badge
                     tone={carrier.status === "connected" ? "success" : "critical"}
                   >
@@ -166,7 +166,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                     {carrier.provider || "ecotrack"}
                   </s-badge>
                 </s-stack>
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   {carrier.host} · Token ending in ••••{carrier.tokenHint} · Last
                   sync:{" "}
                   {carrier.lastSyncAt
@@ -234,11 +234,11 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                 border="base"
                 borderRadius="base"
               >
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   {stat.label}
                 </s-text>
                 <div>
-                  <s-text fontweight="semibold">{stat.value}</s-text>
+                  <s-text fontWeight="semibold">{stat.value}</s-text>
                 </div>
               </s-box>
             ))}

@@ -1,6 +1,10 @@
 import { authenticate } from "../shopify.server";
 import { createCodOrder, OrderError } from "../models/order.server";
-import { checkRateLimit } from "../lib/rateLimit.server";
+import {
+  checkRateLimit,
+  clientIp,
+  rateLimitedResponse as rateLimited,
+} from "../lib/rateLimit.server";
 
 // Storefront URL:  https://<shop>/apps/cod/submit
 // Shopify forwards it to: <app proxy url>/submit  (this route), signed by Shopify.
@@ -11,11 +15,8 @@ export const loader = async ({ request }) => {
   return Response.json({ ok: true, message: "COD app proxy is working" });
 };
 
-function clientIp(request) {
-  // best effort: the first address in X-Forwarded-For
-  const header = request.headers.get("x-forwarded-for") || "";
-  return header.split(",")[0].trim() || null;
-}
+// The IP is only a hint (see clientIp): the per-IP limit is keyed with the
+// browser's user agent too, and the phone number gets its own limit.
 
 export const action = async ({ request }) => {
   // verifies Shopify's signature, so only real storefront requests get through
@@ -26,27 +27,18 @@ export const action = async ({ request }) => {
   }
 
   const ip = clientIp(request);
+  const userAgent = request.headers.get("user-agent") || "";
   const shopRate = checkRateLimit(`shop:${session.shop}`, {
     limit: 120,
     windowMs: 60_000,
   });
-  if (!shopRate.ok) {
-    return Response.json(
-      { ok: false, error: "rate_limited" },
-      { status: 429, headers: { "Retry-After": String(shopRate.retryAfterSec) } },
-    );
-  }
+  if (!shopRate.ok) return rateLimited(shopRate);
   if (ip) {
-    const ipRate = checkRateLimit(`ip:${session.shop}:${ip}`, {
+    const ipRate = checkRateLimit(`ip:${session.shop}:${ip}:${userAgent}`, {
       limit: 6,
       windowMs: 60_000,
     });
-    if (!ipRate.ok) {
-      return Response.json(
-        { ok: false, error: "rate_limited" },
-        { status: 429, headers: { "Retry-After": String(ipRate.retryAfterSec) } },
-      );
-    }
+    if (!ipRate.ok) return rateLimited(ipRate);
   }
 
   let input;
@@ -55,6 +47,18 @@ export const action = async ({ request }) => {
   } catch {
     return Response.json({ ok: false, error: "invalid" }, { status: 400 });
   }
+  if (!input || typeof input !== "object") {
+    return Response.json({ ok: false, error: "invalid" }, { status: 400 });
+  }
+
+  const phoneDigits = String(input.phone || "").replace(/\D/g, "").slice(-9);
+  if (phoneDigits) {
+    const phoneRate = checkRateLimit(`phone:${session.shop}:${phoneDigits}`, {
+      limit: 3,
+      windowMs: 60_000,
+    });
+    if (!phoneRate.ok) return rateLimited(phoneRate);
+  }
 
   try {
     const result = await createCodOrder({
@@ -62,7 +66,7 @@ export const action = async ({ request }) => {
       shop: session.shop,
       input,
       ip,
-      userAgent: request.headers.get("user-agent") || "",
+      userAgent,
     });
     return Response.json({
       ok: true,

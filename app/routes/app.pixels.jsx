@@ -287,14 +287,14 @@ export default function PixelsPage() {
                     justifyContent="space-between"
                     alignItems="center"
                   >
-                    <s-text fontweight="semibold">
+                    <s-text fontWeight="semibold">
                       {PLATFORM_META[key].short}
                     </s-text>
                     <s-badge tone={active.length > 0 ? "success" : "neutral"}>
                       {active.length} active
                     </s-badge>
                   </s-stack>
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     {capiCount > 0
                       ? `${capiCount} with Server CAPI enabled`
                       : active.length > 0
@@ -405,7 +405,7 @@ export default function PixelsPage() {
               background="subdued"
             >
               <s-stack direction="block" gap="small-200">
-                <s-text fontweight="semibold" fontSize="small">
+                <s-text fontWeight="semibold" fontSize="small">
                   Events to track
                 </s-text>
                 <s-stack direction="inline" gap="base">
@@ -505,10 +505,10 @@ export default function PixelsPage() {
                         <s-badge tone="info">
                           {PLATFORM_META[p.platform]?.short || p.platform}
                         </s-badge>
-                        <s-text fontweight="semibold">{p.pixelId}</s-text>
+                        <s-text fontWeight="semibold">{p.pixelId}</s-text>
                       </s-stack>
                       {p.label && (
-                        <s-text tone="subdued" fontSize="small">
+                        <s-text color="subdued" fontSize="small">
                           {p.label}
                         </s-text>
                       )}
@@ -521,7 +521,7 @@ export default function PixelsPage() {
                         {p.hasCapi ? "Browser + Server CAPI" : "Browser only"}
                       </s-badge>
                       {p.hasCapi && p.tokenHint && (
-                        <s-text tone="subdued" fontSize="small">
+                        <s-text color="subdued" fontSize="small">
                           Token ••••{p.tokenHint}
                           {p.testEventCode ? ` · Test: ${p.testEventCode}` : ""}
                         </s-text>

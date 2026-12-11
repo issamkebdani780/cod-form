@@ -48,6 +48,20 @@ export function checkRateLimit(key, { limit = 10, windowMs = 60_000 } = {}) {
   };
 }
 
+// Shopify documents X-Forwarded-For on app proxy requests as the shopper's IP,
+// but it has at times carried a Shopify server IP instead, so treat it as a hint.
+export function clientIp(request) {
+  const header = request.headers.get("x-forwarded-for") || "";
+  return header.split(",")[0].trim() || null;
+}
+
+export function rateLimitedResponse(result) {
+  return Response.json(
+    { ok: false, error: "rate_limited" },
+    { status: 429, headers: { "Retry-After": String(result.retryAfterSec) } },
+  );
+}
+
 export function resetRateLimitStore() {
   buckets.clear();
 }

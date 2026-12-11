@@ -74,7 +74,7 @@ export function ConfirmModal({
             justifyContent: "space-between",
           }}
         >
-          <s-heading fontSize="medium">{title}</s-heading>
+          <s-heading fontSize="base">{title}</s-heading>
           <s-button variant="tertiary" onClick={onCancel}>
             ✕
           </s-button>

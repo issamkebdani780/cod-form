@@ -24,8 +24,9 @@ export default function Auth() {
   const [shop, setShop] = useState("");
   const { errors } = actionData || loaderData;
 
+  // the login page runs outside Shopify admin: no API key, Polaris only
   return (
-    <AppProvider embedded={false}>
+    <AppProvider apiKey="">
       <s-page>
         <Form method="post">
           <s-section heading="Log in">

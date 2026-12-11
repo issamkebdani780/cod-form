@@ -137,6 +137,7 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
   const shippingFee = tierCalc.freeShipping ? 0 : baseShippingFee;
   const total = tierCalc.net + upsellCharge + shippingFee;
 
+  /** @type {import("react").CSSProperties} */
   const fieldStyle = {
     width: "100%",
     height: d.fieldHeight || 48,
@@ -149,6 +150,7 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
     fontSize: 14,
   };
 
+  /** @type {import("react").CSSProperties} */
   const cardStyle = {
     background: hexToRgba(d.bg || "#ffffff", d.bgOpacity ?? 100),
     color: textColor,

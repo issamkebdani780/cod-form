@@ -16,6 +16,7 @@ export default function App() {
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
+        {/* @ts-expect-error rel="home" marks the App Bridge nav home link; it is missing from the Polaris types */}
         <s-link href="/app" rel="home">Home</s-link>
         <s-link href="/app/builder">Form builder</s-link>
         <s-link href="/app/offers">Smart offers &amp; upsells</s-link>

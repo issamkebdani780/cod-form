@@ -168,6 +168,65 @@ export async function saveOfferSettings(shop, payload) {
   return normalized;
 }
 
+function sameVariant(a, b) {
+  const digits = (v) => String(v || "").replace(/\D/g, "");
+  return Boolean(digits(a)) && digits(a) === digits(b);
+}
+
+/**
+ * Reads the upsell variant's live price from Shopify, so the price shown in the
+ * form is the one the order will charge (createCodOrder uses the live price).
+ * Returns the payload with upsell.originalPrice updated.
+ */
+export async function withLiveUpsellPrice(admin, payload) {
+  const variantId = payload?.upsell?.variantId;
+  if (!variantId) return payload;
+  const gid = String(variantId).startsWith("gid://")
+    ? variantId
+    : `gid://shopify/ProductVariant/${String(variantId).replace(/\D/g, "")}`;
+  const response = await admin.graphql(
+    `#graphql
+    query CodUpsellPrice($id: ID!) {
+      productVariant(id: $id) {
+        price
+      }
+    }`,
+    { variables: { id: gid } },
+  );
+  const json = await response.json();
+  const price = json.data?.productVariant?.price;
+  if (price === undefined || price === null) return payload;
+  return {
+    ...payload,
+    upsell: { ...payload.upsell, originalPrice: Number(price) || 0 },
+  };
+}
+
+/**
+ * products/update webhook: when the upsell variant's price changed, store the
+ * new price. Returns the new offers when they changed (to republish), else null.
+ */
+export async function syncUpsellPriceFromProduct(shop, product) {
+  const row = await prisma.offerSettings.findUnique({ where: { shop } });
+  if (!row) return null;
+  const offers = normalizeOffers(row);
+  if (!offers.upsell.variantId) return null;
+
+  const variant = (Array.isArray(product?.variants) ? product.variants : []).find(
+    (v) => sameVariant(v.admin_graphql_api_id || v.id, offers.upsell.variantId),
+  );
+  if (!variant) return null;
+
+  const price = Number(variant.price);
+  if (!Number.isFinite(price) || price === offers.upsell.originalPrice) {
+    return null;
+  }
+  return saveOfferSettings(shop, {
+    ...offers,
+    upsell: { ...offers.upsell, originalPrice: price },
+  });
+}
+
 // Public projection published to app.metafields.cod.offers
 export function toPublicOffers(offers) {
   const activePromos = (offers.promos?.codes || []).filter((c) => c.enabled);
@@ -186,6 +245,8 @@ export function toPublicOffers(offers) {
     upsell: upsellReady
       ? offers.upsell
       : { enabled: false },
+    // the codes themselves stay private: the form checks a code through
+    // the app proxy (/apps/cod/promo), never against a list in the page
     promos:
       offers.promos.enabled && activePromos.length > 0
         ? {
@@ -193,8 +254,7 @@ export function toPublicOffers(offers) {
             position: offers.promos.position,
             order: offers.promos.order,
             placeholder: offers.promos.placeholder,
-            codes: activePromos,
           }
-        : { enabled: false, codes: [] },
+        : { enabled: false },
   };
 }

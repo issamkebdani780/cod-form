@@ -58,7 +58,7 @@ function useValueElement(ref, value, onChange, { listenInput = true } = {}) {
   }, [ref, handlerRef, listenInput]);
 }
 
-export function PSwitch({ checked = false, onChange, disabled, ...rest }) {
+export function PSwitch({ checked = false, onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useCheckedElement(ref, checked, onChange);
   return (
@@ -71,7 +71,7 @@ export function PSwitch({ checked = false, onChange, disabled, ...rest }) {
   );
 }
 
-export function PCheckbox({ checked = false, onChange, disabled, ...rest }) {
+export function PCheckbox({ checked = false, onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useCheckedElement(ref, checked, onChange);
   return (
@@ -84,7 +84,7 @@ export function PCheckbox({ checked = false, onChange, disabled, ...rest }) {
   );
 }
 
-export function PSelect({ value = "", onChange, disabled, children, ...rest }) {
+export function PSelect({ value = "", onChange, disabled = false,children, ...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange, { listenInput: false });
   return (
@@ -99,7 +99,7 @@ export function PSelect({ value = "", onChange, disabled, children, ...rest }) {
   );
 }
 
-export function PTextField({ value = "", onChange, disabled, ...rest }) {
+export function PTextField({ value = "", onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange);
   return (
@@ -112,7 +112,7 @@ export function PTextField({ value = "", onChange, disabled, ...rest }) {
   );
 }
 
-export function PNumberField({ value = "", onChange, disabled, ...rest }) {
+export function PNumberField({ value = "", onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange);
   return (
@@ -125,7 +125,7 @@ export function PNumberField({ value = "", onChange, disabled, ...rest }) {
   );
 }
 
-export function PTextArea({ value = "", onChange, disabled, ...rest }) {
+export function PTextArea({ value = "", onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange);
   return (
@@ -138,7 +138,7 @@ export function PTextArea({ value = "", onChange, disabled, ...rest }) {
   );
 }
 
-export function PPasswordField({ value = "", onChange, disabled, ...rest }) {
+export function PPasswordField({ value = "", onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange);
   return (
@@ -151,7 +151,7 @@ export function PPasswordField({ value = "", onChange, disabled, ...rest }) {
   );
 }
 
-export function PUrlField({ value = "", onChange, disabled, ...rest }) {
+export function PUrlField({ value = "", onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange);
   return (
@@ -164,7 +164,7 @@ export function PUrlField({ value = "", onChange, disabled, ...rest }) {
   );
 }
 
-export function PColorField({ value = "#000000", onChange, disabled, ...rest }) {
+export function PColorField({ value = "#000000", onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange);
   return (
@@ -177,7 +177,7 @@ export function PColorField({ value = "#000000", onChange, disabled, ...rest }) 
   );
 }
 
-export function PSearchField({ value = "", onChange, disabled, ...rest }) {
+export function PSearchField({ value = "", onChange, disabled = false,...rest }) {
   const ref = useRef(null);
   useValueElement(ref, value, onChange);
   return (

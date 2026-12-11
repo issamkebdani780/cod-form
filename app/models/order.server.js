@@ -14,6 +14,7 @@ import {
 import {
   MANUAL_ORDER_STATUSES,
   VALID_ORDER_STATUSES,
+  carrierStatusesOfGroup,
 } from "../lib/orders";
 import {
   communeAllowed,
@@ -113,12 +114,31 @@ async function templateFieldsOf(shop) {
   return map;
 }
 
+// Phone numbers with an order being created right now. The duplicate check
+// reads the database before the order is saved, so without this two quick
+// submits could both pass it. (Per process: enough for one server instance.)
+const ordersInFlight = new Set();
+
 /**
  * Validates the form data and creates a pending-payment (COD) order in Shopify.
  * Prices are never taken from the browser: shipping comes from our database
  * and the product price comes from Shopify.
  */
-export async function createCodOrder({
+export async function createCodOrder(args) {
+  const phone = normalizePhone(clean(args.input?.phone, 40));
+  if (!phone) return createCodOrderUnlocked(args);
+
+  const key = `${args.shop}:${phone}`;
+  if (ordersInFlight.has(key)) throw new OrderError("duplicate");
+  ordersInFlight.add(key);
+  try {
+    return await createCodOrderUnlocked(args);
+  } finally {
+    ordersInFlight.delete(key);
+  }
+}
+
+async function createCodOrderUnlocked({
   admin,
   shop,
   input,
@@ -492,7 +512,9 @@ export async function createCodOrder({
   // Shopify's top-level `order.phone` uses strict libphonenumber carrier prefix tables
   // and rejects valid Algerian test or newly allocated 05/07 prefixes. When that happens,
   // retry without top-level `order.phone` while keeping `shippingAddress.phone` & customAttributes.
-  const isPhoneRejection =
+  // If the address phone is rejected too, retry once more without it: the
+  // phone stays in the order's custom attributes and in our own record.
+  const isPhoneRejection = () =>
     !created &&
     userErrors.length > 0 &&
     userErrors.some(
@@ -501,12 +523,23 @@ export async function createCodOrder({
         /phone/i.test(e.message || ""),
     );
 
-  if (isPhoneRejection) {
-    const fallbackOrderInput = { ...orderInput };
-    delete fallbackOrderInput.phone;
-    json = await runOrderCreate(fallbackOrderInput);
+  if (isPhoneRejection()) {
+    const withoutOrderPhone = { ...orderInput };
+    delete withoutOrderPhone.phone;
+    json = await runOrderCreate(withoutOrderPhone);
     created = json.data?.orderCreate?.order;
     userErrors = json.data?.orderCreate?.userErrors ?? [];
+
+    if (isPhoneRejection()) {
+      const withoutAnyPhone = {
+        ...withoutOrderPhone,
+        shippingAddress: { ...withoutOrderPhone.shippingAddress },
+      };
+      delete withoutAnyPhone.shippingAddress.phone;
+      json = await runOrderCreate(withoutAnyPhone);
+      created = json.data?.orderCreate?.order;
+      userErrors = json.data?.orderCreate?.userErrors ?? [];
+    }
   }
 
   if (!created || userErrors.length > 0) {
@@ -615,6 +648,7 @@ export async function listOrders({
   status = "",
   wilayaCode = 0,
   deliveryType = "",
+  carrierGroup = "",
   page = 1,
   pageSize = 25,
 }) {
@@ -634,6 +668,13 @@ export async function listOrders({
 
   if (deliveryType === "home" || deliveryType === "desk") {
     where.deliveryType = deliveryType;
+  }
+
+  // delivery-company status group (parcels only)
+  const carrierStatuses = carrierStatusesOfGroup(carrierGroup);
+  if (carrierStatuses) {
+    where.trackingNumber = { not: "" };
+    where.carrierStatus = { in: carrierStatuses };
   }
 
   const query = String(q || "").trim().slice(0, 100);
@@ -701,7 +742,7 @@ export async function updateOrderStatus({ shop, id, status }) {
   if (existing.trackingNumber) {
     throw new OrderError(
       "status",
-      "Order is already with the delivery company. Use Manage to update or cancel it.",
+      "Order is already with the delivery company. Open Parcel to follow or cancel it.",
     );
   }
   await prisma.codOrder.update({
@@ -1015,6 +1056,13 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
     where: { id: String(id || ""), shop },
   });
   if (!order) return { ok: false, error: "Order not found." };
+  if (order.trackingNumber) {
+    return {
+      ok: false,
+      error:
+        "This order is at the delivery company: change it on their website, or delete the parcel first.",
+    };
+  }
 
   const customerName = clean(input.customerName, 100);
   if (!customerName) return { ok: false, error: "Full name is required." };

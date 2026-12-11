@@ -30,6 +30,7 @@ export function findCarrierPreset(id) {
   return listCarrierPresets().find((c) => c.id === id) || null;
 }
 
+/** @param {{ provider?: string, baseUrl: string, token: string, [key: string]: any }} options */
 export function createCarrierClient({ provider = "ecotrack", baseUrl, token, ...rest }) {
   const entry = PROVIDERS[provider] || PROVIDERS.ecotrack;
   return entry.createClient({ baseUrl, token, ...rest });

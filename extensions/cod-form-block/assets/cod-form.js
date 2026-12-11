@@ -317,9 +317,8 @@
     var upsellCfg = offers.upsell && offers.upsell.enabled && offers.upsell.variantId
       ? offers.upsell
       : null;
-    var promosCfg = offers.promos && offers.promos.enabled && Array.isArray(offers.promos.codes) && offers.promos.codes.length
-      ? offers.promos
-      : null;
+    // codes are checked by the app (/apps/cod/promo), never listed in the page
+    var promosCfg = offers.promos && offers.promos.enabled ? offers.promos : null;
     var rates = shipping && shipping.rates ? shipping.rates : {};
     var hasRates = Object.keys(rates).length > 0;
     var globalHome = false;
@@ -1215,35 +1214,52 @@
               updateTotal();
               return;
             }
-            var found = promosCfg.codes.find(function (c) {
-              return String(c.code || "").toUpperCase() === entered;
-            });
-            if (!found) {
+            function reject(text) {
               state.promoCode = "";
               state.promoApplied = null;
-              promoFeedback.textContent = t.promoInvalid;
+              promoFeedback.textContent = text;
               promoFeedback.className = "cod-promo-feedback is-err";
               updateTotal();
-              return;
             }
-            var v = currentVariant();
-            var currentNet =
-              calcTierPricing(v.price, state.quantity).net +
-              (state.upsellAccepted ? calcUpsellCents().final : 0);
-            if (currentNet < Math.round((Number(found.minSubtotal) || 0) * 100)) {
-              state.promoCode = "";
-              state.promoApplied = null;
-              promoFeedback.textContent = t.promoMin;
-              promoFeedback.className = "cod-promo-feedback is-err";
-              updateTotal();
-              return;
-            }
-            state.promoCode = found.code;
-            state.promoApplied = found;
-            promoFeedback.textContent =
-              "✓ " + t.promoApplied + " (" + found.code + ")";
-            promoFeedback.className = "cod-promo-feedback is-ok";
-            updateTotal();
+
+            promoBtn.disabled = true;
+            fetch(root.dataset.proxy + "/promo", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code: entered }),
+            })
+              .then(function (response) {
+                return response.json().catch(function () {
+                  return { ok: false };
+                });
+              })
+              .then(function (result) {
+                var found = result && result.ok ? result.promo : null;
+                if (!found) {
+                  reject(t.promoInvalid);
+                  return;
+                }
+                var v = currentVariant();
+                var currentNet =
+                  calcTierPricing(v.price, state.quantity).net +
+                  (state.upsellAccepted ? calcUpsellCents().final : 0);
+                if (currentNet < Math.round((Number(found.minSubtotal) || 0) * 100)) {
+                  reject(t.promoMin);
+                  return;
+                }
+                state.promoCode = found.code;
+                state.promoApplied = found;
+                promoFeedback.textContent =
+                  "✓ " + t.promoApplied + " (" + found.code + ")";
+                promoFeedback.className = "cod-promo-feedback is-ok";
+                updateTotal();
+              })
+              .catch(function () {
+                reject(t.promoInvalid);
+              })
+              .then(function () {
+                promoBtn.disabled = false;
+              });
           },
         });
         return el("div", { class: "cod-promo-wrap" }, [
@@ -1646,6 +1662,8 @@
             };
           })
           .filter(Boolean);
+        // the server reads customFields; the legacy text fields stay for older
+        // app versions, but the photo is sent only once (inside customFields)
         var legacyCustom = customFields[0] || null;
         var eventId = makeEventId();
         var payload = {
@@ -1664,7 +1682,6 @@
           customFields: customFields,
           custom: legacyCustom && !legacyCustom.image ? legacyCustom.value : "",
           customLabel: legacyCustom ? legacyCustom.label : "",
-          customImage: legacyCustom ? legacyCustom.image : undefined,
           deliveryType: selectedMethod() || state.deliveryType,
         };
 

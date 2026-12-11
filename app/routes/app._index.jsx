@@ -91,7 +91,7 @@ export const loader = async ({ request }) => {
   };
 };
 
-function MetricCard({ label, value, subtext, tone }) {
+function MetricCard({ label, value, subtext, tone = undefined }) {
   return (
     <s-box
       padding="base"
@@ -100,12 +100,16 @@ function MetricCard({ label, value, subtext, tone }) {
       background="subdued"
     >
       <s-stack direction="block" gap="small-200">
-        <s-text tone="subdued" fontSize="small">
+        <s-text color="subdued" fontSize="small">
           {label}
         </s-text>
         <s-heading fontSize="large">{value}</s-heading>
         {subtext && (
-          <s-text tone={tone || "subdued"} fontSize="small">
+          <s-text
+            tone={tone === "success" || tone === "critical" ? tone : undefined}
+            color={tone ? undefined : "subdued"}
+            fontSize="small"
+          >
             {subtext}
           </s-text>
         )}
@@ -173,7 +177,7 @@ export default function DashboardPage() {
               >
                 {onboarding.completed} of {onboarding.total} completed ({progressPct}%)
               </s-badge>
-              <s-text tone="subdued">
+              <s-text color="subdued">
                 Follow these steps to start receiving COD orders and syncing
                 with your delivery company.
               </s-text>
@@ -206,8 +210,8 @@ export default function DashboardPage() {
                       {step.done ? "Done" : `Step ${index + 1}`}
                     </s-badge>
                     <s-stack direction="block" gap="none">
-                      <s-text fontweight="semibold">{step.title}</s-text>
-                      <s-text tone="subdued" fontSize="small">
+                      <s-text fontWeight="semibold">{step.title}</s-text>
+                      <s-text color="subdued" fontSize="small">
                         {step.description}
                       </s-text>
                     </s-stack>
@@ -285,7 +289,7 @@ export default function DashboardPage() {
             label="Confirmation Rate"
             value={`${kpis.confirmationRate}%`}
             subtext={`${kpis.confirmedCount} of ${kpis.totalOrders} orders`}
-            tone={kpis.confirmationRate >= 60 ? "success" : "subdued"}
+            tone={kpis.confirmationRate >= 60 ? "success" : undefined}
           />
           <MetricCard
             label="Delivery Success"
@@ -313,10 +317,10 @@ export default function DashboardPage() {
                 alignItems="center"
               >
                 <s-stack direction="block" gap="none">
-                  <s-text fontweight="semibold">
+                  <s-text fontWeight="semibold">
                     {queue.pendingNew} new order(s) waiting confirmation
                   </s-text>
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Call or message via WhatsApp to confirm
                   </s-text>
                 </s-stack>
@@ -333,10 +337,10 @@ export default function DashboardPage() {
                 alignItems="center"
               >
                 <s-stack direction="block" gap="none">
-                  <s-text fontweight="semibold">
+                  <s-text fontWeight="semibold">
                     {queue.readyToUpload} confirmed order(s) ready to upload
                   </s-text>
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Push in bulk directly to your carrier
                   </s-text>
                 </s-stack>
@@ -356,10 +360,10 @@ export default function DashboardPage() {
                 alignItems="center"
               >
                 <s-stack direction="block" gap="none">
-                  <s-text fontweight="semibold">
+                  <s-text fontWeight="semibold">
                     {queue.unprintedLabels} shipment(s) with unprinted labels
                   </s-text>
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Select and print combined PDF bordereaux
                   </s-text>
                 </s-stack>
@@ -384,7 +388,7 @@ export default function DashboardPage() {
               >
                 <s-stack direction="block" gap="none">
                   <s-stack direction="inline" gap="small-200" alignItems="center">
-                    <s-text fontweight="semibold">
+                    <s-text fontWeight="semibold">
                       {carrier ? carrier.name : "No delivery company connected"}
                     </s-text>
                     <s-badge
@@ -403,7 +407,7 @@ export default function DashboardPage() {
                           : "Not connected"}
                     </s-badge>
                   </s-stack>
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     {carrier
                       ? `${carrier.summary.wilayas} wilayas · ${carrier.summary.communes} communes · ${carrier.summary.deskCommunes} stop desks`
                       : "Connect DHD, Anderson, Kazitour or any Ecotrack carrier"}
@@ -423,12 +427,12 @@ export default function DashboardPage() {
               >
                 <s-stack direction="block" gap="none">
                   <s-stack direction="inline" gap="small-200" alignItems="center">
-                    <s-text fontweight="semibold">Marketing Pixels &amp; CAPI</s-text>
+                    <s-text fontWeight="semibold">Marketing Pixels &amp; CAPI</s-text>
                     <s-badge tone={pixelCount > 0 ? "success" : "neutral"}>
                       {pixelCount > 0 ? `${pixelCount} active` : "Not set"}
                     </s-badge>
                   </s-stack>
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Meta Pixel + CAPI, TikTok Events API &amp; Snapchat with
                     event deduplication
                   </s-text>
@@ -447,10 +451,10 @@ export default function DashboardPage() {
               >
                 <s-stack direction="block" gap="none">
                   <s-stack direction="inline" gap="small-200" alignItems="center">
-                    <s-text fontweight="semibold">Anti-fraud shield</s-text>
+                    <s-text fontWeight="semibold">Anti-fraud shield</s-text>
                     <s-badge tone="success">Active</s-badge>
                   </s-stack>
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     {blockedCount} blocked phone/IP rule(s) · 10-min duplicate
                     guard &amp; rate limiting on
                   </s-text>
@@ -501,8 +505,8 @@ export default function DashboardPage() {
                     <s-table-row key={order.id}>
                       <s-table-cell>
                         <s-stack direction="block" gap="none">
-                          <s-text fontweight="semibold">{order.orderName}</s-text>
-                          <s-text tone="subdued" fontSize="small">
+                          <s-text fontWeight="semibold">{order.orderName}</s-text>
+                          <s-text color="subdued" fontSize="small">
                             {order.createdAt}
                           </s-text>
                         </s-stack>
@@ -510,7 +514,7 @@ export default function DashboardPage() {
                       <s-table-cell>
                         <s-stack direction="block" gap="none">
                           <s-text>{order.customerName}</s-text>
-                          <s-text tone="subdued" fontSize="small">
+                          <s-text color="subdued" fontSize="small">
                             {order.phone}
                           </s-text>
                         </s-stack>
@@ -520,7 +524,7 @@ export default function DashboardPage() {
                           <s-text>
                             {order.wilayaCode} - {order.wilayaName}
                           </s-text>
-                          <s-text tone="subdued" fontSize="small">
+                          <s-text color="subdued" fontSize="small">
                             {DELIVERY_TYPE_LABELS[order.deliveryType] ||
                               order.deliveryType}
                           </s-text>
@@ -542,7 +546,7 @@ export default function DashboardPage() {
                         </s-stack>
                       </s-table-cell>
                       <s-table-cell>
-                        <s-text fontweight="semibold">
+                        <s-text fontWeight="semibold">
                           {formatMoney(order.total, currencyCode)}
                         </s-text>
                       </s-table-cell>

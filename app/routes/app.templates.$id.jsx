@@ -348,7 +348,7 @@ export default function TemplateBuilder() {
             <>
               <s-section heading="1-click design presets">
                 <s-box paddingBlockEnd="small">
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Start from a proven high-converting style, then fine-tune
                     colors or borders in the Styling tab.
                   </s-text>
@@ -430,7 +430,7 @@ export default function TemplateBuilder() {
                 gap="small"
                 paddingBlockEnd="small"
               >
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   Reorder fields or add up to {MAX_CUSTOM_FIELDS} custom fields
                   (text, dropdown, choices, checkbox, or photo upload).
                 </s-text>
@@ -477,7 +477,7 @@ export default function TemplateBuilder() {
                   gap="small"
                   paddingBlockEnd="small"
                 >
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Customize card colors, borders, and CTA button appearance.
                   </s-text>
                   <s-button
@@ -590,7 +590,7 @@ export default function TemplateBuilder() {
                   gap="small"
                   paddingBlockEnd="small"
                 >
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Control summary display, mobile sticky buy bar, and trust
                     badges.
                   </s-text>
@@ -639,7 +639,7 @@ export default function TemplateBuilder() {
                       setGroup("stickyBar", "enabled", checked)
                     }
                   />
-                  <s-text tone="subdued" fontSize="small">
+                  <s-text color="subdued" fontSize="small">
                     Stays pinned at the bottom of mobile screens and scrolls
                     smoothly to the form (or opens the popup). Proven to lift
                     mobile COD conversions.
@@ -695,7 +695,7 @@ export default function TemplateBuilder() {
                 gap="small"
                 paddingBlockEnd="small"
               >
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   Choose what customers see right after placing a COD order.
                 </s-text>
                 <s-button

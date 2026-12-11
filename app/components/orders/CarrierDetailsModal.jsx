@@ -1,36 +1,26 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useState } from "react";
-import { useFetcher } from "react-router";
+import { useFetcher, useRevalidator } from "react-router";
+import { openPdf } from "../../lib/openPdf";
 import { useAppBridge } from "@shopify/app-bridge-react";
-import { formatCarrierStatus, formatTrackingEvent } from "../../lib/orders";
-import { ConfirmModal } from "../ConfirmModal";
 import {
-  PCheckbox,
-  PNumberField,
-  PSelect,
-  PTextField,
-} from "../PolarisControls";
+  canAskCarrierReturn,
+  canConfirmCarrierReturn,
+  formatCarrierStatus,
+  formatTrackingEvent,
+} from "../../lib/orders";
+import { ConfirmModal } from "../ConfirmModal";
+import { PCheckbox, PTextField } from "../PolarisControls";
 
 export function CarrierDetailsModal({ order, wilayas, onClose }) {
   const detailsFetcher = useFetcher();
   const opFetcher = useFetcher();
   const shopify = useAppBridge();
+  const revalidator = useRevalidator();
 
   const [askCollection, setAskCollection] = useState(false);
   const [majText, setMajText] = useState("");
-  const [editMode, setEditMode] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [form, setForm] = useState({
-    customerName: order.customerName,
-    phone: order.phone,
-    address: order.address || order.commune,
-    wilayaCode: String(order.wilayaCode),
-    commune: order.commune,
-    total: String(order.total),
-    productTitle: order.productTitle,
-    deliveryType: order.deliveryType,
-    note: order.note,
-  });
 
   useEffect(() => {
     detailsFetcher.submit(
@@ -44,7 +34,10 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
     const data = opFetcher.data;
     if (!data) return;
     if (data.ok) {
-      shopify.toast.show(data.message || "Updated");
+      shopify.toast.show(
+        data.message || "Updated",
+        data.warning ? { isError: true } : undefined,
+      );
       if (data.closed) {
         onClose();
         return;
@@ -66,19 +59,28 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
 
   const busy = opFetcher.state !== "idle";
   const details = detailsFetcher.data?.details;
+
   const activity = Array.isArray(details?.info?.activity)
     ? details.info.activity
     : [];
   const majItems = Array.isArray(details?.maj) ? details.maj : [];
-  const carrierMeta = formatCarrierStatus(order.carrierStatus);
+  const attempts = Array.isArray(details?.attempts) ? details.attempts : [];
+  const desk = details?.desk || null;
+  // the status read live from the company when the window opened
+  const carrierStatus = details?.carrierStatus || order.carrierStatus;
+  const carrierMeta = formatCarrierStatus(carrierStatus);
   const isShipped = Boolean(order.carrierValidated);
-  const selectedWilaya = wilayas.find(
-    (w) => String(w.code) === String(form.wilayaCode),
-  );
-  const communeOptions =
-    form.deliveryType === "desk" && selectedWilaya?.desk?.length
-      ? selectedWilaya.desk
-      : selectedWilaya?.communes || [];
+  // the parcel as the delivery company has it: the app only shows it, the
+  // delivery company owns it once the order is uploaded
+  const parcel = details?.parcel || null;
+  const shownWilayaCode = parcel?.wilayaCode || order.wilayaCode;
+  const shownWilaya =
+    wilayas.find((w) => String(w.code) === String(shownWilayaCode))?.name ||
+    order.wilayaName;
+  const shownCommune = parcel?.commune || order.commune;
+  const shownTotal = Number.isFinite(parcel?.total) ? parcel.total : order.total;
+  const shownType = parcel?.deliveryType || order.deliveryType;
+  const shownNote = parcel?.note ?? order.note;
 
   return (
     <div
@@ -112,7 +114,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
         >
           <s-stack direction="block" gap="small-200">
             <s-stack direction="inline" gap="small" alignItems="center">
-              <s-heading fontSize="medium">
+              <s-heading fontSize="base">
                 {order.orderName} — {order.carrier || "Carrier"}
               </s-heading>
               {carrierMeta && (
@@ -122,7 +124,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                 <s-badge tone="success">Label printed</s-badge>
               )}
             </s-stack>
-            <s-text tone="subdued" fontSize="small">
+            <s-text color="subdued" fontSize="small">
               Tracking: <strong>{order.trackingNumber}</strong> ·{" "}
               {order.customerName} ({order.phone})
             </s-text>
@@ -138,8 +140,13 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           <s-stack direction="inline" gap="small" alignItems="center">
             <s-button
               variant="secondary"
-              href={`/app/orders/${order.id}/label`}
-              target="_blank"
+              onClick={() =>
+                openPdf(`/app/orders/${order.id}/label`, {
+                  onError: (message) =>
+                    shopify.toast.show(message, { isError: true }),
+                  onDone: () => revalidator.revalidate(),
+                })
+              }
             >
               Print PDF label
             </s-button>
@@ -180,12 +187,6 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                   onChange={(checked) => setAskCollection(checked)}
                 />
                 <s-button
-                  variant="secondary"
-                  onClick={() => setEditMode((m) => !m)}
-                >
-                  {editMode ? "Cancel edit" : "Edit in carrier"}
-                </s-button>
-                <s-button
                   variant="tertiary"
                   tone="critical"
                   disabled={busy || undefined}
@@ -196,157 +197,101 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
               </>
             )}
 
-            {isShipped && (
-              <>
-                <s-button
-                  variant="secondary"
-                  tone="critical"
-                  disabled={busy || undefined}
-                  onClick={() =>
-                    opFetcher.submit(
-                      { intent: "ask_return", id: order.id },
-                      { method: "POST" },
-                    )
-                  }
-                >
-                  Request return
-                </s-button>
-                <s-button
-                  variant="secondary"
-                  disabled={busy || undefined}
-                  onClick={() =>
-                    opFetcher.submit(
-                      { intent: "valid_return", id: order.id },
-                      { method: "POST" },
-                    )
-                  }
-                >
-                  Confirm return received
-                </s-button>
-              </>
+            {isShipped && canAskCarrierReturn(carrierStatus) && (
+              <s-button
+                variant="secondary"
+                tone="critical"
+                disabled={busy || undefined}
+                onClick={() =>
+                  opFetcher.submit(
+                    { intent: "ask_return", id: order.id },
+                    { method: "POST" },
+                  )
+                }
+              >
+                Request return
+              </s-button>
+            )}
+            {isShipped && canConfirmCarrierReturn(carrierStatus) && (
+              <s-button
+                variant="secondary"
+                disabled={busy || undefined}
+                onClick={() =>
+                  opFetcher.submit(
+                    { intent: "valid_return", id: order.id },
+                    { method: "POST" },
+                  )
+                }
+              >
+                Confirm return received
+              </s-button>
             )}
           </s-stack>
         </s-box>
 
-        {editMode && !isShipped && (
-          <s-box
-            padding="base"
-            border="base"
-            borderRadius="base"
-            background="subdued"
-            marginBlockEnd="base"
-          >
+        {details?.missing && (
+          <div style={{ marginBlockEnd: 16 }}>
+            <s-banner tone="critical">
+              This parcel no longer exists at the delivery company: it was
+              deleted there. Use &ldquo;Delete parcel&rdquo; to free the order,
+              then edit it and upload it again.
+            </s-banner>
+          </div>
+        )}
+
+        {/* s-box has no margin props: the wrapper gives the spacing */}
+        <div style={{ marginBlockEnd: 16 }}>
+          <s-box padding="base" border="base" borderRadius="base" background="subdued">
             <s-stack direction="block" gap="small">
-              {order.labelPrinted && (
-                <s-banner tone="warning">
-                  Label already printed: Ecotrack locks wilaya, commune, and
-                  stop-desk changes. Name, phone, address, price, product, and
-                  note can still be updated.
-                </s-banner>
-              )}
+              <s-text fontWeight="semibold">Parcel details</s-text>
+              <s-text color="subdued" fontSize="small">
+                The delivery company owns the parcel now, so these cannot be
+                changed from the app. Change them on the delivery company&rsquo;s
+                website and they come back here on the next sync
+                {isShipped ? "" : ", or delete the parcel to edit the order again"}.
+              </s-text>
               <s-grid gridTemplateColumns="1fr 1fr" gap="small">
-                <PTextField
-                  label="Customer name"
-                  value={form.customerName}
-                  onChange={(val) => setForm({ ...form, customerName: val })}
-                />
-                <PTextField
-                  label="Phone"
-                  value={form.phone}
-                  onChange={(val) => setForm({ ...form, phone: val })}
-                />
-                <PSelect
-                  label="Wilaya"
-                  value={form.wilayaCode}
-                  disabled={order.labelPrinted}
-                  onChange={(code) => {
-                    const nextW = wilayas.find((w) => String(w.code) === code);
-                    const list =
-                      form.deliveryType === "desk" && nextW?.desk?.length
-                        ? nextW.desk
-                        : nextW?.communes || [];
-                    setForm({
-                      ...form,
-                      wilayaCode: code,
-                      commune: list[0] || "",
-                    });
-                  }}
-                >
-                  {wilayas.map((w) => (
-                    <s-option key={w.code} value={String(w.code)}>
-                      {String(w.code).padStart(2, "0")} - {w.name}
-                    </s-option>
-                  ))}
-                </PSelect>
-                <PSelect
-                  label="Commune"
-                  value={form.commune}
-                  disabled={order.labelPrinted}
-                  onChange={(val) => setForm({ ...form, commune: val })}
-                >
-                  {form.commune && !communeOptions.includes(form.commune) && (
-                    <s-option value={form.commune}>{form.commune}</s-option>
-                  )}
-                  {communeOptions.map((c) => (
-                    <s-option key={c} value={c}>
-                      {c}
-                    </s-option>
-                  ))}
-                </PSelect>
-                <PTextField
-                  label="Address"
-                  value={form.address}
-                  onChange={(val) => setForm({ ...form, address: val })}
-                />
-                <PSelect
-                  label="Delivery method"
-                  value={form.deliveryType}
-                  disabled={order.labelPrinted}
-                  onChange={(val) => setForm({ ...form, deliveryType: val })}
-                >
-                  <s-option value="home">Home delivery</s-option>
-                  <s-option value="desk">Stop desk</s-option>
-                </PSelect>
-                <PNumberField
-                  label="COD Total (DZD)"
-                  value={form.total}
-                  min={0}
-                  onChange={(val) => setForm({ ...form, total: val })}
-                />
-                <PTextField
-                  label="Product label"
-                  value={form.productTitle}
-                  onChange={(val) => setForm({ ...form, productTitle: val })}
-                />
+                <s-text fontSize="small">
+                  <s-text color="subdued">Customer:</s-text>{" "}
+                  {parcel?.customerName || order.customerName}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Product:</s-text>{" "}
+                  {parcel?.productTitle || order.productTitle}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Phone 1:</s-text>{" "}
+                  {parcel?.phone || order.phone}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Phone 2:</s-text>{" "}
+                  {parcel?.phone2 || order.phone2 || "-"}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Wilaya:</s-text>{" "}
+                  {String(shownWilayaCode).padStart(2, "0")} - {shownWilaya}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Commune:</s-text> {shownCommune}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Delivery:</s-text>{" "}
+                  {shownType === "desk" ? "Stop desk" : "Home delivery"}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Amount:</s-text> {shownTotal} DZD
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Address:</s-text>{" "}
+                  {parcel?.address || order.address || shownCommune}
+                </s-text>
+                <s-text fontSize="small">
+                  <s-text color="subdued">Note:</s-text> {shownNote || "-"}
+                </s-text>
               </s-grid>
-              <PTextField
-                label="Carrier note"
-                value={form.note}
-                onChange={(val) => setForm({ ...form, note: val })}
-              />
-              <div>
-                <s-button
-                  variant="primary"
-                  loading={busy || undefined}
-                  disabled={busy || undefined}
-                  onClick={() =>
-                    opFetcher.submit(
-                      {
-                        intent: "update_carrier",
-                        id: order.id,
-                        ...form,
-                        wilayaName: selectedWilaya?.name || order.wilayaName,
-                      },
-                      { method: "POST" },
-                    )
-                  }
-                >
-                  Save carrier changes
-                </s-button>
-              </div>
             </s-stack>
           </s-box>
-        )}
+        </div>
 
         {isShipped && (
           <s-box paddingBlockEnd="base">
@@ -376,16 +321,104 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           </s-box>
         )}
 
+        {parcel && (
+          <div style={{ marginBlockEnd: 16 }}>
+            <s-box padding="small-100" border="base" borderRadius="base">
+              <s-text fontWeight="semibold">At the delivery company</s-text>
+              <s-box paddingBlockStart="small">
+                <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="small">
+                  <s-text fontSize="small">
+                    Delivery fee: {parcel.fee} DZD · Return fee: {parcel.returnFee} DZD
+                  </s-text>
+                  <s-text fontSize="small">
+                    Payment: {parcel.paid ? "in a payment slip" : "not in a payment yet"}
+                    {parcel.deliveredAt ? ` · Delivered ${parcel.deliveredAt}` : ""}
+                  </s-text>
+                  <s-text fontSize="small">
+                    {parcel.driverName
+                      ? `Driver: ${parcel.driverName}${parcel.driverPhone ? ` (${parcel.driverPhone})` : ""}`
+                      : "No driver assigned yet"}
+                  </s-text>
+                  {parcel.returnAskedAt && (
+                    <s-text fontSize="small">Return asked: {parcel.returnAskedAt}</s-text>
+                  )}
+                  {parcel.updatedAt && (
+                    <s-text fontSize="small" color="subdued">
+                      Last change at the company: {parcel.updatedAt}
+                    </s-text>
+                  )}
+                </s-grid>
+              </s-box>
+            </s-box>
+          </div>
+        )}
+
+        {(attempts.length > 0 || desk) && (
+          <div style={{ marginBlockEnd: 16 }}>
+            <s-grid gridTemplateColumns={desk ? "2fr 1fr" : "1fr"} gap="base">
+              {attempts.length > 0 && (
+                <s-box padding="small-100" border="base" borderRadius="base">
+                  <s-text fontWeight="semibold">Delivery attempts</s-text>
+                  <s-box paddingBlockStart="small">
+                    <s-unordered-list>
+                      {attempts.map((a, i) => (
+                        <s-list-item key={i}>
+                          <strong>{a.reason || "Update"}</strong>
+                          {a.details ? ` — ${a.details}` : ""} · {a.date}{" "}
+                          {a.time}
+                          {a.driver ? ` · ${a.driver}` : ""}
+                          {a.station ? ` (${a.station})` : ""}
+                          {a.postponedTo ? (
+                            <s-text tone="warning">
+                              {" "}
+                              · Postponed to {a.postponedTo}
+                            </s-text>
+                          ) : null}
+                        </s-list-item>
+                      ))}
+                    </s-unordered-list>
+                  </s-box>
+                </s-box>
+              )}
+              {desk && (
+                <s-box padding="small-100" border="base" borderRadius="base">
+                  <s-text fontWeight="semibold">Stop desk</s-text>
+                  <s-box paddingBlockStart="small">
+                    <s-stack direction="block" gap="small-200">
+                      {desk.commune && <s-text>{desk.commune}</s-text>}
+                      {desk.address && (
+                        <s-text color="subdued" fontSize="small">
+                          {desk.address}
+                        </s-text>
+                      )}
+                      {desk.phone && (
+                        <s-link href={`tel:${desk.phone.replace(/[^\d+]/g, "")}`}>
+                          {desk.phone}
+                        </s-link>
+                      )}
+                      {/^https:\/\//i.test(desk.map) && (
+                        <s-link href={desk.map} target="_blank">
+                          Open in Maps
+                        </s-link>
+                      )}
+                    </s-stack>
+                  </s-box>
+                </s-box>
+              )}
+            </s-grid>
+          </div>
+        )}
+
         <s-grid gridTemplateColumns="1fr 1fr" gap="base">
           <s-box padding="small-100" border="base" borderRadius="base">
-            <s-text fontweight="semibold">Tracking timeline</s-text>
+            <s-text fontWeight="semibold">Tracking timeline</s-text>
             <s-box paddingBlockStart="small">
               {detailsFetcher.state !== "idle" && !details ? (
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   Loading tracking events...
                 </s-text>
               ) : activity.length === 0 ? (
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   {details?.infoError || "No tracking events yet."}
                 </s-text>
               ) : (
@@ -403,10 +436,10 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           </s-box>
 
           <s-box padding="small-100" border="base" borderRadius="base">
-            <s-text fontweight="semibold">Carrier notes (MAJ)</s-text>
+            <s-text fontWeight="semibold">Carrier notes (MAJ)</s-text>
             <s-box paddingBlockStart="small">
               {majItems.length === 0 ? (
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   No updates recorded.
                 </s-text>
               ) : (
@@ -421,6 +454,28 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
             </s-box>
           </s-box>
         </s-grid>
+
+        {details?.raw && (
+          <details style={{ marginTop: 12 }}>
+            <summary style={{ cursor: "pointer", fontSize: 13, color: "#616161" }}>
+              Raw data from the delivery company
+            </summary>
+            <pre
+              style={{
+                fontSize: 11,
+                maxHeight: 320,
+                overflow: "auto",
+                background: "#f6f6f7",
+                padding: 8,
+                borderRadius: 6,
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              {JSON.stringify(details.raw, null, 2)}
+            </pre>
+          </details>
+        )}
       </div>
 
       <ConfirmModal

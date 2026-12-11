@@ -116,7 +116,7 @@ export function EditOrderModal({ order, wilayas, onClose }) {
           alignItems="center"
           paddingBlockEnd="base"
         >
-          <s-heading fontSize="medium">
+          <s-heading fontSize="base">
             Edit {order.orderName} in Shopify
           </s-heading>
           <s-button variant="tertiary" onClick={onClose}>

@@ -287,10 +287,10 @@ export default function BlockedPage() {
                     </s-badge>
                   </s-table-cell>
                   <s-table-cell>
-                    <s-text fontweight="semibold">{item.value}</s-text>
+                    <s-text fontWeight="semibold">{item.value}</s-text>
                   </s-table-cell>
                   <s-table-cell>
-                    <s-text tone="subdued">{item.reason || "—"}</s-text>
+                    <s-text color="subdued">{item.reason || "—"}</s-text>
                   </s-table-cell>
                   <s-table-cell>{item.createdAt}</s-table-cell>
                   <s-table-cell>

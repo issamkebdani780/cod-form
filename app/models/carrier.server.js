@@ -116,7 +116,7 @@ export async function connectCarrier({
   name,
   baseUrl,
   token,
-  client,
+  client = undefined,
 }) {
   const cleanToken = String(token || "").trim();
   if (!cleanToken) throw new CarrierError("token");
@@ -153,6 +153,10 @@ export async function connectCarrier({
 
 // refreshes the wilayas, communes, stop desks and prices from the company;
 // the merchant's own prices are kept (new wilayas get the company's price)
+/**
+ * @param {string} shop
+ * @param {{ client?: any }} [options]
+ */
 export async function syncCarrier(shop, { client } = {}) {
   const carrier = await prisma.carrier.findUnique({ where: { shop } });
   if (!carrier) throw new CarrierError("not_connected");

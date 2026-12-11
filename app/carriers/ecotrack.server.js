@@ -204,12 +204,48 @@ export function buildLocations(wilayas, communes) {
     .filter((w) => w.communes.length > 0);
 }
 
+// one parcel of /get/orders/status: delivery attempts and stop-desk contact
+export function normalizeStatusDetails(entry) {
+  const attempts = (Array.isArray(entry?.activity) ? entry.activity : [])
+    .map((a) => ({
+      reason: cleanText(a?.reason, 200),
+      details: cleanText(a?.details, 300),
+      station: cleanText(a?.station),
+      driver: cleanText(a?.driver),
+      date: cleanText(a?.date, 20),
+      time: cleanText(a?.time, 20),
+      postponedTo: cleanText(a?.postponed_to, 20),
+    }))
+    .filter((a) => a.reason || a.details);
+  const desk = {
+    commune: cleanText(entry?.desk_commune),
+    address: cleanText(entry?.desk_address, 200),
+    phone: cleanText(entry?.desk_phone, 30),
+    map: cleanText(entry?.desk_map_link, 300),
+  };
+  return {
+    status: cleanText(entry?.status, 60),
+    attempts,
+    desk: desk.commune || desk.address || desk.phone || desk.map ? desk : null,
+  };
+}
+
 function formatValidationErrors(errors) {
   if (!errors || typeof errors !== "object") return "";
   return Object.values(errors)
     .flat()
     .filter(Boolean)
     .join(" ");
+}
+
+// The company answers { success: false, error: 10000, message: "Commande
+// inexistante" } for a parcel that was deleted on its side.
+export function isMissingParcel(data) {
+  if (!data || typeof data !== "object") return false;
+  return (
+    Number(data.error) === 10000 ||
+    /inexistante|n'existe pas|not found/i.test(String(data.message || ""))
+  );
 }
 
 function extractApiError(data, status) {
@@ -236,7 +272,8 @@ function retryAfterMs(response, attempt) {
   return attempt * 4000;
 }
 
-function buildCreatePayload(order) {
+// the "produit" label sent when the order is uploaded
+export function carrierProductLabel(order) {
   const base = order.variantTitle
     ? `${order.productTitle} (${order.variantTitle})`
     : order.productTitle || "Order item";
@@ -244,9 +281,14 @@ function buildCreatePayload(order) {
   // quantity goes in the product label for the driver to see
   const quantity = Number(order.quantity || 1);
   const mainLabel = quantity > 1 ? `${base} x${quantity}` : base;
-  const productLabel = order.upsellTitle
+  return (order.upsellTitle
     ? `${mainLabel} + ${order.upsellTitle}`
-    : mainLabel;
+    : mainLabel
+  ).slice(0, 255);
+}
+
+function buildCreatePayload(order) {
+  const productLabel = carrierProductLabel(order);
 
   const payload = {
     reference: String(order.orderName || order.id).replace(/^#/, ""),
@@ -269,6 +311,9 @@ function buildCreatePayload(order) {
 
 /* ---------------------------------------------------------------------- client */
 
+/**
+ * @param {{ baseUrl: string, token: string, fetchImpl?: typeof fetch, lookup?: typeof import("node:dns/promises").lookup, sleep?: (ms: number) => Promise<void>, timeoutMs?: number }} options
+ */
 export function createEcotrackClient({
   baseUrl,
   token,
@@ -279,11 +324,16 @@ export function createEcotrackClient({
 }) {
   const base = normalizeBaseUrl(baseUrl);
   const host = new URL(base).hostname;
-  const doFetch = fetchImpl || ((...args) => fetch(...args));
+  const doFetch = fetchImpl || ((input, init) => fetch(input, init));
   const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   let hostChecked = false;
 
   // the company allows 50 requests per minute: wait and retry on "429"
+  /**
+   * @param {string} path
+   * @param {Record<string, any>} [query]
+   * @param {{ method?: string, body?: any, accept?: string, allowRedirect?: boolean }} [options]
+   */
   async function request(
     path,
     query,
@@ -335,6 +385,11 @@ export function createEcotrackClient({
     return response;
   }
 
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {{ query?: Record<string, any>, body?: any }} [options]
+   */
   async function requestJson(method, path, { query, body } = {}) {
     const response = await request(path, query, { method, body });
     const text = await response.text();
@@ -436,7 +491,13 @@ export function createEcotrackClient({
       };
     },
 
+    // At most 100 orders per request. The answer's "results" are keyed by each
+    // order's reference. A 422 can still hold created parcels next to the
+    // rejected ones, so "results" is read whatever the HTTP status.
     async createOrders(orders) {
+      if (orders.length > 100) {
+        throw new CarrierError("too_many", "At most 100 orders per request.");
+      }
       const keyed = {};
       orders.forEach((order, index) => {
         keyed[String(index)] = buildCreatePayload(order);
@@ -445,7 +506,7 @@ export function createEcotrackClient({
         body: { orders: keyed },
       });
       const resultsMap = res.data?.results;
-      if (!res.ok || !resultsMap || typeof resultsMap !== "object") {
+      if (!resultsMap || typeof resultsMap !== "object") {
         return {
           ok: false,
           error: extractApiError(res.data, res.status),
@@ -498,6 +559,7 @@ export function createEcotrackClient({
         ok: false,
         error: extractApiError(res.data, res.status),
         code: res.data?.error ?? null,
+        missing: isMissingParcel(res.data),
       };
     },
 
@@ -638,10 +700,14 @@ export function createEcotrackClient({
       const res = await requestJson("GET", "/api/v1/get/tracking/info", {
         query: { tracking },
       });
-      if (res.ok && res.data && !res.data.errors) {
+      if (res.ok && res.data && !res.data.errors && res.data.success !== false) {
         return { ok: true, info: res.data };
       }
-      return { ok: false, error: extractApiError(res.data, res.status) };
+      return {
+        ok: false,
+        error: extractApiError(res.data, res.status),
+        missing: isMissingParcel(res.data),
+      };
     },
 
     async getTrackingsInfo(trackings) {
@@ -655,6 +721,7 @@ export function createEcotrackClient({
       return { ok: false, error: extractApiError(res.data, res.status) };
     },
 
+    /** @param {{ page?: number, startDate?: string, endDate?: string, tracking?: string }} [options] */
     async getOrders({ page = 1, startDate, endDate, tracking } = {}) {
       const res = await requestJson("GET", "/api/v1/get/orders", {
         query: {
@@ -679,44 +746,49 @@ export function createEcotrackClient({
       return { ok: true, orders: rows };
     },
 
-    async getOrdersStatus(trackings, statusFilter = "") {
-      const list = trackings.filter(Boolean);
-      if (list.length === 0) return { ok: true, statuses: {} };
+    // /get/orders/status: up to 100 trackings per request, and "status" is
+    // required ("all" = every status). Besides the status, each parcel comes
+    // with its delivery attempts (reason, driver, postponed date) and, for a
+    // stop desk, the desk's contact details.
+    async getOrdersStatus(trackings, statusFilter = "all") {
+      const list = [...new Set(trackings.filter(Boolean))];
+      if (list.length === 0) return { ok: true, statuses: {}, details: {} };
 
-      const res = await requestJson("GET", "/api/v1/get/orders/status", {
-        query: {
-          api_token: token,
-          trackings: list.join(","),
-          ...(statusFilter ? { status: statusFilter } : {}),
-        },
-      });
-
-      if (
-        res.ok &&
-        res.data?.data &&
-        typeof res.data.data === "object" &&
-        !Array.isArray(res.data.data)
-      ) {
-        const statuses = {};
-        for (const tracking of list) {
-          const entry = res.data.data[tracking];
-          if (entry?.status) {
-            statuses[tracking] = String(entry.status).trim();
-          }
+      const statuses = {};
+      const details = {};
+      let apiFailed = false;
+      for (let i = 0; i < list.length; i += 100) {
+        const chunk = list.slice(i, i + 100);
+        const res = await requestJson("GET", "/api/v1/get/orders/status", {
+          query: {
+            api_token: token,
+            trackings: chunk.join(","),
+            status: statusFilter || "all",
+          },
+        });
+        const data = res.data?.data;
+        if (!res.ok || !data || typeof data !== "object" || Array.isArray(data)) {
+          apiFailed = true;
+          break;
         }
-        return { ok: true, statuses };
+        for (const tracking of chunk) {
+          const entry = data[tracking];
+          if (!entry) continue;
+          if (entry.status) statuses[tracking] = String(entry.status).trim();
+          details[tracking] = normalizeStatusDetails(entry);
+        }
       }
+      if (!apiFailed) return { ok: true, statuses, details };
 
       // fallback: /api/v1/get/orders?tracking=... one parcel at a time
       // (slow because of the rate limit, so only for small batches)
-      const statuses = {};
       for (const tracking of list.slice(0, 20)) {
         const single = await this.getOrders({ tracking });
         if (!single.ok) return { ok: false, error: single.error, statuses };
         const match = single.orders.find((r) => r.tracking === tracking);
         if (match?.status) statuses[tracking] = String(match.status).trim();
       }
-      return { ok: true, statuses };
+      return { ok: true, statuses, details };
     },
   };
 }

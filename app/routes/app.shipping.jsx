@@ -364,7 +364,7 @@ function DeliveryOptions({ source, settings, rates }) {
         >
           <s-box padding="base" border="base" borderRadius="base">
             <s-stack direction="block" gap="small">
-              <s-text fontweight="semibold">Pricing mode</s-text>
+              <s-text fontWeight="semibold">Pricing mode</s-text>
               <PSelect
                 label="How shipping is calculated"
                 value={form.mode}
@@ -375,7 +375,7 @@ function DeliveryOptions({ source, settings, rates }) {
                 </s-option>
                 <s-option value="free">Free delivery nationwide</s-option>
               </PSelect>
-              <s-text tone="subdued" fontSize="small">
+              <s-text color="subdued" fontSize="small">
                 {form.mode === "free"
                   ? "Customers pay 0 DZD shipping across all active wilayas."
                   : "Shipping fees update dynamically on the storefront as soon as the customer selects their wilaya & delivery method."}
@@ -385,7 +385,7 @@ function DeliveryOptions({ source, settings, rates }) {
 
           <s-box padding="base" border="base" borderRadius="base">
             <s-stack direction="block" gap="small">
-              <s-text fontweight="semibold">Available methods</s-text>
+              <s-text fontWeight="semibold">Available methods</s-text>
               <PSwitch
                 label="Home delivery (À domicile)"
                 checked={form.homeEnabled}

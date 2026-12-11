@@ -88,6 +88,17 @@ model CodOrder {
   labelPrinted     Boolean   @default(false)
   sentToCarrierAt  DateTime?
   lastSyncedAt     DateTime?
+  // kept in step with the delivery company by the sync
+  phone2           String    @default("")
+  carrierFee       Int       @default(0)
+  carrierPaid      Boolean   @default(false)
+  deliveredAt      DateTime?
+  carrierUpdatedAt DateTime?
+  carrierLastEvent String    @default("")
+  driverName       String    @default("")
+  driverPhone      String    @default("")
+  // the Shopify order was marked as paid after the parcel was delivered
+  shopifyMarkedPaid Boolean  @default(false)
   attribution      String    @default("")
   createdAt      DateTime @default(now())
   @@index([shop, createdAt])

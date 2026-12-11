@@ -8,6 +8,7 @@ import {
   getOfferSettings,
   saveOfferSettings,
   toPublicOffers,
+  withLiveUpsellPrice,
 } from "../models/offers.server";
 import { publishOffers } from "../models/publish.server";
 import {
@@ -144,6 +145,11 @@ export const action = async ({ request }) => {
     };
   }
 
+  try {
+    payload = await withLiveUpsellPrice(admin, payload);
+  } catch (error) {
+    console.error("Reading the upsell price failed:", error);
+  }
   const saved = await saveOfferSettings(session.shop, payload);
   try {
     await publishOffers(admin, toPublicOffers(saved));
@@ -863,7 +869,7 @@ export default function OffersPage() {
                   alignItems="center"
                   gap="small"
                 >
-                  <s-text tone="subdued">
+                  <s-text color="subdued">
                     Use ↑ and ↓ to move Quantity Breaks, 1-Click Upsell, and
                     Promo Code anywhere inside your COD form.
                   </s-text>
@@ -887,7 +893,7 @@ export default function OffersPage() {
                       justifyContent="space-between"
                       alignItems="center"
                     >
-                      <s-text tone="subdued" fontWeight="semibold">
+                      <s-text color="subdued" fontWeight="semibold">
                         Product summary header
                       </s-text>
                       <s-badge tone="neutral">Top fixed</s-badge>
@@ -979,7 +985,7 @@ export default function OffersPage() {
                             alignItems="center"
                             gap="small"
                           >
-                            <s-text tone="subdued">
+                            <s-text color="subdued">
                               {fieldDisplayLabel(item)}
                             </s-text>
                             <s-badge tone="neutral">Form field</s-badge>
@@ -1002,7 +1008,7 @@ export default function OffersPage() {
                           alignItems="center"
                           gap="small"
                         >
-                          <s-text tone="subdued" fontWeight="semibold">
+                          <s-text color="subdued" fontWeight="semibold">
                             Order summary
                           </s-text>
                           <s-badge tone="neutral">Summary</s-badge>
@@ -1022,7 +1028,7 @@ export default function OffersPage() {
                       justifyContent="space-between"
                       alignItems="center"
                     >
-                      <s-text tone="subdued" fontWeight="semibold">
+                      <s-text color="subdued" fontWeight="semibold">
                         Order submit button
                       </s-text>
                       <s-badge tone="neutral">Bottom fixed</s-badge>
@@ -1030,7 +1036,7 @@ export default function OffersPage() {
                   </s-box>
                 </s-stack>
 
-                <s-text tone="subdued" fontSize="small">
+                <s-text color="subdued" fontSize="small">
                   To reorder your form fields (Name, Phone, Wilaya, etc.), open
                   Form Builder.
                 </s-text>

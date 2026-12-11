@@ -1,6 +1,9 @@
 // Order statuses and carrier (Ecotrack) status knowledge, shared by the server
 // and the admin UI. Keep this file free of server-only imports.
 
+/** @typedef {"info" | "success" | "warning" | "critical" | "caution" | "neutral"} BadgeTone */
+
+/** @type {{ value: string, label: string, tone: BadgeTone }[]} */
 export const ORDER_STATUSES = [
   { value: "new", label: "New", tone: "info" },
   { value: "confirmed", label: "Confirmed", tone: "success" },
@@ -37,6 +40,7 @@ export function normalizeStatusKey(raw) {
 
 // label, badge tone and the Shopify fulfillment event it corresponds to
 // (null = no event). Keys are normalized Ecotrack statuses.
+/** @type {Record<string, { label: string, tone: BadgeTone, event: string | null }>} */
 const CARRIER_STATUSES = {
   en_preparation: { label: "En préparation", tone: "info", event: "CONFIRMED" },
   en_preparation_stock: { label: "En préparation (stock)", tone: "info", event: "CONFIRMED" },
@@ -78,6 +82,7 @@ export const FINAL_CARRIER_STATUSES = [
   "supprime",
 ];
 
+/** @returns {{ label: string, tone: BadgeTone } | null} */
 export function formatCarrierStatus(raw) {
   const key = normalizeStatusKey(raw);
   if (!key) return null;
@@ -85,6 +90,56 @@ export function formatCarrierStatus(raw) {
   return known
     ? { label: known.label, tone: known.tone }
     : { label: String(raw).trim(), tone: "neutral" };
+}
+
+// Delivery-status filter of the Orders page. Keys are the normalized statuses
+// of /api/v1/get/orders/status (and "expedie", set by us after shipping).
+export const CARRIER_STATUS_GROUPS = [
+  {
+    value: "preparing",
+    label: "Waiting / preparing",
+    statuses: ["prete_a_expedier", "en_preparation", "en_preparation_stock", "en_ramassage"],
+  },
+  {
+    value: "transit",
+    label: "In transit",
+    statuses: ["expedie", "vers_hub", "en_hub", "vers_wilaya"],
+  },
+  { value: "out_for_delivery", label: "Out for delivery", statuses: ["en_livraison"] },
+  { value: "suspended", label: "Suspended", statuses: ["suspendu"] },
+  {
+    value: "delivered",
+    label: "Delivered / paid",
+    statuses: [
+      "livre", "livree", "livre_non_encaisse", "encaisse", "encaisse_non_paye",
+      "paiements_prets", "paye", "paye_et_archive",
+    ],
+  },
+  {
+    value: "returns",
+    label: "Returns",
+    statuses: [
+      "retour_demande", "retour_chez_livreur", "retour_en_traitement",
+      "retour_transit_entrepot", "retour", "retourne", "retour_recu", "retour_archive",
+    ],
+  },
+  { value: "cancelled", label: "Cancelled", statuses: ["annule", "supprime"] },
+];
+
+export function carrierStatusesOfGroup(group) {
+  return CARRIER_STATUS_GROUPS.find((g) => g.value === group)?.statuses || null;
+}
+
+// Ecotrack accepts a return request only while the parcel is on its way
+// (/ask/for/order/return), and a return can be confirmed once it is coming back.
+export function canAskCarrierReturn(rawStatus) {
+  const key = normalizeStatusKey(rawStatus);
+  return ["expedie", "vers_hub", "en_hub", "vers_wilaya", "en_livraison", "suspendu"].includes(key);
+}
+
+export function canConfirmCarrierReturn(rawStatus) {
+  const key = normalizeStatusKey(rawStatus);
+  return key.startsWith("retour") && key !== "retour_recu" && key !== "retour_archive";
 }
 
 export function shopifyEventForCarrierStatus(raw) {

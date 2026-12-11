@@ -1,13 +1,19 @@
 import prisma from "../db.server";
 import { createCarrierClient } from "../carriers/index.server";
+import { carrierProductLabel } from "../carriers/ecotrack.server";
 import {
   FINAL_CARRIER_STATUSES,
   normalizeStatusKey,
   shopifyEventForCarrierStatus,
 } from "../lib/orders";
 import { decryptSecret } from "./crypto.server";
+import { normalizePhone } from "./order.server";
 
-const AUTO_SYNC_COOLDOWN_MS = 15 * 60 * 1000;
+// bulk carrier actions run one request per parcel: keep them short
+// (Ecotrack allows 50 requests per minute)
+const MAX_BULK_PARCELS = 30;
+
+const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 const lastAutoSyncByShop = new Map();
 
 const NOT_SHIPPED = new Set([
@@ -163,6 +169,51 @@ async function syncStatusEventToShopify(
   }
 }
 
+// Cash on delivery: once the company reports the parcel delivered, the
+// customer has paid, so the Shopify order is marked as paid. Returns true when
+// the order is paid in Shopify afterwards (also when it already was).
+export async function markShopifyOrderPaid(admin, shopifyOrderId) {
+  if (!admin || !shopifyOrderId) return false;
+  try {
+    const res = await admin.graphql(
+      `#graphql
+      query CodOrderPayable($id: ID!) {
+        order(id: $id) {
+          canMarkAsPaid
+          displayFinancialStatus
+        }
+      }`,
+      { variables: { id: shopifyOrderId } },
+    );
+    const json = await res.json();
+    const order = json.data?.order;
+    if (!order) return false;
+    // already paid (or refunded / voided): nothing to do
+    if (!order.canMarkAsPaid) return true;
+
+    const payRes = await admin.graphql(
+      `#graphql
+      mutation CodOrderMarkAsPaid($input: OrderMarkAsPaidInput!) {
+        orderMarkAsPaid(input: $input) {
+          order {
+            id
+            displayFinancialStatus
+          }
+          userErrors {
+            field
+            message
+          }
+        }
+      }`,
+      { variables: { input: { id: shopifyOrderId } } },
+    );
+    const pay = await payRes.json();
+    return !(pay.errors?.length || pay.data?.orderMarkAsPaid?.userErrors?.length);
+  } catch {
+    return false;
+  }
+}
+
 export async function uploadOrderToCarrier({ shop, orderId }) {
   const conn = await getShopCarrierClient(shop);
   if (!conn) {
@@ -298,7 +349,11 @@ export async function syncCarrierOrderStatuses({
   admin,
   shop,
   orderId = null,
+  orderIds = null,
 }) {
+  const ids = Array.isArray(orderIds)
+    ? orderIds.map((v) => String(v || "").trim()).filter(Boolean)
+    : [];
   const conn = await getShopCarrierClient(shop);
   if (!conn) {
     return {
@@ -315,7 +370,9 @@ export async function syncCarrierOrderStatuses({
       trackingNumber: { not: "" },
       ...(orderId
         ? { id: orderId }
-        : { carrierStatus: { notIn: FINAL_CARRIER_STATUSES } }),
+        : ids.length > 0
+          ? { id: { in: ids } }
+          : { carrierStatus: { notIn: FINAL_CARRIER_STATUSES } }),
     },
     orderBy: { sentToCarrierAt: "desc" },
     take: 100,
@@ -333,9 +390,40 @@ export async function syncCarrierOrderStatuses({
   }
   if (!res.ok) return { ok: false, error: res.error };
 
+  // details changed on the company's website (phone, address, amount...)
+  let parcels = {};
+  try {
+    parcels = await fetchParcels(
+      conn.client,
+      active.map((o) => o.trackingNumber),
+      active.reduce(
+        (min, o) => (o.sentToCarrierAt && (!min || o.sentToCarrierAt < min) ? o.sentToCarrierAt : min),
+        null,
+      ),
+    );
+  } catch {
+    parcels = {};
+  }
+  let infos = {};
+  try {
+    infos = await fetchParcelInfos(conn.client, active.map((o) => o.trackingNumber));
+  } catch {
+    infos = {};
+  }
+
   let updated = 0;
+  let detailsUpdated = 0;
+  let markedPaid = 0;
   for (const order of active) {
-    const rawStatus = res.statuses[order.trackingNumber];
+    const parcelChanges = parcelChangesFor(
+      order,
+      parcels[order.trackingNumber],
+      infos[order.trackingNumber],
+    );
+    if (countsAsDetailChange(parcelChanges)) detailsUpdated += 1;
+    // /get/orders also carries the status: use it when the status call missed one
+    const rawStatus =
+      res.statuses[order.trackingNumber] || parcels[order.trackingNumber]?.status;
     const nextStatus = rawStatus ? normalizeStatusKey(rawStatus) : "";
     const changed = nextStatus && nextStatus !== order.carrierStatus;
     const isShipped = Boolean(nextStatus) && !NOT_SHIPPED.has(nextStatus);
@@ -349,6 +437,7 @@ export async function syncCarrierOrderStatuses({
     await prisma.codOrder.update({
       where: { id: order.id },
       data: {
+        ...(parcelChanges || {}),
         ...(nextStatus ? { carrierStatus: nextStatus } : {}),
         ...(isShipped ? { carrierValidated: true } : {}),
         lastSyncedAt: new Date(),
@@ -361,11 +450,227 @@ export async function syncCarrierOrderStatuses({
         carrierStatus: nextStatus,
       });
     }
+    // delivered (livré, encaissé, payé...): the customer paid the driver
+    const status = nextStatus || order.carrierStatus;
+    if (
+      !order.shopifyMarkedPaid &&
+      shopifyEventForCarrierStatus(status) === "DELIVERED" &&
+      (await markShopifyOrderPaid(admin, order.shopifyOrderId))
+    ) {
+      markedPaid += 1;
+      await prisma.codOrder.update({
+        where: { id: order.id },
+        data: { shopifyMarkedPaid: true },
+      });
+    }
   }
 
-  return { ok: true, updated };
+  return { ok: true, updated, detailsUpdated, markedPaid };
 }
 
+// /get/orders lists the parcels in process (40 per page, archived ones
+// excluded). Pages are read until every wanted tracking is found.
+const MAX_PARCEL_PAGES = 10;
+
+async function fetchParcels(client, trackings, since) {
+  const wanted = new Set(trackings.filter(Boolean));
+  const found = {};
+  const startDate = since
+    ? new Date(new Date(since).getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    : undefined;
+  for (let page = 1; page <= MAX_PARCEL_PAGES && wanted.size > 0; page++) {
+    const res = await client.getOrders({ page, startDate });
+    if (!res.ok || res.orders.length === 0) break;
+    for (const row of res.orders) {
+      if (wanted.has(row.tracking)) {
+        found[row.tracking] = row;
+        wanted.delete(row.tracking);
+      }
+    }
+    if (res.orders.length < 40) break;
+  }
+  return found;
+}
+
+// /get/trackings/info for many parcels: the commune name, the remark and the
+// driver, which /get/orders does not give. 50 trackings per request.
+async function fetchParcelInfos(client, trackings) {
+  const found = {};
+  const list = [...new Set(trackings.filter(Boolean))];
+  for (let i = 0; i < list.length; i += 50) {
+    const res = await client.getTrackingsInfo(list.slice(i, i + 50));
+    if (!res.ok || !res.data || typeof res.data !== "object") break;
+    for (const [tracking, entry] of Object.entries(res.data)) {
+      if (entry && typeof entry === "object" && entry.OrderInfo) found[tracking] = entry.OrderInfo;
+    }
+  }
+  return found;
+}
+
+// The document has no "label printed" field, but a label printed on the
+// company's website locks the parcel there. Look for any sign of it in what
+// the company sends: a field named like label / etiquette / imprime / lock
+// with a value, or a tracking event such as "Étiquette imprimée".
+const PRINT_KEY = /(label|etiquette|étiquette|print|imprim|verrou|lock)/i;
+const PRINT_TEXT =
+  /((étiquette|etiquette|label)\W+(\w+\W+){0,3}(imprim|print))|(imprim\w*\W+(\w+\W+){0,3}(étiquette|etiquette|label))|verrouill/i;
+function isSet(value) {
+  if (value === true) return true;
+  if (typeof value === "number") return value > 0;
+  if (typeof value === "string") {
+    // a flag or a date, never free text such as a status label
+    const v = value.trim().toLowerCase();
+    return ["1", "true", "oui", "yes"].includes(v) || /^\d{4}-\d{2}-\d{2}/.test(v);
+  }
+  return false;
+}
+export function labelPrintedFromCarrier(...sources) {
+  const seen = new Set();
+  const walk = (value, depth) => {
+    if (!value || typeof value !== "object" || depth > 5 || seen.has(value)) return false;
+    seen.add(value);
+    for (const [key, val] of Object.entries(value)) {
+      // a link to the label is not a sign that it was printed
+      if (PRINT_KEY.test(key) && !/(url|link|lien)/i.test(key) && isSet(val)) return true;
+      if (typeof val === "string" && PRINT_TEXT.test(val)) return true;
+      if (typeof val === "object" && walk(val, depth + 1)) return true;
+    }
+    return false;
+  };
+  return sources.some((source) => walk(source, 0));
+}
+
+// DHD sends its dates in Algerian time (UTC+1) without a zone
+function carrierDate(value) {
+  const v = String(value ?? "").trim();
+  if (!v) return null;
+  const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(v) ? v : `${v.replace(" ", "T")}+01:00`;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+const sameTime = (a, b) => (a ? new Date(a).getTime() : 0) === (b ? b.getTime() : 0);
+
+// the company's last remark on the parcel (delivery attempt, MAJ...)
+function lastCarrierEvent(row) {
+  const reasons = Array.isArray(row?.status_reason) ? row.status_reason : [];
+  const last = reasons[reasons.length - 1];
+  if (!last) return "";
+  const text = [last.remarque, last.commentaires].map((v) => String(v ?? "").trim()).filter(Boolean);
+  const where = [last.station, last.livreur].map((v) => String(v ?? "").trim()).filter(Boolean);
+  return `${text.join(" - ")}${where.length ? ` (${where.join(", ")})` : ""}`.slice(0, 300);
+}
+
+// Changes that only follow the company's side (fees, payment, driver...):
+// not counted as "details changed by the merchant".
+const CARRIER_META_FIELDS = new Set([
+  "carrierFee",
+  "carrierPaid",
+  "deliveredAt",
+  "carrierUpdatedAt",
+  "carrierLastEvent",
+  "driverName",
+  "driverPhone",
+  "labelPrinted",
+]);
+export function countsAsDetailChange(changes) {
+  return Boolean(changes) && Object.keys(changes).some((k) => !CARRIER_META_FIELDS.has(k));
+}
+
+// Fields of our order that differ from the company's parcel, or null.
+// row: a /get/orders row (fees, payment, delivery date, remarks; no commune
+// name). info: the OrderInfo of /get/trackings/info (commune name, remarque,
+// driver). The product is only taken when it is no longer the label we sent,
+// so an unchanged parcel keeps its product, variant and quantity.
+export function parcelChangesFor(order, row, info = null) {
+  if (!row && !info) return null;
+  const text = (v) => String(v ?? "").trim();
+  const pick = (...keys) => {
+    for (const [src, key] of keys) {
+      if (src && src[key] !== undefined && src[key] !== null) return src[key];
+    }
+    return undefined;
+  };
+  const changes = {};
+
+  const name = text(pick([row, "client"], [info, "client"]));
+  if (name && name !== order.customerName) changes.customerName = name.slice(0, 100);
+
+  const phone = normalizePhone(text(pick([row, "phone"], [info, "phone"])));
+  if (phone && phone !== order.phone) changes.phone = phone;
+
+  const phone2Raw = pick([row, "phone_2"], [info, "phone_2"]);
+  if (row || info) {
+    const phone2 = normalizePhone(text(phone2Raw)) || "";
+    if (phone2 !== (order.phone2 || "")) changes.phone2 = phone2;
+  }
+
+  const address = text(pick([row, "adresse"], [info, "adresse"]));
+  if (address && address !== order.address) changes.address = address.slice(0, 300);
+
+  const commune = text(pick([info, "commune"], [row, "commune"]));
+  if (commune && commune !== order.commune) changes.commune = commune.slice(0, 80);
+
+  const wilaya = Number(pick([row, "wilaya_id"], [info, "wilaya_id"]));
+  if (Number.isInteger(wilaya) && wilaya > 0 && wilaya !== order.wilayaCode) {
+    changes.wilayaCode = wilaya;
+  }
+
+  const stopDesk = pick([row, "stop_desk"], [info, "stop_desk"]);
+  if (stopDesk !== undefined && text(stopDesk) !== "") {
+    const deliveryType = Number(stopDesk) === 1 ? "desk" : "home";
+    if (deliveryType !== order.deliveryType) changes.deliveryType = deliveryType;
+  }
+
+  const montantRaw = pick([row, "montant"], [info, "montant"]);
+  const montant = Number(montantRaw);
+  if (text(montantRaw) !== "" && Number.isFinite(montant) && Math.round(montant) !== order.total) {
+    changes.total = Math.round(montant);
+  }
+
+  const product = text(pick([row, "products"], [info, "produit"]));
+  if (product && product !== carrierProductLabel(order) && product !== order.productTitle) {
+    changes.productTitle = product.slice(0, 200);
+    changes.variantTitle = "";
+  }
+
+  // the remark is only in /get/trackings/info; what we sent is the note cut to 255
+  if (info && info.remarque !== undefined && info.remarque !== null) {
+    const remarque = text(info.remarque);
+    if (remarque !== text(order.note).slice(0, 255)) changes.note = remarque.slice(0, 500);
+  }
+
+  const fee = Number(pick([row, "tarif_prestation"], [info, "tarif_prestation"]));
+  if (Number.isFinite(fee) && Math.round(fee) !== (order.carrierFee || 0)) {
+    changes.carrierFee = Math.round(fee);
+  }
+
+  if (row) {
+    const paid = row.payment_id !== null && row.payment_id !== undefined && text(row.payment_id) !== "";
+    if (paid !== Boolean(order.carrierPaid)) changes.carrierPaid = paid;
+
+    const deliveredAt = carrierDate(row.livred_at);
+    if (!sameTime(order.deliveredAt, deliveredAt)) changes.deliveredAt = deliveredAt;
+
+    const updatedAt = carrierDate(row.last_updated_at);
+    if (updatedAt && !sameTime(order.carrierUpdatedAt, updatedAt)) changes.carrierUpdatedAt = updatedAt;
+
+    const event = lastCarrierEvent(row);
+    if (event && event !== (order.carrierLastEvent || "")) changes.carrierLastEvent = event;
+  }
+
+  if (info) {
+    const driverName = text(info.driver_name).slice(0, 100);
+    const driverPhone = text(info.driver_phone).slice(0, 20);
+    if (driverName !== (order.driverName || "")) changes.driverName = driverName;
+    if (driverPhone !== (order.driverPhone || "")) changes.driverPhone = driverPhone;
+  }
+
+  if (!order.labelPrinted && labelPrintedFromCarrier(row, info)) changes.labelPrinted = true;
+
+  return Object.keys(changes).length > 0 ? changes : null;
+}
+
+/** @returns {Promise<{ error?: string, order?: any, client?: any, carrier?: any }>} */
 async function loadOrderWithClient(shop, orderId) {
   const order = await prisma.codOrder.findFirst({
     where: { id: String(orderId || ""), shop },
@@ -409,69 +714,20 @@ export async function validCarrierOrder({
   };
 }
 
-export async function updateCarrierOrder({ shop, orderId, patch }) {
-  const ctx = await loadOrderWithClient(shop, orderId);
-  if (ctx.error) return { ok: false, error: ctx.error };
-
-  const lockedByLabel = ctx.order.labelPrinted;
-  const apiPatch = lockedByLabel ? {} : { type: 1 };
-  if (patch.customerName) apiPatch.client = String(patch.customerName).trim();
-  if (patch.phone) apiPatch.tel = String(patch.phone).trim();
-  if (patch.address) apiPatch.adresse = String(patch.address).trim();
-  if (!lockedByLabel && patch.commune) {
-    apiPatch.commune = String(patch.commune).trim();
-  }
-  if (!lockedByLabel && patch.wilayaCode) {
-    apiPatch.wilaya = Number(patch.wilayaCode);
-  }
-  if (patch.total !== undefined && patch.total !== "") {
-    apiPatch.montant = Number(patch.total);
-  }
-  if (patch.note !== undefined) apiPatch.remarque = String(patch.note).slice(0, 255);
-  if (patch.productTitle) apiPatch.product = String(patch.productTitle).slice(0, 255);
-  if (
-    !lockedByLabel &&
-    (patch.deliveryType === "home" || patch.deliveryType === "desk")
-  ) {
-    apiPatch.stop_desk = patch.deliveryType === "desk" ? 1 : 0;
-  }
-
-  const res = await ctx.client.updateOrder(ctx.order.trackingNumber, apiPatch);
-  if (!res.ok) return { ok: false, error: res.error };
-
-  await prisma.codOrder.update({
-    where: { id: ctx.order.id },
-    data: {
-      ...(patch.customerName ? { customerName: apiPatch.client } : {}),
-      ...(patch.phone ? { phone: apiPatch.tel } : {}),
-      ...(patch.address ? { address: apiPatch.adresse } : {}),
-      ...(!lockedByLabel && patch.commune ? { commune: apiPatch.commune } : {}),
-      ...(!lockedByLabel && patch.wilayaCode
-        ? { wilayaCode: apiPatch.wilaya }
-        : {}),
-      ...(!lockedByLabel && patch.wilayaName
-        ? { wilayaName: String(patch.wilayaName) }
-        : {}),
-      ...(apiPatch.montant !== undefined
-        ? { total: Math.round(apiPatch.montant) }
-        : {}),
-      ...(patch.note !== undefined ? { note: String(patch.note).slice(0, 500) } : {}),
-      ...(patch.productTitle ? { productTitle: apiPatch.product } : {}),
-      ...(!lockedByLabel &&
-      (patch.deliveryType === "home" || patch.deliveryType === "desk")
-        ? { deliveryType: patch.deliveryType }
-        : {}),
-    },
-  });
-  return { ok: true, message: res.message };
-}
+// Once an order is uploaded, the delivery company owns the parcel: the app
+// never writes its details again, it only reads them back (see
+// parcelChangesFor and syncCarrierOrderStatuses). To change an order, either
+// change it on the company's website, or delete the parcel and edit the order
+// before uploading it again.
 
 export async function deleteCarrierOrder({ shop, orderId }) {
   const ctx = await loadOrderWithClient(shop, orderId);
   if (ctx.error) return { ok: false, error: ctx.error };
 
   const res = await ctx.client.deleteOrder(ctx.order.trackingNumber);
-  if (!res.ok) return { ok: false, error: res.error };
+  // already deleted on the company's website: free the order here too,
+  // otherwise it would keep a tracking number that leads nowhere
+  if (!res.ok && !res.missing) return { ok: false, error: res.error };
 
   await prisma.codOrder.update({
     where: { id: ctx.order.id },
@@ -486,7 +742,12 @@ export async function deleteCarrierOrder({ shop, orderId }) {
       lastSyncedAt: null,
     },
   });
-  return { ok: true, message: res.message };
+  return {
+    ok: true,
+    message: res.missing
+      ? "The parcel no longer existed at the delivery company: the order is free again."
+      : res.message,
+  };
 }
 
 export async function addCarrierMaj({ shop, orderId, content }) {
@@ -531,17 +792,96 @@ export async function getCarrierOrderDetails({ shop, orderId }) {
   const ctx = await loadOrderWithClient(shop, orderId);
   if (ctx.error) return { ok: false, error: ctx.error };
 
-  const [trackingRes, majRes] = await Promise.all([
-    ctx.client.getTrackingInfo(ctx.order.trackingNumber),
-    ctx.client.getMaj(ctx.order.trackingNumber),
+  const tracking = ctx.order.trackingNumber;
+  const [trackingRes, majRes, statusRes, parcelRes, infoRes] = await Promise.all([
+    ctx.client.getTrackingInfo(tracking),
+    ctx.client.getMaj(tracking),
+    ctx.client.getOrdersStatus([tracking]).catch(() => ({ ok: false })),
+    ctx.client
+      .getOrders({ tracking })
+      .catch(() => ({ ok: false, orders: [] })),
+    ctx.client.getTrackingsInfo([tracking]).catch(() => ({ ok: false })),
   ]);
+  const orderInfo = infoRes.ok ? infoRes.data?.[tracking]?.OrderInfo || null : null;
+  const live = statusRes.ok ? statusRes.details?.[tracking] || null : null;
+  // the parcel as the delivery company has it (archived parcels are not listed)
+  const row = parcelRes.ok
+    ? parcelRes.orders.find((r) => r.tracking === tracking) || null
+    : null;
+  // Deleted on the company's website: it says the parcel is unknown and sends
+  // nothing about it. An archived parcel is missing from the list too, so the
+  // list alone is never enough to say it is gone.
+  const missing = Boolean(trackingRes.missing) && !row && !orderInfo;
+  const src = row || orderInfo;
+  const parcel = src
+    ? {
+        customerName: String(src.client || ""),
+        phone: String(src.phone || ""),
+        phone2: String(src.phone_2 || ""),
+        address: String(src.adresse || ""),
+        commune: String(orderInfo?.commune || row?.commune || ""),
+        wilayaCode: Number(src.wilaya_id) || null,
+        total: Number(src.montant),
+        productTitle: String(row?.products || orderInfo?.produit || ""),
+        note: orderInfo ? String(orderInfo.remarque || "") : null,
+        deliveryType:
+          src.stop_desk === undefined || src.stop_desk === null
+            ? null
+            : Number(src.stop_desk) === 1
+              ? "desk"
+              : "home",
+        fee: Number(src.tarif_prestation) || 0,
+        returnFee: Number(src.tarif_retour) || 0,
+        paid: Boolean(row && row.payment_id),
+        deliveredAt: row?.livred_at || null,
+        returnAskedAt: row?.return_asked_at || null,
+        updatedAt: row?.last_updated_at || null,
+        driverName: String(orderInfo?.driver_name || ""),
+        driverPhone: String(orderInfo?.driver_phone || ""),
+        reasons: Array.isArray(row?.status_reason) ? row.status_reason : [],
+      }
+    : null;
+
+  // what the company has now is fresher than the last sync: keep it
+  const liveKey = live?.status ? normalizeStatusKey(live.status) : "";
+  const parcelChanges = parcelChangesFor(ctx.order, row, orderInfo);
+  const printedNow =
+    !ctx.order.labelPrinted &&
+    !parcelChanges?.labelPrinted &&
+    labelPrintedFromCarrier(trackingRes.ok ? trackingRes.info : null, live);
+  if ((liveKey && liveKey !== ctx.order.carrierStatus) || parcelChanges || printedNow) {
+    await prisma.codOrder.update({
+      where: { id: ctx.order.id },
+      data: {
+        ...(parcelChanges || {}),
+        ...(liveKey ? { carrierStatus: liveKey } : {}),
+        ...(printedNow ? { labelPrinted: true } : {}),
+        lastSyncedAt: new Date(),
+      },
+    });
+  }
 
   return {
     ok: true,
-    tracking: ctx.order.trackingNumber,
+    tracking,
+    carrierStatus: liveKey || ctx.order.carrierStatus,
     info: trackingRes.ok ? trackingRes.info : null,
     infoError: trackingRes.ok ? "" : trackingRes.error,
     maj: majRes.ok ? majRes.items : [],
+    missing,
+    attempts: live?.attempts || [],
+    desk: live?.desk || null,
+    parcel,
+    labelPrinted: Boolean(
+      ctx.order.labelPrinted || parcelChanges?.labelPrinted || printedNow,
+    ),
+    // exactly what the company sent, to check by eye
+    raw: {
+      parcel: row,
+      orderInfo,
+      status: live,
+      tracking: trackingRes.ok ? trackingRes.info : null,
+    },
   };
 }
 
@@ -641,4 +981,94 @@ export async function fetchBulkLabels({ shop, orderIds }) {
     errors,
     count: printedIds.length,
   };
+}
+
+function cleanIdList(orderIds) {
+  return Array.isArray(orderIds)
+    ? [...new Set(orderIds.map((v) => String(v || "").trim()).filter(Boolean))]
+    : [];
+}
+
+// /valid/order for several uploaded parcels (one request each). Parcels that
+// are already shipped are skipped; after shipping they can no longer be edited.
+export async function validCarrierOrdersBulk({
+  admin,
+  shop,
+  orderIds,
+  askCollection = false,
+}) {
+  const ids = cleanIdList(orderIds).slice(0, MAX_BULK_PARCELS);
+  const conn = await getShopCarrierClient(shop);
+  if (!conn) return { ok: false, error: "Delivery company is not connected." };
+
+  const orders = await prisma.codOrder.findMany({
+    where: {
+      shop,
+      id: { in: ids },
+      trackingNumber: { not: "" },
+      carrierValidated: false,
+    },
+  });
+  if (orders.length === 0) {
+    return { ok: false, error: "None of the selected parcels are waiting to be shipped." };
+  }
+
+  let sent = 0;
+  const errors = [];
+  for (const order of orders) {
+    let res;
+    try {
+      res = await conn.client.validOrder(order.trackingNumber, askCollection);
+    } catch (error) {
+      res = { ok: false, error: error.message };
+    }
+    if (!res.ok) {
+      errors.push(`${order.orderName}: ${res.error}`);
+      continue;
+    }
+    await prisma.codOrder.update({
+      where: { id: order.id },
+      data: { carrierValidated: true, carrierStatus: "expedie" },
+    });
+    await syncTrackingToShopify(admin, {
+      shopifyOrderId: order.shopifyOrderId,
+      carrierName: conn.carrier.name,
+      trackingNumber: order.trackingNumber,
+    });
+    sent += 1;
+  }
+
+  return {
+    ok: sent > 0,
+    sent,
+    failed: errors.length,
+    error: errors[0] || "",
+  };
+}
+
+// /valid/returns takes every tracking in one request, but only answers
+// "success" or "fail" for the whole list: the statuses are then synced to see
+// which parcels Ecotrack really marked as received.
+export async function validCarrierReturnsBulk({ admin, shop, orderIds }) {
+  const ids = cleanIdList(orderIds).slice(0, 100);
+  const conn = await getShopCarrierClient(shop);
+  if (!conn) return { ok: false, error: "Delivery company is not connected." };
+
+  const orders = await prisma.codOrder.findMany({
+    where: { shop, id: { in: ids }, trackingNumber: { not: "" } },
+    select: { id: true, trackingNumber: true },
+  });
+  if (orders.length === 0) {
+    return { ok: false, error: "Select parcels that have a tracking number." };
+  }
+
+  const res = await conn.client.validReturns(orders.map((o) => o.trackingNumber));
+  if (!res.ok) return { ok: false, error: res.error };
+
+  await syncCarrierOrderStatuses({
+    admin,
+    shop,
+    orderIds: orders.map((o) => o.id),
+  }).catch(() => {});
+  return { ok: true, message: `Returns confirmed for ${orders.length} parcel(s)` };
 }

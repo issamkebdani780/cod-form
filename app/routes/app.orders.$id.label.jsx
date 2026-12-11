@@ -1,6 +1,11 @@
+import { Buffer } from "node:buffer";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { getShopCarrierClient } from "../models/carrierOrders.server";
+
+// GET /app/orders/:id/label -> the parcel label PDF. Fetched by the app page
+// (see app/lib/openPdf.js), which sends the Shopify session token.
+const TEXT = { "Content-Type": "text/plain; charset=utf-8" };
 
 export const loader = async ({ request, params }) => {
   const { session } = await authenticate.admin(request);
@@ -9,12 +14,18 @@ export const loader = async ({ request, params }) => {
   });
 
   if (!order || !order.trackingNumber) {
-    return new Response("Label not available for this order.", { status: 404 });
+    return new Response("Label not available for this order.", {
+      status: 404,
+      headers: TEXT,
+    });
   }
 
   const conn = await getShopCarrierClient(session.shop);
   if (!conn) {
-    return new Response("Delivery company is not connected.", { status: 400 });
+    return new Response("Delivery company is not connected.", {
+      status: 400,
+      headers: TEXT,
+    });
   }
 
   try {
@@ -22,6 +33,16 @@ export const loader = async ({ request, params }) => {
     if (!label.ok) {
       return new Response(label.error || "Could not load label.", {
         status: 502,
+        headers: TEXT,
+      });
+    }
+
+    // some companies send the PDF as application/octet-stream
+    const isPdf = Buffer.from(label.bytes).subarray(0, 5).toString("latin1") === "%PDF-";
+    if (!isPdf) {
+      return new Response("The delivery company did not send a PDF label.", {
+        status: 502,
+        headers: TEXT,
       });
     }
 
@@ -32,7 +53,7 @@ export const loader = async ({ request, params }) => {
 
     return new Response(label.bytes, {
       headers: {
-        "Content-Type": label.contentType || "application/pdf",
+        "Content-Type": "application/pdf",
         "Content-Disposition": `inline; filename="label-${order.trackingNumber}.pdf"`,
         "Cache-Control": "no-store",
       },
@@ -40,6 +61,7 @@ export const loader = async ({ request, params }) => {
   } catch (error) {
     return new Response(error?.message || "Could not load label.", {
       status: 502,
+      headers: TEXT,
     });
   }
 };

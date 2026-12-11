@@ -303,4 +303,20 @@ describe("Smart Offers — Form Placement & Reordering", () => {
     assert.equal(pub.promos.position, "top");
     assert.equal(pub.promos.order, 5);
   });
+
+  it("never publishes the promo codes themselves to the storefront", () => {
+    const normalized = normalizeOffers({
+      quantityOffersJson: "{}",
+      upsellJson: "{}",
+      promoCodesJson: JSON.stringify({
+        ...DEFAULT_PROMOS,
+        enabled: true,
+        codes: [{ code: "SECRET50", type: "percent", value: 50, enabled: true }],
+      }),
+    });
+    const pub = toPublicOffers(normalized);
+    assert.equal(pub.promos.enabled, true);
+    assert.equal(pub.promos.codes, undefined);
+    assert.ok(!JSON.stringify(pub).includes("SECRET50"));
+  });
 });

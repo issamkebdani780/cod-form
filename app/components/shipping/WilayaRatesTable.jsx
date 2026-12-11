@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { PNumberField, PSearchField } from "../PolarisControls";
 
+/** @type {import("react").CSSProperties} */
 const numInputStyle = {
   width: 98,
   padding: "6px 8px",
@@ -38,7 +39,7 @@ export function WilayaRatesTable({
   return (
     <s-section heading="Shipping rates by wilaya (58 wilayas)">
       <s-stack direction="block" gap="base">
-        <s-text tone="subdued" fontSize="small">
+        <s-text color="subdued" fontSize="small">
           Leave a field empty to disable that method in a wilaya. Enter{" "}
           <strong>0</strong> to offer free delivery for that wilaya.
         </s-text>
@@ -50,7 +51,7 @@ export function WilayaRatesTable({
           background="subdued"
         >
           <s-stack direction="block" gap="small">
-            <s-text fontweight="semibold" fontSize="small">
+            <s-text fontWeight="semibold" fontSize="small">
               Quick bulk pricing tools
             </s-text>
             <s-stack
@@ -144,10 +145,10 @@ export function WilayaRatesTable({
                   <s-table-row key={w.code}>
                     <s-table-cell>
                       <s-stack direction="block" gap="none">
-                        <s-text fontweight="semibold">
+                        <s-text fontWeight="semibold">
                           {String(w.code).padStart(2, "0")} — {w.name}
                         </s-text>
-                        <s-text tone="subdued" fontSize="small">
+                        <s-text color="subdued" fontSize="small">
                           {w.communes} communes · {w.desks} stop desk(s)
                         </s-text>
                       </s-stack>
@@ -189,7 +190,7 @@ export function WilayaRatesTable({
                       )}
                     </s-table-cell>
                     <s-table-cell>
-                      <s-text tone="subdued">
+                      <s-text color="subdued">
                         {fee
                           ? `${fee.home > 0 ? fee.home : "—"} / ${fee.desk > 0 ? fee.desk : "—"}`
                           : "—"}
@@ -197,7 +198,7 @@ export function WilayaRatesTable({
                     </s-table-cell>
                     <s-table-cell>
                       {diff === null ? (
-                        <s-text tone="subdued">—</s-text>
+                        <s-text color="subdued">—</s-text>
                       ) : diff > 0 ? (
                         <s-badge tone="success">+{diff} DZD</s-badge>
                       ) : diff < 0 ? (

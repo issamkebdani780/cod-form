@@ -129,7 +129,7 @@ export function FieldEditorCard({
 
       {!el.visible && isCarrierCore && (
         <s-box paddingBlockStart="small-200">
-          <s-text tone="subdued" fontSize="small">
+          <s-text color="subdued" fontSize="small">
             Hidden on storefront — delivery companies (Ecotrack) need name,
             phone, wilaya, and commune when uploading a parcel, so you can fill
             missing details on the Orders page later.
