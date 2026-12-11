@@ -112,3 +112,29 @@ export function formatTrackingEvent(code) {
   const key = normalizeStatusKey(code);
   return TRACKING_EVENTS[key] || formatCarrierStatus(code)?.label || code;
 }
+
+export function extractOrderOffers(attributionRaw) {
+  if (!attributionRaw) return null;
+  try {
+    const parsed =
+      typeof attributionRaw === "string"
+        ? JSON.parse(attributionRaw)
+        : attributionRaw;
+    const o = parsed?.offers;
+    if (!o || typeof o !== "object") return null;
+    return {
+      tierTitle: String(o.tierTitle || "").trim(),
+      tierQuantity: Number(o.tierQuantity) || 0,
+      tierDiscount: Math.max(0, Math.round(Number(o.tierDiscount) || 0)),
+      tierFreeShipping: Boolean(o.tierFreeShipping),
+      promoCode: String(o.promoCode || "").trim(),
+      promoType: String(o.promoType || "").trim(),
+      promoValue: Math.max(0, Number(o.promoValue) || 0),
+      promoDiscount: Math.max(0, Math.round(Number(o.promoDiscount) || 0)),
+      promoFreeShipping: Boolean(o.promoFreeShipping),
+      upsellDiscount: Math.max(0, Math.round(Number(o.upsellDiscount) || 0)),
+    };
+  } catch {
+    return null;
+  }
+}

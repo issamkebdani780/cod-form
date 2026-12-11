@@ -38,6 +38,7 @@ import {
   MANUAL_ORDER_STATUSES,
   ORDER_STATUSES,
   ORDER_STATUS_MAP,
+  extractOrderOffers,
   formatCarrierStatus,
 } from "../lib/orders";
 import { CarrierDetailsModal } from "../components/orders/CarrierDetailsModal";
@@ -71,12 +72,59 @@ function formatMoney(amount, currency) {
   }
 }
 
-function whatsappConfirmUrl(order, currencyCode) {
-  const digits = String(order.phone || "").replace(/\D/g, "");
-  if (!digits) return "";
-  const intl = digits.startsWith("0") ? `213${digits.slice(1)}` : digits;
-  const msg = `مرحباً ${order.customerName}، نؤكد طلبك رقم ${order.orderName} (${order.productTitle} ×${order.quantity}) إلى ${order.wilayaName} (${order.commune}) بمبلغ ${order.total} ${currencyCode}. هل نرسل الطلب؟`;
-  return `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
+const STATUS_SELECT_STYLES = {
+  new: { background: "#eff6ff", borderColor: "#bfdbfe", color: "#1d4ed8" },
+  confirmed: { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#047857" },
+  no_answer: { background: "#fffbeb", borderColor: "#fde68a", color: "#b45309" },
+  cancelled: { background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c" },
+};
+
+function OfferPill({ children, bg, color, border, title }) {
+  return (
+    <span
+      title={title}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        maxWidth: 220,
+        padding: "2px 8px",
+        borderRadius: 999,
+        fontSize: 11,
+        fontWeight: 600,
+        lineHeight: 1.35,
+        background: bg,
+        color,
+        border: `1px solid ${border}`,
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+function formatPromoBenefit(offerMeta, currencyCode) {
+  if (!offerMeta?.promoCode) return "";
+  if (offerMeta.promoFreeShipping || offerMeta.promoType === "free_shipping") {
+    return "Free ship";
+  }
+  if (offerMeta.promoType === "percent" && offerMeta.promoValue > 0) {
+    return `-${offerMeta.promoValue}%`;
+  }
+  if (offerMeta.promoType === "fixed" && offerMeta.promoValue > 0) {
+    return `-${formatMoney(offerMeta.promoValue, currencyCode)}`;
+  }
+  if (offerMeta.promoDiscount > 0) {
+    return `-${formatMoney(offerMeta.promoDiscount, currencyCode)}`;
+  }
+  return "";
+}
+
+function telHrefFor(phone) {
+  const cleaned = String(phone || "").replace(/[^\d+]/g, "");
+  return cleaned ? `tel:${cleaned}` : "";
 }
 
 export const loader = async ({ request }) => {
@@ -151,6 +199,7 @@ export const loader = async ({ request }) => {
       shipping: o.shipping,
       discount: o.discount || 0,
       upsellTitle: o.upsellTitle || "",
+      offerMeta: extractOrderOffers(o.attribution),
       total: o.total,
       note: o.note,
       status: o.status,
@@ -613,7 +662,7 @@ export default function OrdersPage() {
               alignItems="center"
               gap="small"
             >
-              <s-text fontweight="semibold">
+              <s-text fontWeight="semibold">
                 {selectedIds.length} order(s) selected
               </s-text>
               <s-stack direction="inline" gap="small">
@@ -684,8 +733,8 @@ export default function OrdersPage() {
                 <s-table-header>Order</s-table-header>
                 <s-table-header>Customer</s-table-header>
                 <s-table-header>Location</s-table-header>
-                <s-table-header>Product</s-table-header>
-                <s-table-header format="numeric">Total</s-table-header>
+                <s-table-header>Product &amp; Offers</s-table-header>
+                <s-table-header>Total</s-table-header>
                 <s-table-header>Status</s-table-header>
                 <s-table-header>Carrier ({carrierName || "Delivery"})</s-table-header>
                 <s-table-header>Actions</s-table-header>
@@ -699,7 +748,34 @@ export default function OrdersPage() {
                   };
                   const carrierMeta = formatCarrierStatus(order.carrierStatus);
                   const isChecked = selectedIds.includes(order.id);
-                  const waHref = whatsappConfirmUrl(order, currencyCode);
+                  const telHref = telHrefFor(order.phone);
+                  const offerMeta = order.offerMeta;
+                  const hasSmartOffer = Boolean(
+                    offerMeta &&
+                      (offerMeta.tierDiscount > 0 ||
+                        offerMeta.tierFreeShipping ||
+                        (offerMeta.tierTitle && offerMeta.tierQuantity > 1)),
+                  );
+                  const hasPromo = Boolean(offerMeta?.promoCode);
+                  const promoBenefit = formatPromoBenefit(
+                    offerMeta,
+                    currencyCode,
+                  );
+                  const freeShipByOffer = Boolean(
+                    offerMeta?.tierFreeShipping || offerMeta?.promoFreeShipping,
+                  );
+                  const hasLegacyDiscountOnly =
+                    order.discount > 0 && !hasSmartOffer && !hasPromo;
+                  const hasAnyBadge =
+                    hasSmartOffer ||
+                    Boolean(order.upsellTitle) ||
+                    hasPromo ||
+                    hasLegacyDiscountOnly;
+                  const selectColors = STATUS_SELECT_STYLES[order.status] || {
+                    background: "#ffffff",
+                    borderColor: "#d1d5db",
+                    color: "#111827",
+                  };
 
                   return (
                     <s-table-row key={order.id}>
@@ -715,46 +791,64 @@ export default function OrdersPage() {
                       </s-table-cell>
 
                       <s-table-cell>
-                        <s-stack direction="block" gap="none">
-                          <s-text fontweight="semibold">
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 2,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <s-text fontWeight="semibold">
                             {order.orderName}
                           </s-text>
                           <s-text tone="subdued" fontSize="small">
                             {order.createdAt}
                           </s-text>
-                        </s-stack>
+                        </div>
                       </s-table-cell>
 
                       <s-table-cell>
-                        <s-stack direction="block" gap="none">
-                          <s-text fontweight="semibold">
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 2,
+                          }}
+                        >
+                          <s-text fontWeight="semibold">
                             {order.customerName}
                           </s-text>
-                          <s-stack direction="inline" gap="small-200">
-                            <s-text tone="subdued" fontSize="small">
+                          {telHref ? (
+                            <a
+                              href={telHref}
+                              title={`Call ${order.phone}`}
+                              style={{
+                                fontSize: 12,
+                                color: "#2563eb",
+                                fontWeight: 500,
+                                textDecoration: "none",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
                               {order.phone}
+                            </a>
+                          ) : (
+                            <s-text tone="subdued" fontSize="small">
+                              {order.phone || "—"}
                             </s-text>
-                            {waHref && (
-                              <a
-                                href={waHref}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{
-                                  fontSize: 11,
-                                  color: "#059669",
-                                  fontWeight: 600,
-                                  textDecoration: "none",
-                                }}
-                              >
-                                WhatsApp
-                              </a>
-                            )}
-                          </s-stack>
-                        </s-stack>
+                          )}
+                        </div>
                       </s-table-cell>
 
                       <s-table-cell>
-                        <s-stack direction="block" gap="none">
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 2,
+                          }}
+                        >
                           <s-text>
                             {String(order.wilayaCode).padStart(2, "0")}{" "}
                             {order.wilayaName}
@@ -764,12 +858,19 @@ export default function OrdersPage() {
                             {DELIVERY_TYPE_LABELS[order.deliveryType] ||
                               order.deliveryType}
                           </s-text>
-                        </s-stack>
+                        </div>
                       </s-table-cell>
 
                       <s-table-cell>
-                        <s-stack direction="block" gap="none">
-                          <s-text>
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 3,
+                            minWidth: 160,
+                          }}
+                        >
+                          <s-text fontWeight="semibold">
                             {order.productTitle} ×{order.quantity}
                           </s-text>
                           {order.variantTitle && (
@@ -777,29 +878,109 @@ export default function OrdersPage() {
                               {order.variantTitle}
                             </s-text>
                           )}
-                          {order.upsellTitle && (
-                            <s-badge tone="success">
-                              + {order.upsellTitle}
-                            </s-badge>
+                          {hasAnyBadge && (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: 4,
+                                marginTop: 2,
+                              }}
+                            >
+                              {hasSmartOffer && (
+                                <OfferPill
+                                  bg="#eff6ff"
+                                  color="#1d4ed8"
+                                  border="#bfdbfe"
+                                  title={
+                                    offerMeta.tierTitle ||
+                                    `Bundle ×${offerMeta.tierQuantity}`
+                                  }
+                                >
+                                  Offer:{" "}
+                                  {offerMeta.tierTitle ||
+                                    `${offerMeta.tierQuantity}×`}
+                                </OfferPill>
+                              )}
+                              {order.upsellTitle && (
+                                <OfferPill
+                                  bg="#ecfdf5"
+                                  color="#047857"
+                                  border="#a7f3d0"
+                                  title={`1-Click Upsell: ${order.upsellTitle}`}
+                                >
+                                  Upsell: {order.upsellTitle}
+                                </OfferPill>
+                              )}
+                              {hasPromo && (
+                                <OfferPill
+                                  bg="#fffbeb"
+                                  color="#b45309"
+                                  border="#fde68a"
+                                  title={`Promo code ${offerMeta.promoCode}${promoBenefit ? ` (${promoBenefit})` : ""}`}
+                                >
+                                  Promo: {offerMeta.promoCode}
+                                  {promoBenefit ? ` (${promoBenefit})` : ""}
+                                </OfferPill>
+                              )}
+                              {hasLegacyDiscountOnly && (
+                                <OfferPill
+                                  bg="#fffbeb"
+                                  color="#b45309"
+                                  border="#fde68a"
+                                  title={`Discount applied: -${formatMoney(order.discount, currencyCode)}`}
+                                >
+                                  {order.upsellTitle
+                                    ? `Discount -${formatMoney(order.discount, currencyCode)}`
+                                    : `Offer / Promo (-${formatMoney(order.discount, currencyCode)})`}
+                                </OfferPill>
+                              )}
+                            </div>
                           )}
                           {order.note && (
                             <s-text tone="subdued" fontSize="small">
                               Note: {order.note.slice(0, 48)}
                             </s-text>
                           )}
-                        </s-stack>
+                        </div>
                       </s-table-cell>
 
                       <s-table-cell>
-                        <s-stack direction="block" gap="none">
-                          <s-text fontweight="semibold">
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 2,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <s-text fontWeight="semibold">
                             {formatMoney(order.total, currencyCode)}
                           </s-text>
-                          <s-text tone="subdued" fontSize="small">
-                            Ship: {order.shipping} {currencyCode}
-                            {order.discount > 0 ? ` · -${order.discount}` : ""}
-                          </s-text>
-                        </s-stack>
+                          <span style={{ fontSize: 12, color: "#6b7280" }}>
+                            {order.shipping === 0 ? (
+                              <span
+                                style={{ color: "#059669", fontWeight: 600 }}
+                              >
+                                Free shipping
+                                {freeShipByOffer ? " (Offer)" : ""}
+                              </span>
+                            ) : (
+                              `Ship: ${formatMoney(order.shipping, currencyCode)}`
+                            )}
+                          </span>
+                          {order.discount > 0 && (
+                            <span
+                              style={{
+                                fontSize: 11,
+                                color: "#059669",
+                                fontWeight: 600,
+                              }}
+                            >
+                              Saved: -{formatMoney(order.discount, currencyCode)}
+                            </span>
+                          )}
+                        </div>
                       </s-table-cell>
 
                       <s-table-cell>
@@ -812,11 +993,16 @@ export default function OrdersPage() {
                             aria-label={`Status for ${order.orderName}`}
                             value={order.status}
                             style={{
-                              padding: "5px 8px",
-                              borderRadius: 6,
-                              border: "1px solid #c9cccf",
+                              minWidth: 108,
+                              height: 30,
+                              padding: "0 8px",
+                              borderRadius: 8,
+                              border: `1px solid ${selectColors.borderColor}`,
                               fontSize: 12,
-                              background: "#fff",
+                              fontWeight: 600,
+                              background: selectColors.background,
+                              color: selectColors.color,
+                              cursor: "pointer",
                             }}
                             onChange={(e) =>
                               rowFetcher.submit(
@@ -840,11 +1026,24 @@ export default function OrdersPage() {
 
                       <s-table-cell>
                         {order.trackingNumber ? (
-                          <s-stack direction="block" gap="small-200">
-                            <s-text fontweight="semibold" fontSize="small">
+                          <div
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 4,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <s-text fontWeight="semibold" fontSize="small">
                               {order.trackingNumber}
                             </s-text>
-                            <s-stack direction="inline" gap="small-200">
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 4,
+                              }}
+                            >
                               {carrierMeta && (
                                 <s-badge tone={carrierMeta.tone}>
                                   {carrierMeta.label}
@@ -853,8 +1052,8 @@ export default function OrdersPage() {
                               {order.labelPrinted && (
                                 <s-badge tone="neutral">Printed</s-badge>
                               )}
-                            </s-stack>
-                          </s-stack>
+                            </div>
+                          </div>
                         ) : order.status === "confirmed" && carrierConnected ? (
                           <s-button
                             variant="secondary"
@@ -879,7 +1078,15 @@ export default function OrdersPage() {
                       </s-table-cell>
 
                       <s-table-cell>
-                        <s-stack direction="inline" gap="small-200">
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            flexWrap: "nowrap",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
                           {order.trackingNumber ? (
                             <>
                               <s-button
@@ -930,7 +1137,7 @@ export default function OrdersPage() {
                               Delete
                             </s-button>
                           )}
-                        </s-stack>
+                        </div>
                       </s-table-cell>
                     </s-table-row>
                   );

@@ -540,6 +540,18 @@ export async function createCodOrder({
     sourceUrl: clean(rawAttr.sourceUrl, 500),
     ip: clean(ip, 80),
     userAgent: clean(userAgent, 300),
+    offers: {
+      tierTitle: qtyCalc.tier ? clean(qtyCalc.tier.title, 80) : "",
+      tierQuantity: qtyCalc.tier ? Number(qtyCalc.tier.quantity) || 0 : 0,
+      tierDiscount: Math.round(qtyCalc.discount || 0),
+      tierFreeShipping: Boolean(qtyCalc.freeShipping),
+      promoCode: promoResult.valid ? promoResult.promo.code : "",
+      promoType: promoResult.valid ? promoResult.promo.type : "",
+      promoValue: promoResult.valid ? Number(promoResult.promo.value) || 0 : 0,
+      promoDiscount: Math.round(promoDiscount || 0),
+      promoFreeShipping: Boolean(promoResult.valid && promoResult.freeShipping),
+      upsellDiscount: Math.round(upsellDiscount || 0),
+    },
   };
 
   // 7. save our own record (used by the Orders page, carriers and the team later)

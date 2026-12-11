@@ -8,6 +8,7 @@ import {
   scriptSafeJson,
 } from "../app/lib/shippingRules.js";
 import {
+  extractOrderOffers,
   formatCarrierStatus,
   normalizeStatusKey,
   shopifyEventForCarrierStatus,
@@ -84,6 +85,42 @@ describe("Order & Carrier Status Helpers", () => {
     assert.equal(shopifyEventForCarrierStatus("En livraison"), "OUT_FOR_DELIVERY");
     assert.equal(shopifyEventForCarrierStatus("Retour reçu"), "FAILURE");
     assert.equal(formatCarrierStatus("payé_et_archivé")?.tone, "success");
+  });
+
+  it("extracts Smart Offer and Promo Code indicators safely from order attribution", () => {
+    assert.equal(extractOrderOffers(""), null);
+    assert.equal(extractOrderOffers("not-json"), null);
+    assert.equal(extractOrderOffers(JSON.stringify({ fbp: "fb.1.123" })), null);
+
+    const parsed = extractOrderOffers(
+      JSON.stringify({
+        eventId: "cod_123",
+        offers: {
+          tierTitle: "2 pièces — -15%",
+          tierQuantity: 2,
+          tierDiscount: 1200,
+          tierFreeShipping: true,
+          promoCode: "DZ10",
+          promoType: "percent",
+          promoValue: 10,
+          promoDiscount: 680,
+          promoFreeShipping: false,
+          upsellDiscount: 300,
+        },
+      }),
+    );
+    assert.deepEqual(parsed, {
+      tierTitle: "2 pièces — -15%",
+      tierQuantity: 2,
+      tierDiscount: 1200,
+      tierFreeShipping: true,
+      promoCode: "DZ10",
+      promoType: "percent",
+      promoValue: 10,
+      promoDiscount: 680,
+      promoFreeShipping: false,
+      upsellDiscount: 300,
+    });
   });
 });
 
