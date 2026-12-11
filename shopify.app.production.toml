@@ -3,7 +3,7 @@
 
 client_id = "e96abf16583bdc1f0a2993790f88f64b"
 name = "CODTrack"
-application_url = "https://cod-form-production-af07239d.up.railway.app"
+application_url = "https://codtrack.site"
 embedded = true
 
 [build]
@@ -37,9 +37,9 @@ api_version = "2026-07"
 scopes = "read_products,write_orders,write_app_proxy,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_order_edits,write_order_edits"
 
 [auth]
-redirect_urls = [ "https://cod-form-production-af07239d.up.railway.app/api/auth" ]
+redirect_urls = [ "https://codtrack.site/api/auth" ]
 
 [app_proxy]
-url = "https://cod-form-production-af07239d.up.railway.app/proxy"
+url = "https://codtrack.site/proxy"
 subpath = "cod"
 prefix = "apps"
