@@ -1,5 +1,10 @@
 /* eslint-disable react/prop-types */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  buildFormLayoutItems,
+  computeQuantityOffer,
+  computeUpsellPrice,
+} from "../../lib/offers";
 
 function hexToRgba(hex, opacity) {
   const h = String(hex || "#ffffff").replace("#", "");
@@ -27,6 +32,13 @@ const LABELS = {
     home: "التوصيل للمنزل",
     desk: "مكتب شركة التوصيل (Stop Desk)",
     currency: "د.ج",
+    free: "مجاني",
+    discount: "التخفيض",
+    upsellLine: "إضافة العرض الخاص",
+    upsellAdd: "+ أضف للطلب",
+    upsellAdded: "✓ تمت الإضافة",
+    applyPromo: "تطبيق",
+    freeShippingBadge: "توصيل مجاني ✓",
   },
   fr: {
     sampleProduct: "Baskets Classiques Pro",
@@ -37,6 +49,13 @@ const LABELS = {
     home: "Livraison à domicile",
     desk: "Point relais (Stop Desk)",
     currency: "DA",
+    free: "Gratuit",
+    discount: "Réduction",
+    upsellLine: "Offre spéciale ajoutée",
+    upsellAdd: "+ Ajouter",
+    upsellAdded: "✓ Ajouté",
+    applyPromo: "Appliquer",
+    freeShippingBadge: "Livraison gratuite ✓",
   },
   en: {
     sampleProduct: "Classic Runner Sneakers",
@@ -47,24 +66,76 @@ const LABELS = {
     home: "Home delivery",
     desk: "Stop desk pickup",
     currency: "DZD",
+    free: "Free",
+    discount: "Discount",
+    upsellLine: "Special offer add-on",
+    upsellAdd: "+ Add to order",
+    upsellAdded: "✓ Added",
+    applyPromo: "Apply",
+    freeShippingBadge: "Free shipping ✓",
   },
 };
 
-export function LiveFormPreview({ config }) {
+const EMPTY_TIERS = [];
+
+export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
   const [delivery, setDelivery] = useState("home");
-  const [qty, setQty] = useState(1);
+
+  const qtyOffersEnabled = Boolean(offers?.quantityOffers?.enabled);
+  const tiers = offers?.quantityOffers?.tiers || EMPTY_TIERS;
+  const defaultTierQty =
+    tiers.find((tier) => tier.isDefault)?.quantity || tiers[0]?.quantity || 1;
+
+  const [qty, setQty] = useState(qtyOffersEnabled ? defaultTierQty : 1);
+  const [bumpOn, setBumpOn] = useState(Boolean(offers?.upsell?.preselected));
+
+  useEffect(() => {
+    setBumpOn(Boolean(offers?.upsell?.preselected));
+  }, [offers?.upsell?.preselected]);
+
+  useEffect(() => {
+    if (!qtyOffersEnabled) return;
+    const exists = tiers.some((tier) => tier.quantity === qty);
+    if (!exists) setQty(defaultTierQty);
+  }, [qtyOffersEnabled, tiers, qty, defaultTierQty]);
 
   const d = config.design || {};
   const isRtl = config.language === "ar";
   const t = LABELS[config.language] || LABELS.ar;
+  const cur = currencyCode || t.currency;
   const textColor = d.textColor || "#111827";
   const mutedColor = d.mutedColor || "#6b7280";
   const accentColor = d.accentColor || d.buttonColor || "#059669";
   const fieldBg = d.fieldBg || "#ffffff";
 
   const itemPrice = 3900;
-  const shippingFee = delivery === "desk" ? 400 : 600;
-  const total = itemPrice * qty + shippingFee;
+  const activeQty = qtyOffersEnabled ? qty : qty;
+  const tierCalc = qtyOffersEnabled
+    ? computeQuantityOffer({
+        unitPrice: itemPrice,
+        quantity: activeQty,
+        quantityOffers: offers.quantityOffers,
+      })
+    : {
+        gross: itemPrice * activeQty,
+        discount: 0,
+        net: itemPrice * activeQty,
+        freeShipping: false,
+      };
+
+  const upsellEnabled = Boolean(offers?.upsell?.enabled);
+  const upsellPricing = upsellEnabled
+    ? computeUpsellPrice({
+        originalPrice: offers.upsell.originalPrice || 1500,
+        discountType: offers.upsell.discountType,
+        discountValue: offers.upsell.discountValue,
+      })
+    : { originalPrice: 0, discount: 0, finalPrice: 0 };
+  const upsellCharge = upsellEnabled && bumpOn ? upsellPricing.finalPrice : 0;
+
+  const baseShippingFee = delivery === "desk" ? 400 : 600;
+  const shippingFee = tierCalc.freeShipping ? 0 : baseShippingFee;
+  const total = tierCalc.net + upsellCharge + shippingFee;
 
   const fieldStyle = {
     width: "100%",
@@ -87,6 +158,757 @@ export function LiveFormPreview({ config }) {
     padding: 18,
     width: "100%",
     boxSizing: "border-box",
+  };
+
+  const elementsById = new Map((config.elements || []).map((el) => [el.id, el]));
+  const layoutItems = offers
+    ? buildFormLayoutItems(config.elements || [], offers)
+    : [
+        ...(config.elements || [])
+          .filter((el) => el.visible)
+          .map((el) => ({ kind: "field", id: el.id })),
+        { kind: "anchor", id: "summary" },
+      ];
+
+  const renderQuantityOffersBlock = () => {
+    if (!qtyOffersEnabled) return null;
+    return (
+      <div key="offer-quantityOffers" style={{ margin: "12px 0 14px" }}>
+        {offers.quantityOffers.heading && (
+          <div
+            style={{
+              fontWeight: 700,
+              fontSize: 13,
+              marginBottom: 8,
+              color: textColor,
+            }}
+          >
+            {offers.quantityOffers.heading}
+          </div>
+        )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {tiers.map((tier) => {
+            const calc = computeQuantityOffer({
+              unitPrice: itemPrice,
+              quantity: tier.quantity,
+              quantityOffers: { enabled: true, tiers: [tier] },
+            });
+            const active = activeQty === tier.quantity;
+            return (
+              <div
+                key={tier.id}
+                onClick={() => setQty(tier.quantity)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") setQty(tier.quantity);
+                }}
+                style={{
+                  position: "relative",
+                  padding: "11px 13px",
+                  borderRadius: d.fieldRadius ?? 10,
+                  background: active ? "rgba(5, 150, 105, 0.07)" : fieldBg,
+                  border: active
+                    ? `2px solid ${accentColor}`
+                    : `1px solid ${d.borderColor || "#d1d5db"}`,
+                  cursor: "pointer",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 10,
+                }}
+              >
+                {tier.badge && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: -9,
+                      insetInlineEnd: 12,
+                      padding: "2px 8px",
+                      borderRadius: 999,
+                      background: accentColor,
+                      color: d.buttonTextColor || "#ffffff",
+                      fontSize: 10,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {tier.badge}
+                  </span>
+                )}
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <span
+                    style={{
+                      width: 15,
+                      height: 15,
+                      borderRadius: "50%",
+                      border: active
+                        ? `4px solid ${accentColor}`
+                        : `1.5px solid ${mutedColor}`,
+                      display: "inline-block",
+                      flexShrink: 0,
+                      boxSizing: "border-box",
+                    }}
+                  />
+                  <div>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 13,
+                        color: textColor,
+                      }}
+                    >
+                      {tier.title}
+                    </div>
+                    {tier.subtitle && (
+                      <div style={{ fontSize: 11, color: mutedColor }}>
+                        {tier.subtitle}
+                      </div>
+                    )}
+                    {tier.freeShipping && (
+                      <span
+                        style={{
+                          display: "inline-block",
+                          marginTop: 4,
+                          padding: "1px 7px",
+                          borderRadius: 999,
+                          background: "#d1fae5",
+                          color: "#065f46",
+                          fontSize: 10,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {t.freeShippingBadge}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ textAlign: "end", flexShrink: 0 }} dir="ltr">
+                  <strong style={{ fontSize: 13, color: accentColor }}>
+                    {calc.net.toLocaleString()} {cur}
+                  </strong>
+                  {calc.discount > 0 && (
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: mutedColor,
+                        textDecoration: "line-through",
+                      }}
+                    >
+                      {calc.gross.toLocaleString()} {cur}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  const renderUpsellBlock = () => {
+    if (!upsellEnabled) return null;
+    return (
+      <div
+        key="offer-upsell"
+        onClick={() => setBumpOn((b) => !b)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") setBumpOn((b) => !b);
+        }}
+        style={{
+          margin: "12px 0 14px",
+          borderRadius: d.fieldRadius ?? 12,
+          border: bumpOn ? `2px solid ${accentColor}` : "2px dashed #f59e0b",
+          background: fieldBg,
+          overflow: "hidden",
+          cursor: "pointer",
+          boxShadow: bumpOn
+            ? "0 4px 14px rgba(5, 150, 105, 0.14)"
+            : "0 2px 10px rgba(245, 158, 11, 0.12)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+            padding: "9px 12px",
+            background: bumpOn ? "#ecfdf5" : "#fffbeb",
+            borderBottom: bumpOn
+              ? "1px solid rgba(5, 150, 105, 0.22)"
+              : "1px solid rgba(245, 158, 11, 0.25)",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: 13,
+              fontWeight: 700,
+              color: "#111827",
+            }}
+          >
+            <input type="checkbox" checked={bumpOn} readOnly />
+            <span>{offers.upsell.heading || t.upsellLine}</span>
+          </span>
+          {offers.upsell.badge && (
+            <span
+              style={{
+                padding: "2px 9px",
+                borderRadius: 999,
+                background: bumpOn ? accentColor : "#f59e0b",
+                color: "#ffffff",
+                fontSize: 10,
+                fontWeight: 700,
+              }}
+            >
+              {offers.upsell.badge}
+            </span>
+          )}
+        </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "11px 12px",
+          }}
+        >
+          {offers.upsell.imageUrl ? (
+            <img
+              src={offers.upsell.imageUrl}
+              alt=""
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 9,
+                objectFit: "cover",
+                flexShrink: 0,
+                border: `1px solid ${d.borderColor || "#e5e7eb"}`,
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 9,
+                background: "#f3f4f6",
+                border: `1px solid ${d.borderColor || "#e5e7eb"}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 11,
+                color: mutedColor,
+                flexShrink: 0,
+              }}
+            >
+              IMG
+            </div>
+          )}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: textColor }}>
+              {offers.upsell.productTitle || "Select an upsell product"}
+            </div>
+            {offers.upsell.description && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: mutedColor,
+                  marginTop: 2,
+                  lineHeight: 1.4,
+                }}
+              >
+                {offers.upsell.description}
+              </div>
+            )}
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+              gap: 4,
+              flexShrink: 0,
+            }}
+          >
+            <strong dir="ltr" style={{ fontSize: 13, color: accentColor }}>
+              + {upsellPricing.finalPrice.toLocaleString()} {cur}
+            </strong>
+            {upsellPricing.discount > 0 && (
+              <span
+                dir="ltr"
+                style={{
+                  fontSize: 11,
+                  color: mutedColor,
+                  textDecoration: "line-through",
+                }}
+              >
+                {upsellPricing.originalPrice.toLocaleString()} {cur}
+              </span>
+            )}
+            <span
+              style={{
+                padding: "3px 9px",
+                borderRadius: 999,
+                fontSize: 10,
+                fontWeight: 700,
+                border: `1px solid ${accentColor}`,
+                background: bumpOn ? accentColor : "transparent",
+                color: bumpOn ? d.buttonTextColor || "#ffffff" : accentColor,
+              }}
+            >
+              {bumpOn ? t.upsellAdded : t.upsellAdd}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderPromoBlock = () => {
+    if (!offers?.promos?.enabled) return null;
+    return (
+      <div
+        key="offer-promos"
+        style={{ display: "flex", gap: 8, margin: "12px 0" }}
+      >
+        <input
+          readOnly
+          placeholder={offers.promos.placeholder || "PROMO"}
+          style={{ ...fieldStyle, flex: 1 }}
+        />
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "0 14px",
+            height: d.fieldHeight || 48,
+            borderRadius: d.fieldRadius ?? 10,
+            background: textColor,
+            color: "#ffffff",
+            fontSize: 13,
+            fontWeight: 700,
+            flexShrink: 0,
+          }}
+        >
+          {t.applyPromo}
+        </span>
+      </div>
+    );
+  };
+
+  const renderField = (el) => {
+    if (!el) return null;
+    if (el.type === "delivery") {
+      return (
+        <div key={el.id} style={{ marginBottom: 12 }}>
+          <div
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              marginBottom: 6,
+              color: textColor,
+            }}
+          >
+            {el.label}
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            {[
+              { id: "home", label: t.home, price: 600 },
+              { id: "desk", label: t.desk, price: 400 },
+            ].map((opt) => {
+              const active = delivery === opt.id;
+              return (
+                <div
+                  key={opt.id}
+                  onClick={() => setDelivery(opt.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") setDelivery(opt.id);
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "10px 12px",
+                    borderRadius: d.fieldRadius ?? 10,
+                    border: active
+                      ? `2px solid ${accentColor}`
+                      : `1px solid ${d.borderColor || "#e5e7eb"}`,
+                    background: fieldBg,
+                    cursor: "pointer",
+                    fontSize: 13,
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: "50%",
+                        border: active
+                          ? `4px solid ${accentColor}`
+                          : `1px solid ${mutedColor}`,
+                        display: "inline-block",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                    <span>{opt.label}</span>
+                  </span>
+                  <strong dir="ltr" style={{ color: accentColor }}>
+                    {opt.price} {cur}
+                  </strong>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    if (el.type === "variant") {
+      return (
+        <div key={el.id} style={{ marginBottom: 12 }}>
+          <div
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              marginBottom: 6,
+              color: textColor,
+            }}
+          >
+            {el.label}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {["41", "42", "43"].map((size, idx) => (
+              <span
+                key={size}
+                style={{
+                  padding: "6px 14px",
+                  borderRadius: 999,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  border: `1px solid ${idx === 1 ? accentColor : d.borderColor || "#d1d5db"}`,
+                  background: idx === 1 ? accentColor : fieldBg,
+                  color:
+                    idx === 1 ? d.buttonTextColor || "#ffffff" : textColor,
+                }}
+              >
+                {size}
+              </span>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (el.type === "quantity") {
+      if (qtyOffersEnabled) return null;
+      return (
+        <div
+          key={el.id}
+          style={{
+            marginBottom: 12,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              color: textColor,
+            }}
+          >
+            {el.label}
+          </span>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "4px 10px",
+              borderRadius: d.fieldRadius ?? 10,
+              border: `1px solid ${d.borderColor || "#d1d5db"}`,
+              background: fieldBg,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setQty((q) => Math.max(1, q - 1))}
+              style={{
+                border: 0,
+                background: "transparent",
+                color: textColor,
+                fontSize: 16,
+                cursor: "pointer",
+              }}
+            >
+              −
+            </button>
+            <strong style={{ minWidth: 16, textAlign: "center" }}>
+              {activeQty}
+            </strong>
+            <button
+              type="button"
+              onClick={() => setQty((q) => Math.min(10, q + 1))}
+              style={{
+                border: 0,
+                background: "transparent",
+                color: textColor,
+                fontSize: 16,
+                cursor: "pointer",
+              }}
+            >
+              +
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (el.type === "checkbox") {
+      return (
+        <div key={el.id} style={{ marginBottom: 10 }}>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "9px 12px",
+              borderRadius: d.fieldRadius ?? 10,
+              border: `1px solid ${d.borderColor || "#e5e7eb"}`,
+              background: fieldBg,
+              fontSize: 13,
+              color: textColor,
+            }}
+          >
+            <input type="checkbox" disabled />
+            <span>
+              {el.label}
+              {el.required && <span style={{ color: "#ef4444" }}> *</span>}
+            </span>
+          </label>
+        </div>
+      );
+    }
+
+    return (
+      <div key={el.id} style={{ marginBottom: 10 }}>
+        <div
+          style={{
+            fontSize: 13,
+            fontWeight: 600,
+            marginBottom: 4,
+            color: textColor,
+          }}
+        >
+          {el.label}
+          {el.required && <span style={{ color: "#ef4444" }}> *</span>}
+        </div>
+        {el.type === "textarea" ? (
+          <textarea
+            readOnly
+            placeholder={el.placeholder || ""}
+            style={{
+              ...fieldStyle,
+              height: 74,
+              padding: "10px 12px",
+            }}
+          />
+        ) : el.type === "radio" || el.type === "checkboxes" ? (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            {(el.options && el.options.length
+              ? el.options
+              : ["Option 1", "Option 2"]
+            ).map((opt) => (
+              <div
+                key={opt}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "8px 12px",
+                  borderRadius: d.fieldRadius ?? 10,
+                  border: `1px solid ${d.borderColor || "#e5e7eb"}`,
+                  background: fieldBg,
+                  fontSize: 13,
+                  color: textColor,
+                }}
+              >
+                <input
+                  type={el.type === "radio" ? "radio" : "checkbox"}
+                  disabled
+                />
+                <span>{opt}</span>
+              </div>
+            ))}
+          </div>
+        ) : el.type === "image" ? (
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: d.fieldRadius ?? 10,
+              border: `1px dashed ${d.borderColor || "#9ca3af"}`,
+              background: fieldBg,
+              fontSize: 12,
+              color: mutedColor,
+              textAlign: "center",
+            }}
+          >
+            Choose image (JPG, PNG, WEBP)
+          </div>
+        ) : el.type === "wilaya" ||
+          el.type === "commune" ||
+          el.type === "select" ? (
+          <select disabled style={fieldStyle}>
+            <option>{el.placeholder || el.label}</option>
+          </select>
+        ) : (
+          <input
+            readOnly
+            placeholder={el.placeholder || ""}
+            style={fieldStyle}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const renderSummaryBox = () => {
+    if (config.summary?.enabled === false) return null;
+    return (
+      <div
+        key="anchor-summary"
+        style={{
+          marginTop: 12,
+          marginBottom: 14,
+          padding: 12,
+          borderRadius: Math.max(6, (d.fieldRadius ?? 10) - 2),
+          border: `1px dashed ${d.borderColor || "#d1d5db"}`,
+          background: fieldBg,
+          fontSize: 13,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            color: mutedColor,
+            marginBottom: 4,
+          }}
+        >
+          <span>{t.subtotal}</span>
+          <span dir="ltr">
+            {tierCalc.gross.toLocaleString()} {cur}
+          </span>
+        </div>
+        {upsellCharge > 0 && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              color: mutedColor,
+              marginBottom: 4,
+            }}
+          >
+            <span>{t.upsellLine}</span>
+            <span dir="ltr">
+              +{upsellCharge.toLocaleString()} {cur}
+            </span>
+          </div>
+        )}
+        {tierCalc.discount > 0 && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              color: "#059669",
+              fontWeight: 600,
+              marginBottom: 4,
+            }}
+          >
+            <span>{t.discount}</span>
+            <span dir="ltr">
+              -{tierCalc.discount.toLocaleString()} {cur}
+            </span>
+          </div>
+        )}
+        {config.summary?.showShipping !== false && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              color: mutedColor,
+              marginBottom: 6,
+            }}
+          >
+            <span>{t.shipping}</span>
+            {shippingFee === 0 ? (
+              <span
+                style={{
+                  padding: "1px 8px",
+                  borderRadius: 999,
+                  background: "#d1fae5",
+                  color: "#065f46",
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
+              >
+                {t.free}
+              </span>
+            ) : (
+              <span dir="ltr">
+                {shippingFee} {cur}
+              </span>
+            )}
+          </div>
+        )}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            borderTop: `1px solid ${d.borderColor || "#e5e7eb"}`,
+            paddingTop: 6,
+            fontSize: 15,
+            fontWeight: 700,
+            color: textColor,
+          }}
+        >
+          <span>{t.total}</span>
+          <span dir="ltr" style={{ color: accentColor }}>
+            {total.toLocaleString()} {cur}
+          </span>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -187,377 +1009,36 @@ export function LiveFormPreview({ config }) {
                       {t.sampleProduct}
                     </div>
                     <div style={{ fontSize: 12, color: mutedColor }}>
-                      {t.sampleVariant} × {qty}
+                      {t.sampleVariant} × {activeQty}
                     </div>
                   </div>
-                  <strong style={{ fontSize: 14, color: accentColor }}>
-                    {(itemPrice * qty).toLocaleString()} {t.currency}
+                  <strong dir="ltr" style={{ fontSize: 14, color: accentColor }}>
+                    {tierCalc.net.toLocaleString()} {cur}
                   </strong>
                 </div>
               )}
 
-            {(config.elements || [])
-              .filter((el) => el.visible)
-              .map((el) => {
-                if (el.type === "delivery") {
-                  return (
-                    <div key={el.id} style={{ marginBottom: 12 }}>
-                      <div
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 600,
-                          marginBottom: 6,
-                          color: textColor,
-                        }}
-                      >
-                        {el.label}
-                      </div>
-                      <div
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 8,
-                        }}
-                      >
-                        {[
-                          { id: "home", label: t.home, price: 600 },
-                          { id: "desk", label: t.desk, price: 400 },
-                        ].map((opt) => {
-                          const active = delivery === opt.id;
-                          return (
-                            <div
-                              key={opt.id}
-                              onClick={() => setDelivery(opt.id)}
-                              role="button"
-                              tabIndex={0}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") setDelivery(opt.id);
-                              }}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                padding: "10px 12px",
-                                borderRadius: d.fieldRadius ?? 10,
-                                border: active
-                                  ? `2px solid ${accentColor}`
-                                  : `1px solid ${d.borderColor || "#e5e7eb"}`,
-                                background: fieldBg,
-                                cursor: "pointer",
-                                fontSize: 13,
-                              }}
-                            >
-                              <span
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 8,
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    width: 14,
-                                    height: 14,
-                                    borderRadius: "50%",
-                                    border: active
-                                      ? `4px solid ${accentColor}`
-                                      : `1px solid ${mutedColor}`,
-                                    display: "inline-block",
-                                    boxSizing: "border-box",
-                                  }}
-                                />
-                                <span>{opt.label}</span>
-                              </span>
-                              <strong style={{ color: accentColor }}>
-                                {opt.price} {t.currency}
-                              </strong>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
+            {layoutItems.map((item) => {
+              if (item.kind === "offer") {
+                if (item.key === "quantityOffers") {
+                  return renderQuantityOffersBlock();
                 }
-
-                if (el.type === "variant") {
-                  return (
-                    <div key={el.id} style={{ marginBottom: 12 }}>
-                      <div
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 600,
-                          marginBottom: 6,
-                          color: textColor,
-                        }}
-                      >
-                        {el.label}
-                      </div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        {["41", "42", "43"].map((size, idx) => (
-                          <span
-                            key={size}
-                            style={{
-                              padding: "6px 14px",
-                              borderRadius: 999,
-                              fontSize: 13,
-                              fontWeight: 600,
-                              border: `1px solid ${idx === 1 ? accentColor : d.borderColor || "#d1d5db"}`,
-                              background: idx === 1 ? accentColor : fieldBg,
-                              color:
-                                idx === 1
-                                  ? d.buttonTextColor || "#ffffff"
-                                  : textColor,
-                            }}
-                          >
-                            {size}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  );
+                if (item.key === "upsell") {
+                  return renderUpsellBlock();
                 }
-
-                if (el.type === "quantity") {
-                  return (
-                    <div
-                      key={el.id}
-                      style={{
-                        marginBottom: 12,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 600,
-                          color: textColor,
-                        }}
-                      >
-                        {el.label}
-                      </span>
-                      <div
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 12,
-                          padding: "4px 10px",
-                          borderRadius: d.fieldRadius ?? 10,
-                          border: `1px solid ${d.borderColor || "#d1d5db"}`,
-                          background: fieldBg,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setQty((q) => Math.max(1, q - 1))}
-                          style={{
-                            border: 0,
-                            background: "transparent",
-                            color: textColor,
-                            fontSize: 16,
-                            cursor: "pointer",
-                          }}
-                        >
-                          −
-                        </button>
-                        <strong style={{ minWidth: 16, textAlign: "center" }}>
-                          {qty}
-                        </strong>
-                        <button
-                          type="button"
-                          onClick={() => setQty((q) => Math.min(10, q + 1))}
-                          style={{
-                            border: 0,
-                            background: "transparent",
-                            color: textColor,
-                            fontSize: 16,
-                            cursor: "pointer",
-                          }}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  );
+                if (item.key === "promos") {
+                  return renderPromoBlock();
                 }
-
-                if (el.type === "checkbox") {
-                  return (
-                    <div key={el.id} style={{ marginBottom: 10 }}>
-                      <label
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          padding: "9px 12px",
-                          borderRadius: d.fieldRadius ?? 10,
-                          border: `1px solid ${d.borderColor || "#e5e7eb"}`,
-                          background: fieldBg,
-                          fontSize: 13,
-                          color: textColor,
-                        }}
-                      >
-                        <input type="checkbox" disabled />
-                        <span>
-                          {el.label}
-                          {el.required && (
-                            <span style={{ color: "#ef4444" }}> *</span>
-                          )}
-                        </span>
-                      </label>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div key={el.id} style={{ marginBottom: 10 }}>
-                    <div
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 600,
-                        marginBottom: 4,
-                        color: textColor,
-                      }}
-                    >
-                      {el.label}
-                      {el.required && (
-                        <span style={{ color: "#ef4444" }}> *</span>
-                      )}
-                    </div>
-                    {el.type === "textarea" ? (
-                      <textarea
-                        readOnly
-                        placeholder={el.placeholder || ""}
-                        style={{
-                          ...fieldStyle,
-                          height: 74,
-                          padding: "10px 12px",
-                        }}
-                      />
-                    ) : el.type === "radio" || el.type === "checkboxes" ? (
-                      <div
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 6,
-                        }}
-                      >
-                        {(el.options && el.options.length
-                          ? el.options
-                          : ["Option 1", "Option 2"]
-                        ).map((opt) => (
-                          <div
-                            key={opt}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 8,
-                              padding: "8px 12px",
-                              borderRadius: d.fieldRadius ?? 10,
-                              border: `1px solid ${d.borderColor || "#e5e7eb"}`,
-                              background: fieldBg,
-                              fontSize: 13,
-                              color: textColor,
-                            }}
-                          >
-                            <input
-                              type={el.type === "radio" ? "radio" : "checkbox"}
-                              disabled
-                            />
-                            <span>{opt}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : el.type === "image" ? (
-                      <div
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: d.fieldRadius ?? 10,
-                          border: `1px dashed ${d.borderColor || "#9ca3af"}`,
-                          background: fieldBg,
-                          fontSize: 12,
-                          color: mutedColor,
-                          textAlign: "center",
-                        }}
-                      >
-                        Choose image (JPG, PNG, WEBP)
-                      </div>
-                    ) : el.type === "wilaya" ||
-                      el.type === "commune" ||
-                      el.type === "select" ? (
-                      <select disabled style={fieldStyle}>
-                        <option>{el.placeholder || el.label}</option>
-                      </select>
-                    ) : (
-                      <input
-                        readOnly
-                        placeholder={el.placeholder || ""}
-                        style={fieldStyle}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-
-            {config.summary?.enabled !== false && (
-              <div
-                style={{
-                  marginTop: 12,
-                  marginBottom: 14,
-                  padding: 12,
-                  borderRadius: Math.max(6, (d.fieldRadius ?? 10) - 2),
-                  border: `1px dashed ${d.borderColor || "#d1d5db"}`,
-                  background: fieldBg,
-                  fontSize: 13,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    color: mutedColor,
-                    marginBottom: 4,
-                  }}
-                >
-                  <span>{t.subtotal}</span>
-                  <span>
-                    {(itemPrice * qty).toLocaleString()} {t.currency}
-                  </span>
-                </div>
-                {config.summary?.showShipping !== false && (
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      color: mutedColor,
-                      marginBottom: 6,
-                    }}
-                  >
-                    <span>{t.shipping}</span>
-                    <span>
-                      {shippingFee} {t.currency}
-                    </span>
-                  </div>
-                )}
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    borderTop: `1px solid ${d.borderColor || "#e5e7eb"}`,
-                    paddingTop: 6,
-                    fontSize: 15,
-                    fontWeight: 700,
-                    color: textColor,
-                  }}
-                >
-                  <span>{t.total}</span>
-                  <span style={{ color: accentColor }}>
-                    {total.toLocaleString()} {t.currency}
-                  </span>
-                </div>
-              </div>
-            )}
+                return null;
+              }
+              if (item.kind === "field") {
+                return renderField(elementsById.get(item.id));
+              }
+              if (item.kind === "anchor" && item.id === "summary") {
+                return renderSummaryBox();
+              }
+              return null;
+            })}
 
             <button
               type="button"
@@ -575,7 +1056,7 @@ export function LiveFormPreview({ config }) {
               }}
             >
               {config.button?.text || "Order Now"} — {total.toLocaleString()}{" "}
-              {t.currency}
+              {cur}
             </button>
 
             {config.trustBadges?.enabled &&
@@ -617,8 +1098,8 @@ export function LiveFormPreview({ config }) {
             >
               <div style={{ fontSize: 12, color: mutedColor }}>
                 <div>{t.total}</div>
-                <strong style={{ fontSize: 14, color: textColor }}>
-                  {total.toLocaleString()} {t.currency}
+                <strong dir="ltr" style={{ fontSize: 14, color: textColor }}>
+                  {total.toLocaleString()} {cur}
                 </strong>
               </div>
               <span

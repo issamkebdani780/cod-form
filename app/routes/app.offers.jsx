@@ -18,12 +18,11 @@ import {
   DEFAULT_QUANTITY_OFFERS,
   FR_QUANTITY_OFFERS,
   buildFormLayoutItems,
-  computeQuantityOffer,
-  computeUpsellPrice,
   moveOfferBlock,
   normalizePromoCode,
   resetOfferPositions,
 } from "../lib/offers";
+import { LiveFormPreview } from "../components/builder/LiveFormPreview";
 import { ConfirmModal } from "../components/ConfirmModal";
 import {
   PCheckbox,
@@ -105,20 +104,6 @@ export const loader = async ({ request }) => {
   ]);
 
   const templateConfig = normalizeConfig(JSON.parse(templateRow.config));
-  const formMeta = {
-    language: templateConfig.language || "ar",
-    title: templateConfig.title || "أكمل طلبك الآن",
-    buttonText: templateConfig.button?.text || "اطلب الآن",
-    summaryEnabled: templateConfig.summary?.enabled !== false,
-    elements: (templateConfig.elements || []).map((e) => ({
-      id: e.id,
-      type: e.type,
-      label: e.label || "",
-      placeholder: e.placeholder || "",
-      visible: Boolean(e.visible),
-      required: Boolean(e.required),
-    })),
-  };
 
   const json = await catalogResp.json();
   const currencyCode = json.data?.shop?.currencyCode || "DZD";
@@ -139,7 +124,7 @@ export const loader = async ({ request }) => {
       })),
   );
 
-  return { offers, products, currencyCode, formMeta };
+  return { offers, products, currencyCode, templateConfig };
 };
 
 export const action = async ({ request }) => {
@@ -177,509 +162,12 @@ export const action = async ({ request }) => {
   };
 };
 
-function OffersLivePreview({ offers, currencyCode, formMeta }) {
-  const defaultQty =
-    offers.quantityOffers.tiers.find((t) => t.isDefault)?.quantity ||
-    offers.quantityOffers.tiers[0]?.quantity ||
-    1;
-  const [selectedQty, setSelectedQty] = useState(defaultQty);
-  const [bumpOn, setBumpOn] = useState(Boolean(offers.upsell.preselected));
-
-  useEffect(() => {
-    setBumpOn(Boolean(offers.upsell.preselected));
-  }, [offers.upsell.preselected]);
-
-  useEffect(() => {
-    const exists = offers.quantityOffers.tiers.some(
-      (t) => t.quantity === selectedQty,
-    );
-    if (!exists) setSelectedQty(defaultQty);
-  }, [offers.quantityOffers.tiers, selectedQty, defaultQty]);
-
-  const sampleUnit = 3500;
-  const tierCalc = offers.quantityOffers.enabled
-    ? computeQuantityOffer({
-        unitPrice: sampleUnit,
-        quantity: selectedQty,
-        quantityOffers: offers.quantityOffers,
-      })
-    : { gross: sampleUnit, discount: 0, net: sampleUnit, freeShipping: false };
-  const upsellPricing = computeUpsellPrice({
-    originalPrice: offers.upsell.originalPrice || 1500,
-    discountType: offers.upsell.discountType,
-    discountValue: offers.upsell.discountValue,
-  });
-  const shippingSample = tierCalc.freeShipping ? 0 : 600;
-  const totalSample =
-    tierCalc.net +
-    (offers.upsell.enabled && bumpOn ? upsellPricing.finalPrice : 0) +
-    shippingSample;
-
-  const dir = formMeta?.language === "ar" ? "rtl" : "ltr";
-  const isAr = formMeta?.language === "ar";
-  const layoutItems = buildFormLayoutItems(formMeta?.elements || [], offers);
-  const hasAnyOffer =
-    offers.quantityOffers.enabled ||
-    offers.upsell.enabled ||
-    offers.promos.enabled;
-
-  const renderQuantityBlock = () => (
-    <div key="offer-quantityOffers">
-      <div
-        style={{
-          fontWeight: 700,
-          fontSize: 13,
-          marginBottom: 8,
-          color: "#111827",
-        }}
-      >
-        {offers.quantityOffers.heading}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {offers.quantityOffers.tiers.map((tier) => {
-          const calc = computeQuantityOffer({
-            unitPrice: sampleUnit,
-            quantity: tier.quantity,
-            quantityOffers: { enabled: true, tiers: [tier] },
-          });
-          const active = selectedQty === tier.quantity;
-          return (
-            <div
-              key={tier.id}
-              onClick={() => setSelectedQty(tier.quantity)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") setSelectedQty(tier.quantity);
-              }}
-              style={{
-                position: "relative",
-                padding: "10px 12px",
-                borderRadius: 10,
-                background: active ? "#ecfdf5" : "#ffffff",
-                border: active ? "2px solid #059669" : "1px solid #d1d5db",
-                cursor: "pointer",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 10,
-              }}
-            >
-              {tier.badge && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: -9,
-                    left: 12,
-                    padding: "2px 8px",
-                    borderRadius: 999,
-                    background: "#059669",
-                    color: "#fff",
-                    fontSize: 10,
-                    fontWeight: 700,
-                  }}
-                >
-                  {tier.badge}
-                </span>
-              )}
-              <div>
-                <div
-                  style={{
-                    fontWeight: 700,
-                    fontSize: 12,
-                    color: "#111827",
-                  }}
-                >
-                  {tier.title}
-                </div>
-                {tier.subtitle && (
-                  <div style={{ fontSize: 11, color: "#6b7280" }}>
-                    {tier.subtitle}
-                  </div>
-                )}
-                {tier.freeShipping && (
-                  <span
-                    style={{
-                      display: "inline-block",
-                      marginTop: 4,
-                      padding: "1px 7px",
-                      borderRadius: 999,
-                      background: "#d1fae5",
-                      color: "#065f46",
-                      fontSize: 10,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {isAr ? "توصيل مجاني ✓" : "Free shipping ✓"}
-                  </span>
-                )}
-              </div>
-              <div style={{ textAlign: "left" }} dir="ltr">
-                <strong style={{ fontSize: 13, color: "#059669" }}>
-                  {calc.net.toLocaleString()} {currencyCode}
-                </strong>
-                {calc.discount > 0 && (
-                  <div
-                    style={{
-                      fontSize: 10,
-                      color: "#9ca3af",
-                      textDecoration: "line-through",
-                    }}
-                  >
-                    {calc.gross.toLocaleString()} {currencyCode}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const renderUpsellBlock = () => (
-    <div
-      key="offer-upsell"
-      onClick={() => setBumpOn((b) => !b)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") setBumpOn((b) => !b);
-      }}
-      style={{
-        borderRadius: 12,
-        border: bumpOn ? "2px solid #059669" : "2px dashed #f59e0b",
-        background: "#ffffff",
-        overflow: "hidden",
-        cursor: "pointer",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-          padding: "8px 12px",
-          background: bumpOn ? "#ecfdf5" : "#fffbeb",
-          borderBottom: bumpOn ? "1px solid #a7f3d0" : "1px dashed #fcd34d",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <input type="checkbox" checked={bumpOn} readOnly />
-          <strong style={{ fontSize: 12, color: "#111827" }}>
-            {offers.upsell.heading}
-          </strong>
-        </div>
-        {offers.upsell.badge && (
-          <span
-            style={{
-              padding: "2px 8px",
-              borderRadius: 999,
-              background: "#f59e0b",
-              color: "#fff",
-              fontSize: 10,
-              fontWeight: 700,
-              flexShrink: 0,
-            }}
-          >
-            {offers.upsell.badge}
-          </span>
-        )}
-      </div>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          padding: "10px 12px",
-        }}
-      >
-        {offers.upsell.imageUrl ? (
-          <img
-            src={offers.upsell.imageUrl}
-            alt=""
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 8,
-              objectFit: "cover",
-              flexShrink: 0,
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 8,
-              background: "#f3f4f6",
-              border: "1px solid #e5e7eb",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 11,
-              color: "#6b7280",
-              flexShrink: 0,
-            }}
-          >
-            IMG
-          </div>
-        )}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 12, color: "#111827" }}>
-            {offers.upsell.productTitle || "Select an upsell product"}
-          </div>
-          <div style={{ fontSize: 11, color: "#6b7280" }}>
-            {offers.upsell.description}
-          </div>
-        </div>
-        <div style={{ textAlign: "left", flexShrink: 0 }} dir="ltr">
-          <strong style={{ fontSize: 12, color: "#059669" }}>
-            +{upsellPricing.finalPrice.toLocaleString()} {currencyCode}
-          </strong>
-          {upsellPricing.discount > 0 && (
-            <div
-              style={{
-                fontSize: 10,
-                color: "#9ca3af",
-                textDecoration: "line-through",
-              }}
-            >
-              {upsellPricing.originalPrice.toLocaleString()} {currencyCode}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
-  const renderPromoBlock = () => (
-    <div key="offer-promos" style={{ display: "flex", gap: 8 }}>
-      <input
-        readOnly
-        placeholder={offers.promos.placeholder}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          padding: "8px 10px",
-          borderRadius: 8,
-          border: "1px solid #d1d5db",
-          background: "#fff",
-          fontSize: 12,
-        }}
-      />
-      <span
-        style={{
-          padding: "8px 12px",
-          borderRadius: 8,
-          background: "#111827",
-          color: "#fff",
-          fontSize: 12,
-          fontWeight: 600,
-          flexShrink: 0,
-        }}
-      >
-        {isAr ? "تطبيق" : "Apply"}
-      </span>
-    </div>
-  );
-
-  return (
-    <s-section heading="Live form placement preview">
-      <div
-        dir={dir}
-        style={{
-          background: "#ffffff",
-          border: "1px solid #e5e7eb",
-          borderRadius: 14,
-          padding: 14,
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-          fontFamily: '"Cairo", system-ui, -apple-system, sans-serif',
-        }}
-      >
-        <div style={{ textAlign: "center", paddingBottom: 4 }}>
-          <div style={{ fontWeight: 700, fontSize: 15, color: "#111827" }}>
-            {formMeta?.title || "أكمل طلبك الآن"}
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "8px 10px",
-            borderRadius: 10,
-            background: "#f9fafb",
-            border: "1px solid #e5e7eb",
-            fontSize: 12,
-          }}
-        >
-          <span style={{ fontWeight: 600, color: "#111827" }}>
-            {isAr ? "منتج تجريبي" : "Sample product"}
-          </span>
-          <strong dir="ltr" style={{ color: "#059669" }}>
-            {sampleUnit.toLocaleString()} {currencyCode}
-          </strong>
-        </div>
-
-        {!hasAnyOffer && (
-          <div
-            style={{
-              textAlign: "center",
-              padding: "10px 12px",
-              borderRadius: 8,
-              background: "#f9fafb",
-              border: "1px dashed #d1d5db",
-              color: "#6b7280",
-              fontSize: 12,
-            }}
-          >
-            Enable Quantity Breaks, 1-Click Upsell, or Promo Codes on the left
-            to preview them inside your form.
-          </div>
-        )}
-
-        {layoutItems.map((item) => {
-          if (item.kind === "offer") {
-            if (item.key === "quantityOffers" && offers.quantityOffers.enabled) {
-              return renderQuantityBlock();
-            }
-            if (item.key === "upsell" && offers.upsell.enabled) {
-              return renderUpsellBlock();
-            }
-            if (item.key === "promos" && offers.promos.enabled) {
-              return renderPromoBlock();
-            }
-            return null;
-          }
-
-          if (item.kind === "field") {
-            return (
-              <div
-                key={`field-${item.id}`}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 3,
-                  opacity: 0.72,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: "#374151",
-                  }}
-                >
-                  {item.label}
-                </div>
-                <div
-                  style={{
-                    height: 30,
-                    borderRadius: 8,
-                    border: "1px solid #e5e7eb",
-                    background: "#f9fafb",
-                    padding: "0 10px",
-                    display: "flex",
-                    alignItems: "center",
-                    fontSize: 11,
-                    color: "#9ca3af",
-                  }}
-                >
-                  {item.type === "delivery"
-                    ? isAr
-                      ? "توصيل للمنزل / المكتب"
-                      : "Home / Stop desk"
-                    : item.type === "variant"
-                      ? "S / M / L"
-                      : item.label}
-                </div>
-              </div>
-            );
-          }
-
-          if (item.kind === "anchor" && item.id === "summary") {
-            if (formMeta?.summaryEnabled === false) return null;
-            return (
-              <div
-                key="anchor-summary"
-                style={{
-                  padding: "10px 12px",
-                  borderRadius: 10,
-                  background: "#f9fafb",
-                  border: "1px solid #e5e7eb",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 5,
-                  fontSize: 12,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    color: "#6b7280",
-                  }}
-                >
-                  <span>{isAr ? "التوصيل" : "Shipping"}</span>
-                  <span dir="ltr">
-                    {shippingSample === 0
-                      ? isAr
-                        ? "مجاني"
-                        : "Free"
-                      : `${shippingSample.toLocaleString()} ${currencyCode}`}
-                  </span>
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontWeight: 700,
-                    color: "#111827",
-                    borderTop: "1px solid #e5e7eb",
-                    paddingTop: 5,
-                  }}
-                >
-                  <span>{isAr ? "المجموع الكلي" : "Total"}</span>
-                  <span dir="ltr" style={{ color: "#059669" }}>
-                    {totalSample.toLocaleString()} {currencyCode}
-                  </span>
-                </div>
-              </div>
-            );
-          }
-
-          return null;
-        })}
-
-        <div
-          style={{
-            padding: "10px 14px",
-            borderRadius: 10,
-            background: "#059669",
-            color: "#ffffff",
-            fontWeight: 700,
-            fontSize: 13,
-            textAlign: "center",
-          }}
-        >
-          {formMeta?.buttonText || "اطلب الآن"}
-        </div>
-      </div>
-    </s-section>
-  );
-}
-
 export default function OffersPage() {
   const {
     offers: initialOffers,
     products,
     currencyCode,
-    formMeta,
+    templateConfig,
   } = useLoaderData();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
@@ -691,7 +179,7 @@ export default function OffersPage() {
   );
   const [confirmResetPos, setConfirmResetPos] = useState(false);
 
-  const formElements = formMeta?.elements || [];
+  const formElements = templateConfig?.elements || [];
   const layoutItems = buildFormLayoutItems(formElements, offers);
 
   // Promo creator draft
@@ -903,7 +391,7 @@ export default function OffersPage() {
       )}
 
       <s-grid
-        gridTemplateColumns="minmax(360px, 1.25fr) minmax(320px, 0.85fr)"
+        gridTemplateColumns="minmax(340px, 1.15fr) minmax(340px, 0.95fr)"
         gap="base"
         alignItems="start"
       >
@@ -1552,10 +1040,10 @@ export default function OffersPage() {
         </s-stack>
 
         <div style={{ position: "sticky", top: 16 }}>
-          <OffersLivePreview
+          <LiveFormPreview
+            config={templateConfig}
             offers={offers}
             currencyCode={currencyCode}
-            formMeta={formMeta}
           />
         </div>
       </s-grid>
