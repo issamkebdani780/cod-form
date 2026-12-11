@@ -565,6 +565,7 @@ async function createCodOrderUnlocked({
   const attribution = {
     eventId,
     productId: clean(input.productId, 40),
+    variantId: clean(input.variantId, 60),
     currency: currencyCode,
     fbp: clean(rawAttr.fbp, 120),
     fbc: clean(rawAttr.fbc, 160),

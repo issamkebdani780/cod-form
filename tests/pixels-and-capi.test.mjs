@@ -37,10 +37,6 @@ describe("Pixels Public Projection Security", () => {
         tokenHint: "ABCD",
         testEventCode: "TEST99",
         enabled: true,
-        trackPurchase: true,
-        trackInitiateCheckout: true,
-        trackAddToCart: false,
-        trackViewContent: false,
         purchaseTrigger: "on_confirm",
       },
       {

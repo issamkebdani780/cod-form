@@ -1,8 +1,39 @@
 (function () {
   "use strict";
 
+  // Events sent for every pixel (nothing to configure):
+  //   page load        PageView                (Meta, TikTok, Snapchat)
+  //   form shown       ViewContent
+  //   form started     AddToCart + InitiateCheckout
+  //   order placed     Purchase                (with the same event id the
+  //                                             server sends, so it counts once)
   var initialized = { meta: {}, tiktok: {}, snapchat: {} };
+  var snapPageViewSent = false;
   var pixels = [];
+
+  // Ads add ?fbclid=… to the landing URL. Meta wants it back as the _fbc
+  // cookie (fb.1.<ms>.<fbclid>). Keep it now, before the theme rewrites the
+  // URL (e.g. ?variant=…) and before the order is sent to the server.
+  function rememberClickIds() {
+    try {
+      var params = new URLSearchParams(window.location.search || "");
+      var fbclid = params.get("fbclid");
+      if (!fbclid) return;
+      var current = document.cookie.match(/(?:^|; )_fbc=([^;]*)/);
+      var existing = current ? decodeURIComponent(current[1]) : "";
+      // the same click is already stored: keep its original time
+      if (existing && existing.split(".").slice(3).join(".") === fbclid) return;
+      var value = "fb.1." + Date.now() + "." + fbclid;
+      document.cookie =
+        "_fbc=" +
+        encodeURIComponent(value) +
+        "; max-age=" +
+        90 * 24 * 60 * 60 +
+        "; path=/; SameSite=Lax";
+    } catch (e) {
+      // cookies disabled: nothing to keep
+    }
+  }
 
   function loadPixelsConfig() {
     var nodes = document.querySelectorAll('script[data-cod-pixels="1"]');
@@ -13,8 +44,9 @@
         var parsed = JSON.parse(node.textContent || "[]");
         if (!Array.isArray(parsed)) return;
         parsed.forEach(function (p) {
+          if (!p || !p.pixelId) return;
           var key = p.platform + ":" + p.pixelId;
-          if (!p.pixelId || seen[key]) return;
+          if (seen[key]) return;
           seen[key] = true;
           list.push(p);
         });
@@ -23,6 +55,29 @@
       }
     });
     pixels = list;
+  }
+
+  // Ads that use a catalogue only match when the id we send is the id the
+  // feed uses. Keep this in step with catalogContentId in pixels.server.js.
+  function numericShopifyId(value) {
+    var text = String(value == null ? "" : value).trim();
+    if (!text) return "";
+    var last = text.split("/").pop();
+    return /^\d+$/.test(last) ? last : "";
+  }
+
+  function contentIdFor(p, detail) {
+    var product = numericShopifyId(detail.productId);
+    var variant = numericShopifyId(detail.variantId);
+    if (p.catalogIdFormat === "variant") return variant || product;
+    if (p.catalogIdFormat === "shopify_catalog") {
+      var country = String(p.catalogCountry || "").toUpperCase();
+      if (country && product && variant) {
+        return "shopify_" + country + "_" + product + "_" + variant;
+      }
+      return product;
+    }
+    return product;
   }
 
   function ensureMeta(pixelId) {
@@ -56,6 +111,8 @@
     }
     try {
       window.fbq("init", pixelId);
+      // PageView also creates the _fbp cookie the server event is matched with
+      window.fbq("trackSingle", pixelId, "PageView");
     } catch (e) {
       // ignore
     }
@@ -162,6 +219,17 @@
       else if (p.platform === "tiktok") ensureTikTok(p.pixelId);
       else if (p.platform === "snapchat") ensureSnapchat(p.pixelId);
     });
+    // snaptr("track") reaches every Snapchat pixel at once: one PAGE_VIEW
+    if (!snapPageViewSent && window.snaptr && pixels.some(function (p) {
+      return p.platform === "snapchat";
+    })) {
+      snapPageViewSent = true;
+      try {
+        window.snaptr("track", "PAGE_VIEW");
+      } catch (e) {
+        // ignore
+      }
+    }
   }
 
   function fireMeta(p, eventName, data, eventId) {
@@ -193,8 +261,13 @@
     }
   }
 
-  function fireSnapchat(eventName, data) {
-    if (!window.snaptr) return;
+  // Meta (trackSingle) and TikTok (instance) are told which pixel to use, but
+  // snaptr("track") has no pixel argument: it reaches every Snapchat pixel
+  // that was initialised. Sending it once per configured pixel would count the
+  // same event twice, so each event is sent only once.
+  function fireSnapchat(sent, eventName, data) {
+    if (!window.snaptr || sent[eventName]) return;
+    sent[eventName] = true;
     try {
       window.snaptr("track", eventName, data);
     } catch (e) {
@@ -202,140 +275,100 @@
     }
   }
 
-  function handleFormView(detail) {
+  // one product event (ViewContent / AddToCart / InitiateCheckout / Purchase)
+  // sent to every pixel in its platform's own vocabulary
+  function fireProductEvent(names, detail, options) {
+    var sent = {};
+    var eventId = options.eventId || "";
+    var quantity = Number(detail.quantity || 1);
+    var value = Number(detail.value != null ? detail.value : detail.price || 0);
+    var currency = detail.currency || "DZD";
     pixels.forEach(function (p) {
-      if (!p.trackViewContent) return;
+      if (options.skip && options.skip(p)) return;
+      var cid = contentIdFor(p, detail);
       if (p.platform === "meta") {
-        fireMeta(p, "ViewContent", {
-          content_ids: detail.productId ? [String(detail.productId)] : [],
+        var metaData = {
+          content_ids: cid ? [cid] : [],
+          contents: cid ? [{ id: cid, quantity: quantity }] : [],
           content_type: "product",
-          content_name: detail.productTitle || "",
-          value: Number(detail.price || 0),
-          currency: detail.currency || "DZD",
-        });
+          num_items: quantity,
+          value: value,
+          currency: currency,
+        };
+        if (detail.productTitle) metaData.content_name = detail.productTitle;
+        fireMeta(p, names.meta, metaData, eventId);
       } else if (p.platform === "tiktok") {
-        fireTikTok(p, "ViewContent", {
-          content_id: String(detail.productId || ""),
-          content_type: "product",
-          content_name: detail.productTitle || "",
-          value: Number(detail.price || 0),
-          currency: detail.currency || "DZD",
-        });
+        fireTikTok(
+          p,
+          names.tiktok,
+          {
+            contents: [
+              {
+                content_id: cid,
+                content_type: "product",
+                content_name: detail.productTitle || "",
+                quantity: quantity,
+              },
+            ],
+            content_type: "product",
+            value: value,
+            currency: currency,
+          },
+          eventId,
+        );
       } else if (p.platform === "snapchat") {
-        fireSnapchat("VIEW_CONTENT", {
-          item_ids: detail.productId ? [String(detail.productId)] : [],
-          price: Number(detail.price || 0),
-          currency: detail.currency || "DZD",
-        });
+        var snapData = {
+          item_ids: cid ? [cid] : [],
+          number_items: quantity,
+          price: value,
+          currency: currency,
+        };
+        if (options.transactionId) snapData.transaction_id = options.transactionId;
+        if (eventId) snapData.client_dedup_id = eventId;
+        fireSnapchat(sent, names.snapchat, snapData);
       }
     });
   }
 
-  function handleCheckoutStart(detail) {
-    pixels.forEach(function (p) {
-      if (p.trackInitiateCheckout) {
-        if (p.platform === "meta") {
-          fireMeta(p, "InitiateCheckout", {
-            content_ids: detail.productId ? [String(detail.productId)] : [],
-            content_type: "product",
-            num_items: Number(detail.quantity || 1),
-            value: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          });
-        } else if (p.platform === "tiktok") {
-          fireTikTok(p, "InitiateCheckout", {
-            content_id: String(detail.productId || ""),
-            content_type: "product",
-            quantity: Number(detail.quantity || 1),
-            value: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          });
-        } else if (p.platform === "snapchat") {
-          fireSnapchat("START_CHECKOUT", {
-            item_ids: detail.productId ? [String(detail.productId)] : [],
-            number_items: Number(detail.quantity || 1),
-            price: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          });
-        }
-      }
+  function handleFormView(detail) {
+    fireProductEvent(
+      { meta: "ViewContent", tiktok: "ViewContent", snapchat: "VIEW_CONTENT" },
+      detail,
+      {},
+    );
+  }
 
-      if (p.trackAddToCart) {
-        if (p.platform === "meta") {
-          fireMeta(p, "AddToCart", {
-            content_ids: detail.productId ? [String(detail.productId)] : [],
-            content_type: "product",
-            num_items: Number(detail.quantity || 1),
-            value: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          });
-        } else if (p.platform === "tiktok") {
-          fireTikTok(p, "AddToCart", {
-            content_id: String(detail.productId || ""),
-            content_type: "product",
-            quantity: Number(detail.quantity || 1),
-            value: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          });
-        } else if (p.platform === "snapchat") {
-          fireSnapchat("ADD_CART", {
-            item_ids: detail.productId ? [String(detail.productId)] : [],
-            number_items: Number(detail.quantity || 1),
-            price: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          });
-        }
-      }
-    });
+  function handleCheckoutStart(detail) {
+    fireProductEvent(
+      { meta: "AddToCart", tiktok: "AddToCart", snapchat: "ADD_CART" },
+      detail,
+      {},
+    );
+    fireProductEvent(
+      { meta: "InitiateCheckout", tiktok: "InitiateCheckout", snapchat: "START_CHECKOUT" },
+      detail,
+      {},
+    );
   }
 
   function handleOrderCreated(detail) {
     var eventId = detail.eventId || "";
-    pixels.forEach(function (p) {
-      if (!p.trackPurchase) return;
-      // When merchant chose "on_confirm", Purchase is sent strictly server-side
-      // via CAPI once the confirmation team marks the order Confirmed.
-      if (p.purchaseTrigger === "on_confirm") return;
-
-      if (p.platform === "meta") {
-        fireMeta(
-          p,
-          "Purchase",
-          {
-            content_ids: detail.productId ? [String(detail.productId)] : [],
-            content_type: "product",
-            num_items: Number(detail.quantity || 1),
-            value: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          },
-          eventId,
-        );
-      } else if (p.platform === "tiktok") {
-        fireTikTok(
-          p,
-          "CompletePayment",
-          {
-            content_id: String(detail.productId || ""),
-            content_type: "product",
-            quantity: Number(detail.quantity || 1),
-            value: Number(detail.value || 0),
-            currency: detail.currency || "DZD",
-          },
-          eventId,
-        );
-      } else if (p.platform === "snapchat") {
-        fireSnapchat("PURCHASE", {
-          item_ids: detail.productId ? [String(detail.productId)] : [],
-          number_items: Number(detail.quantity || 1),
-          price: Number(detail.value || 0),
-          currency: detail.currency || "DZD",
-          transaction_id: detail.orderName || eventId,
-          client_dedup_id: eventId || undefined,
-        });
-      }
-    });
+    fireProductEvent(
+      { meta: "Purchase", tiktok: "CompletePayment", snapchat: "PURCHASE" },
+      detail,
+      {
+        eventId: eventId,
+        transactionId: detail.orderName || eventId,
+        // When the merchant sends Purchase on confirmation, only the server
+        // sends it, once the order is confirmed (fake orders are not counted).
+        skip: function (p) {
+          return p.purchaseTrigger === "on_confirm";
+        },
+      },
+    );
   }
 
+  rememberClickIds();
   initAllPixels();
 
   window.addEventListener("cod:form_view", function (ev) {

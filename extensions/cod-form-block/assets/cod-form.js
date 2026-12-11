@@ -134,10 +134,23 @@
     return match ? decodeURIComponent(match[1]) : "";
   }
 
+  // Meta's click id: the _fbc cookie, or built from ?fbclid= when the cookie
+  // could not be written (format fb.1.<ms>.<fbclid>)
+  function readFbc() {
+    var cookie = readCookie("_fbc");
+    if (cookie) return cookie;
+    try {
+      var fbclid = new URLSearchParams(window.location.search || "").get("fbclid");
+      return fbclid ? "fb.1." + Date.now() + "." + fbclid : "";
+    } catch (e) {
+      return "";
+    }
+  }
+
   function collectAttribution() {
     return {
       fbp: readCookie("_fbp"),
-      fbc: readCookie("_fbc"),
+      fbc: readFbc(),
       ttp: readCookie("_ttp"),
       scid: readCookie("_scid"),
       sourceUrl: window.location.href,
@@ -408,6 +421,8 @@
 
     emitCodEvent("cod:form_view", {
       productId: root.dataset.productId,
+      // the catalogue id of a Shopify feed needs the variant too
+      variantId: firstVariant.id,
       productTitle: productTitle,
       currency: currency,
       price: firstVariant.price / 100,
@@ -1619,18 +1634,27 @@
           wilayaCode: submittedPayload.wilayaCode,
         });
 
+        // leaving the page at once can cancel the pixels' Purchase requests:
+        // give them a moment to go out first
+        function leaveTo(url) {
+          setTimeout(function () {
+            window.location.href = url;
+          }, 600);
+        }
+
         var ty = config.thankYou;
         if (ty.mode === "page" && ty.pageUrl) {
-          window.location.href = ty.pageUrl;
+          leaveTo(ty.pageUrl);
           return;
         }
         if (ty.mode === "whatsapp" && ty.whatsappNumber) {
           var digits = String(ty.whatsappNumber).replace(/\D/g, "");
-          window.location.href =
+          leaveTo(
             "https://wa.me/" +
-            digits +
-            "?text=" +
-            encodeURIComponent(result.orderName || "");
+              digits +
+              "?text=" +
+              encodeURIComponent(result.orderName || ""),
+          );
           return;
         }
         showThanks(result);

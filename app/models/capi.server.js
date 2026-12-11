@@ -1,20 +1,29 @@
 // Server-side Conversions API (CAPI) dispatcher for Meta, TikTok, and Snapchat.
-// Hashes customer PII with SHA-256 and forwards matching event_id + cookies
-// (_fbp, _fbc, _ttp, _scid) for high Event Match Quality and deduplication.
+// Normalises and hashes customer PII with SHA-256 and forwards the browser's
+// event_id + ad cookies (_fbp, _fbc, _ttp, _scid) so the platform matches the
+// buyer well and counts the browser and server Purchase as one conversion.
 import { createHash, randomUUID } from "node:crypto";
 import prisma from "../db.server";
 import { decryptSecret } from "./crypto.server";
+import { catalogContentId } from "./pixels.server";
 
 const REQUEST_TIMEOUT_MS = 8000;
+export const META_GRAPH_VERSION = "v25.0";
 
-function sha256(value) {
-  const normalized = String(value || "")
-    .trim()
-    .toLowerCase();
+function sha256(normalized) {
   if (!normalized) return undefined;
   return createHash("sha256").update(normalized).digest("hex");
 }
 
+// Meta: lowercase, no spaces or punctuation (letters of any alphabet are kept)
+function normalizeText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+// digits with the country code (Algeria by default for a local 0XXXXXXXXX)
 function normalizeDigitsPhone(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
   if (!digits) return "";
@@ -28,10 +37,12 @@ function splitName(fullName) {
     .split(/\s+/)
     .filter(Boolean);
   return {
-    firstName: parts[0] || "",
-    lastName: parts.slice(1).join(" ") || "",
+    firstName: normalizeText(parts[0]),
+    lastName: normalizeText(parts.slice(1).join("")),
   };
 }
+
+const unixNow = () => Math.floor(Date.now() / 1000);
 
 async function postJson(url, { headers = {}, body }) {
   const controller = new AbortController();
@@ -56,17 +67,24 @@ async function postJson(url, { headers = {}, body }) {
   }
 }
 
-async function sendMetaPurchase(pixel, token, payload) {
+/** @typedef {{ testEventCode?: string, validateOnly?: boolean }} SendOptions */
+
+/** @param {SendOptions} [options] */
+async function sendMetaPurchase(pixel, token, payload, options = {}) {
+  const { testEventCode } = options;
+  const contentId = catalogContentId(pixel, payload);
+  const quantity = Number(payload.quantity || 1);
   const { firstName, lastName } = splitName(payload.customerName);
   const phoneDigits = normalizeDigitsPhone(payload.phone);
   const userData = {
     ...(phoneDigits ? { ph: [sha256(phoneDigits)] } : {}),
     ...(firstName ? { fn: [sha256(firstName)] } : {}),
     ...(lastName ? { ln: [sha256(lastName)] } : {}),
-    ...(payload.wilayaName ? { st: [sha256(payload.wilayaName)] } : {}),
-    ...(payload.commune ? { ct: [sha256(payload.commune)] } : {}),
+    ...(normalizeText(payload.wilayaName) ? { st: [sha256(normalizeText(payload.wilayaName))] } : {}),
+    ...(normalizeText(payload.commune) ? { ct: [sha256(normalizeText(payload.commune))] } : {}),
     country: [sha256("dz")],
-    ...(payload.orderId ? { external_id: [sha256(payload.orderId)] } : {}),
+    // the same buyer always gets the same id, which is what external_id is for
+    ...(phoneDigits ? { external_id: [sha256(phoneDigits)] } : {}),
     ...(payload.ip ? { client_ip_address: payload.ip } : {}),
     ...(payload.userAgent ? { client_user_agent: payload.userAgent } : {}),
     ...(payload.fbp ? { fbp: payload.fbp } : {}),
@@ -77,7 +95,7 @@ async function sendMetaPurchase(pixel, token, payload) {
     data: [
       {
         event_name: "Purchase",
-        event_time: Math.floor(Date.now() / 1000),
+        event_time: unixNow(),
         event_id: payload.eventId,
         action_source: "website",
         ...(payload.sourceUrl ? { event_source_url: payload.sourceUrl } : {}),
@@ -87,19 +105,23 @@ async function sendMetaPurchase(pixel, token, payload) {
           value: Number(payload.total || 0),
           content_type: "product",
           content_name: payload.productTitle || undefined,
-          content_ids: payload.productId ? [String(payload.productId)] : undefined,
-          num_items: Number(payload.quantity || 1),
+          content_ids: contentId ? [contentId] : undefined,
+          contents: contentId ? [{ id: contentId, quantity }] : undefined,
+          num_items: quantity,
           order_id: payload.orderName || undefined,
         },
       },
     ],
-    ...(pixel.testEventCode ? { test_event_code: pixel.testEventCode } : {}),
+    ...(testEventCode ? { test_event_code: testEventCode } : {}),
   };
 
-  const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(pixel.pixelId)}/events?access_token=${encodeURIComponent(token)}`;
+  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pixel.pixelId)}/events?access_token=${encodeURIComponent(token)}`;
   const res = await postJson(url, { body });
   if (res.ok && !res.data?.error) {
-    return { ok: true };
+    // Meta accepts the event but may still explain a problem (e.g. a test
+    // code that matches no open Test Events session)
+    const messages = Array.isArray(res.data?.messages) ? res.data.messages : [];
+    return { ok: true, warning: messages.join(" ") };
   }
   const msg =
     res.data?.error?.error_user_msg ||
@@ -108,20 +130,26 @@ async function sendMetaPurchase(pixel, token, payload) {
   return { ok: false, error: msg };
 }
 
-async function sendTikTokPurchase(pixel, token, payload) {
+/** @param {SendOptions} [options] */
+async function sendTikTokPurchase(pixel, token, payload, options = {}) {
+  const { testEventCode } = options;
+  const contentId = catalogContentId(pixel, payload);
   const phoneDigits = normalizeDigitsPhone(payload.phone);
+  const quantity = Number(payload.quantity || 1);
+  const total = Number(payload.total || 0);
   const body = {
     event_source: "web",
     event_source_id: pixel.pixelId,
-    ...(pixel.testEventCode ? { test_event_code: pixel.testEventCode } : {}),
+    ...(testEventCode ? { test_event_code: testEventCode } : {}),
     data: [
       {
         event: "CompletePayment",
-        event_time: Math.floor(Date.now() / 1000),
+        event_time: unixNow(),
         event_id: payload.eventId,
         user: {
+          // E.164 before hashing
           ...(phoneDigits ? { phone: sha256(`+${phoneDigits}`) } : {}),
-          ...(payload.orderId ? { external_id: sha256(payload.orderId) } : {}),
+          ...(phoneDigits ? { external_id: sha256(phoneDigits) } : {}),
           ...(payload.ip ? { ip: payload.ip } : {}),
           ...(payload.userAgent ? { user_agent: payload.userAgent } : {}),
           ...(payload.ttp ? { ttp: payload.ttp } : {}),
@@ -131,14 +159,16 @@ async function sendTikTokPurchase(pixel, token, payload) {
         },
         properties: {
           currency: payload.currency || "DZD",
-          value: Number(payload.total || 0),
+          value: total,
+          content_type: "product",
+          ...(payload.orderName ? { order_id: payload.orderName } : {}),
           contents: [
             {
-              content_id: String(payload.productId || payload.orderName || "cod"),
+              content_id: contentId || String(payload.orderName || "cod"),
               content_type: "product",
               content_name: payload.productTitle || "COD Product",
-              quantity: Number(payload.quantity || 1),
-              price: Number(payload.total || 0),
+              quantity,
+              price: quantity > 0 ? total / quantity : total,
             },
           ],
         },
@@ -162,18 +192,22 @@ async function sendTikTokPurchase(pixel, token, payload) {
   };
 }
 
-async function sendSnapchatPurchase(pixel, token, payload) {
+/** @param {SendOptions} [options] */
+async function sendSnapchatPurchase(pixel, token, payload, options = {}) {
+  const { validateOnly } = options;
+  const contentId = catalogContentId(pixel, payload);
   const phoneDigits = normalizeDigitsPhone(payload.phone);
   const body = {
     data: [
       {
         event_name: "PURCHASE",
         action_source: "WEB",
-        event_time: Math.floor(Date.now() / 1000),
+        event_time: unixNow(),
         event_id: payload.eventId,
         ...(payload.sourceUrl ? { event_source_url: payload.sourceUrl } : {}),
         user_data: {
           ...(phoneDigits ? { ph: [sha256(phoneDigits)] } : {}),
+          ...(phoneDigits ? { external_id: [sha256(phoneDigits)] } : {}),
           ...(payload.ip ? { client_ip_address: payload.ip } : {}),
           ...(payload.userAgent ? { client_user_agent: payload.userAgent } : {}),
           ...(payload.scid ? { sc_cookie1: payload.scid } : {}),
@@ -183,14 +217,17 @@ async function sendSnapchatPurchase(pixel, token, payload) {
           value: String(Number(payload.total || 0)),
           num_items: String(Number(payload.quantity || 1)),
           order_id: payload.orderName || undefined,
+          ...(contentId ? { content_ids: [contentId] } : {}),
         },
       },
     ],
   };
 
-  const url = `https://tr.snapchat.com/v3/${encodeURIComponent(pixel.pixelId)}/events?access_token=${encodeURIComponent(token)}`;
+  // the validate endpoint checks the event without counting it
+  const path = validateOnly ? "events/validate" : "events";
+  const url = `https://tr.snapchat.com/v3/${encodeURIComponent(pixel.pixelId)}/${path}?access_token=${encodeURIComponent(token)}`;
   const res = await postJson(url, { body });
-  if (res.ok && res.data?.status !== "FAILED") {
+  if (res.ok && res.data?.status !== "FAILED" && res.data?.status !== "INVALID") {
     return { ok: true };
   }
   return {
@@ -199,30 +236,37 @@ async function sendSnapchatPurchase(pixel, token, payload) {
   };
 }
 
-async function dispatchToPixel(pixel, payload) {
+/** @param {SendOptions} [options] */
+async function dispatchToPixel(pixel, payload, options = {}) {
   if (!pixel.accessTokenCipher) {
-    return { ok: false, skipped: true, error: "No server CAPI token configured." };
+    return { ok: false, skipped: true, error: "No Conversions API token." };
   }
   let token;
   try {
     token = decryptSecret(pixel.accessTokenCipher);
   } catch {
-    return { ok: false, error: "Could not decrypt CAPI token." };
+    return { ok: false, error: "Could not read the saved token. Paste it again." };
   }
 
   let res;
   try {
     if (pixel.platform === "meta") {
-      res = await sendMetaPurchase(pixel, token, payload);
+      res = await sendMetaPurchase(pixel, token, payload, options);
     } else if (pixel.platform === "tiktok") {
-      res = await sendTikTokPurchase(pixel, token, payload);
+      res = await sendTikTokPurchase(pixel, token, payload, options);
     } else if (pixel.platform === "snapchat") {
-      res = await sendSnapchatPurchase(pixel, token, payload);
+      res = await sendSnapchatPurchase(pixel, token, payload, options);
     } else {
       return { ok: false, error: `Unsupported platform ${pixel.platform}` };
     }
   } catch (error) {
-    res = { ok: false, error: error?.message || "CAPI network request failed" };
+    res = {
+      ok: false,
+      error:
+        error?.name === "AbortError"
+          ? "The ad platform did not answer in time."
+          : error?.message || "CAPI network request failed",
+    };
   }
 
   await prisma.pixelConfig
@@ -238,7 +282,7 @@ async function dispatchToPixel(pixel, payload) {
 }
 
 /**
- * Fires server-side Purchase events to all active CAPI-configured pixels for
+ * Fires server-side Purchase events to all active pixels with a token for
  * the shop matching `trigger` ("on_submit" | "on_confirm").
  * Safe to invoke fire-and-forget: never throws.
  */
@@ -248,7 +292,6 @@ export async function dispatchPurchaseCapi({ shop, trigger = "on_submit", payloa
       where: {
         shop,
         enabled: true,
-        trackPurchase: true,
         purchaseTrigger: trigger,
         accessTokenCipher: { not: "" },
       },
@@ -260,6 +303,8 @@ export async function dispatchPurchaseCapi({ shop, trigger = "on_submit", payloa
       eventId: payload.eventId || `cod_${randomUUID()}`,
     };
 
+    // real orders never carry the test code: a forgotten code would turn
+    // every sale into test traffic that the ad platform does not count
     const results = await Promise.all(
       pixels.map((pixel) => dispatchToPixel(pixel, enriched)),
     );
@@ -271,9 +316,15 @@ export async function dispatchPurchaseCapi({ shop, trigger = "on_submit", payloa
   }
 }
 
+const TEST_CODE_HELP = {
+  meta: "Events Manager → your pixel → Test events → copy the test code",
+  tiktok: "TikTok Events Manager → your pixel → Test events → copy the test code",
+};
+
 /**
- * Sends a single synthetic test Purchase event for a specific PixelConfig so
- * merchants can verify their CAPI token in Meta / TikTok / Snapchat Events Manager.
+ * Sends one test Purchase so the merchant can check the token. It is only sent
+ * as a test (Meta / TikTok test code, Snapchat validate endpoint), so it never
+ * counts as a real sale.
  */
 export async function sendTestPixelEvent({ shop, pixelId: rowId }) {
   const pixel = await prisma.pixelConfig.findFirst({
@@ -283,23 +334,35 @@ export async function sendTestPixelEvent({ shop, pixelId: rowId }) {
   if (!pixel.accessTokenCipher) {
     return {
       ok: false,
-      error: "Add a Server CAPI Access Token to this pixel before testing.",
+      error: "Add the Conversions API access token to this pixel before testing.",
+    };
+  }
+  if (pixel.platform !== "snapchat" && !pixel.testEventCode) {
+    return {
+      ok: false,
+      error: `Add a test event code first (${TEST_CODE_HELP[pixel.platform]}), so the test is not counted as a real sale.`,
     };
   }
 
-  return dispatchToPixel(pixel, {
-    eventId: `cod_test_${Date.now()}`,
-    orderId: "test-order",
-    orderName: "#COD-TEST",
-    customerName: "Test Customer",
-    phone: "0550000000",
-    wilayaName: "Alger",
-    commune: "Alger Centre",
-    productId: "test-product",
-    productTitle: "Test COD Order",
-    quantity: 1,
-    total: 2500,
-    currency: "DZD",
-    sourceUrl: `https://${shop}/products/test`,
-  });
+  return dispatchToPixel(
+    pixel,
+    {
+      eventId: `cod_test_${Date.now()}`,
+      orderName: "#COD-TEST",
+      customerName: "Test Customer",
+      phone: "0550000000",
+      wilayaName: "Alger",
+      commune: "Alger Centre",
+      productId: "0",
+      variantId: "0",
+      productTitle: "Test COD Order",
+      quantity: 1,
+      total: 2500,
+      currency: "DZD",
+      sourceUrl: `https://${shop}/products/test`,
+    },
+    pixel.platform === "snapchat"
+      ? { validateOnly: true }
+      : { testEventCode: pixel.testEventCode },
+  );
 }

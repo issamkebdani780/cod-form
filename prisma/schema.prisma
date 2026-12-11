@@ -164,17 +164,17 @@ model PixelConfig {
   id                    String    @id @default(cuid())
   shop                  String
   platform              String
-  label                 String    @default("")
   pixelId               String
   accessTokenCipher     String    @default("")
   tokenHint             String    @default("")
+  // only used by the admin "Send test event" button, never by real orders
   testEventCode         String    @default("")
   enabled               Boolean   @default(true)
-  trackPurchase         Boolean   @default(true)
-  trackInitiateCheckout Boolean   @default(true)
-  trackAddToCart        Boolean   @default(false)
-  trackViewContent      Boolean   @default(false)
   purchaseTrigger       String    @default("on_submit")
+  // how product ids are written in the platform's catalogue feed (set
+  // automatically: Meta uses the Shopify feed format, the others the product id)
+  catalogIdFormat       String    @default("product")
+  catalogCountry        String    @default("")
   lastEventAt           DateTime?
   lastError             String    @default("")
   createdAt             DateTime  @default(now())
