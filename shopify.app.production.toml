@@ -1,0 +1,45 @@
+# Production Shopify App configuration for CODTrack
+# Deploy with: npm run deploy:prod
+
+client_id = "e96abf16583bdc1f0a2993790f88f64b"
+name = "CODTrack"
+application_url = "https://cod-form-production-af07239d.up.railway.app"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = false
+include_config_on_deploy = true
+
+[webhooks]
+api_version = "2026-07"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products/update"
+  topics = [ "products/update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/compliance"
+  compliance_topics = [
+    "customers/data_request",
+    "customers/redact",
+    "shop/redact"
+  ]
+
+[access_scopes]
+scopes = "read_products,write_orders,write_app_proxy,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_order_edits,write_order_edits"
+
+[auth]
+redirect_urls = [ "https://cod-form-production-af07239d.up.railway.app/api/auth" ]
+
+[app_proxy]
+url = "https://cod-form-production-af07239d.up.railway.app/proxy"
+subpath = "cod"
+prefix = "apps"
