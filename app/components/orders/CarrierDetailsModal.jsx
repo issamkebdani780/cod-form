@@ -92,7 +92,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
         display: "flex",
         alignItems: "flex-start",
         justifyContent: "center",
-        padding: 20,
+        padding: "clamp(8px, 3vw, 20px)",
         overflowY: "auto",
       }}
     >
@@ -102,7 +102,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           borderRadius: 12,
           maxWidth: 740,
           width: "100%",
-          padding: 22,
+          padding: "clamp(14px, 4vw, 22px)",
           boxShadow: "0 20px 50px rgba(0,0,0,0.22)",
         }}
       >
@@ -250,7 +250,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                 website and they come back here on the next sync
                 {isShipped ? "" : ", or delete the parcel to edit the order again"}.
               </s-text>
-              <s-grid gridTemplateColumns="1fr 1fr" gap="small">
+              <s-grid gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 220px), 1fr))" gap="small">
                 <s-text fontSize="small">
                   <s-text color="subdued">Customer:</s-text>{" "}
                   {parcel?.customerName || order.customerName}
@@ -326,7 +326,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
             <s-box padding="small-100" border="base" borderRadius="base">
               <s-text fontWeight="semibold">At the delivery company</s-text>
               <s-box paddingBlockStart="small">
-                <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="small">
+                <s-grid gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 160px), 1fr))" gap="small">
                   <s-text fontSize="small">
                     Delivery fee: {parcel.fee} DZD · Return fee: {parcel.returnFee} DZD
                   </s-text>
@@ -355,7 +355,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
 
         {(attempts.length > 0 || desk) && (
           <div style={{ marginBlockEnd: 16 }}>
-            <s-grid gridTemplateColumns={desk ? "2fr 1fr" : "1fr"} gap="base">
+            <s-grid gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 240px), 1fr))" gap="base">
               {attempts.length > 0 && (
                 <s-box padding="small-100" border="base" borderRadius="base">
                   <s-text fontWeight="semibold">Delivery attempts</s-text>
@@ -409,7 +409,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           </div>
         )}
 
-        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+        <s-grid gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 220px), 1fr))" gap="base">
           <s-box padding="small-100" border="base" borderRadius="base">
             <s-text fontWeight="semibold">Tracking timeline</s-text>
             <s-box paddingBlockStart="small">

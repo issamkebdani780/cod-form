@@ -272,7 +272,7 @@ export default function DashboardPage() {
         </s-stack>
 
         <s-grid
-          gridTemplateColumns="repeat(auto-fit, minmax(190px, 1fr))"
+          gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 190px), 1fr))"
           gap="base"
         >
           <MetricCard
@@ -305,7 +305,7 @@ export default function DashboardPage() {
       </s-section>
 
       <s-grid
-        gridTemplateColumns="repeat(auto-fit, minmax(300px, 1fr))"
+        gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 300px), 1fr))"
         gap="base"
       >
         <s-section heading="Action queue">

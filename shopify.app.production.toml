@@ -1,7 +1,7 @@
 # Production Shopify App configuration for CODTrack
 # Deploy with: npm run deploy:prod
 
-client_id = "725dc938a80042733e6fb46a082bbc54"
+client_id = "8f6057d51c519e0f6b9be3876f31dd82"
 name = "CODTrack"
 application_url = "https://codtrack.site"
 embedded = true

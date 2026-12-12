@@ -359,7 +359,7 @@ function DeliveryOptions({ source, settings, rates }) {
 
       <s-section heading="Delivery pricing & methods">
         <s-grid
-          gridTemplateColumns="repeat(auto-fit, minmax(280px, 1fr))"
+          gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 280px), 1fr))"
           gap="base"
         >
           <s-box padding="base" border="base" borderRadius="base">

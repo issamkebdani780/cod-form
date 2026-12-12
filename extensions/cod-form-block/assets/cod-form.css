@@ -986,3 +986,86 @@ body.cod-lock {
   color: #059669;
   font-weight: 600;
 }
+
+/* Long labels in the summary wrap instead of pushing the price out */
+.cod-row,
+.cod-total {
+  gap: 10px;
+}
+
+.cod-row > :last-child,
+.cod-total > :last-child {
+  flex-shrink: 0;
+  text-align: end;
+}
+
+/* Small phones */
+@media (max-width: 480px) {
+  .cod-form-root {
+    margin: 12px 0;
+  }
+
+  .cod-form {
+    padding: 14px;
+  }
+
+  .cod-title {
+    font-size: 1.12rem;
+  }
+
+  .cod-pill {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+
+  .cod-qty button {
+    width: 40px;
+    height: 40px;
+  }
+
+  .cod-qty {
+    gap: 8px;
+    padding: 2px 6px;
+  }
+
+  .cod-option,
+  .cod-offer-card {
+    padding: 11px 12px;
+  }
+
+  .cod-offer-card {
+    align-items: flex-start;
+  }
+
+  .cod-overlay {
+    padding: 20px 8px;
+  }
+
+  .cod-close {
+    top: -14px;
+    inset-inline-end: -2px;
+  }
+
+  .cod-sticky-price strong {
+    font-size: 0.95rem;
+  }
+}
+
+/* Very narrow screens: stack the promo button under its input */
+@media (max-width: 340px) {
+  .cod-form {
+    padding: 12px;
+  }
+
+  .cod-promo-row {
+    flex-wrap: wrap;
+  }
+
+  .cod-promo-btn {
+    width: 100%;
+  }
+
+  .cod-qty-field {
+    flex-wrap: wrap;
+  }
+}

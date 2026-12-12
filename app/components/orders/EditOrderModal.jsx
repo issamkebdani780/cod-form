@@ -96,7 +96,7 @@ export function EditOrderModal({ order, wilayas, onClose }) {
         display: "flex",
         alignItems: "flex-start",
         justifyContent: "center",
-        padding: 20,
+        padding: "clamp(8px, 3vw, 20px)",
         overflowY: "auto",
       }}
     >
@@ -106,7 +106,7 @@ export function EditOrderModal({ order, wilayas, onClose }) {
           borderRadius: 12,
           maxWidth: 620,
           width: "100%",
-          padding: 22,
+          padding: "clamp(14px, 4vw, 22px)",
           boxShadow: "0 20px 50px rgba(0,0,0,0.22)",
         }}
       >
@@ -129,7 +129,7 @@ export function EditOrderModal({ order, wilayas, onClose }) {
         <form onSubmit={handleSave}>
           <s-box paddingBlock="base">
             <s-stack direction="block" gap="base">
-              <s-grid gridTemplateColumns="1fr 1fr" gap="small">
+              <s-grid gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 220px), 1fr))" gap="small">
                 <PTextField
                   label="Full name"
                   value={form.customerName}

@@ -324,7 +324,7 @@ export default function TemplateBuilder() {
       </s-button>
 
       <s-grid
-        gridTemplateColumns="minmax(340px, 1.15fr) minmax(340px, 0.95fr)"
+        gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 340px), 1fr))"
         gap="base"
         alignItems="start"
       >
@@ -362,7 +362,7 @@ export default function TemplateBuilder() {
               <s-section heading="Layout & language">
                 <s-stack direction="block" gap="base">
                   <s-grid
-                    gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))"
+                    gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 200px), 1fr))"
                     gap="base"
                   >
                     <PSelect
@@ -488,7 +488,7 @@ export default function TemplateBuilder() {
                   </s-button>
                 </s-stack>
                 <s-grid
-                  gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))"
+                  gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 180px), 1fr))"
                   gap="base"
                 >
                   <PColorField

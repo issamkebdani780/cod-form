@@ -397,7 +397,7 @@ export default function OffersPage() {
       )}
 
       <s-grid
-        gridTemplateColumns="minmax(340px, 1.15fr) minmax(340px, 0.95fr)"
+        gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 340px), 1fr))"
         gap="base"
         alignItems="start"
       >
@@ -514,7 +514,7 @@ export default function OffersPage() {
                         </s-stack>
 
                         <s-grid
-                          gridTemplateColumns="repeat(auto-fit, minmax(150px, 1fr))"
+                          gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 150px), 1fr))"
                           gap="small"
                         >
                           <PNumberField
@@ -540,7 +540,7 @@ export default function OffersPage() {
                         </s-grid>
 
                         <s-grid
-                          gridTemplateColumns="repeat(auto-fit, minmax(150px, 1fr))"
+                          gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 150px), 1fr))"
                           gap="small"
                         >
                           <PSelect
@@ -655,7 +655,7 @@ export default function OffersPage() {
                 )}
 
                 <s-grid
-                  gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))"
+                  gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 200px), 1fr))"
                   gap="base"
                 >
                   <PTextField
@@ -678,7 +678,7 @@ export default function OffersPage() {
                 />
 
                 <s-grid
-                  gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))"
+                  gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 180px), 1fr))"
                   gap="base"
                 >
                   <PSelect
@@ -737,7 +737,7 @@ export default function OffersPage() {
                   background="subdued"
                 >
                   <s-grid
-                    gridTemplateColumns="repeat(auto-fit, minmax(130px, 1fr))"
+                    gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 130px), 1fr))"
                     gap="small"
                     alignItems="end"
                   >

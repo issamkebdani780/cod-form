@@ -624,7 +624,7 @@ export default function OrdersPage() {
 
         {/* Search & filters */}
         <s-grid
-          gridTemplateColumns="minmax(220px, 2fr) minmax(150px, 1fr) minmax(140px, 1fr) minmax(150px, 1fr) auto"
+          gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 180px), 1fr))"
           gap="small"
           alignItems="end"
         >

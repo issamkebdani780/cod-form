@@ -71,7 +71,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
         <form onSubmit={handleConnect}>
           <s-stack direction="block" gap="base">
             <s-grid
-              gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))"
+              gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 240px), 1fr))"
               gap="base"
             >
               <PSelect
@@ -98,7 +98,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
 
             {choice === "other" && (
               <s-grid
-                gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))"
+                gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 240px), 1fr))"
                 gap="base"
               >
                 <PTextField
@@ -216,7 +216,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
           </s-box>
 
           <s-grid
-            gridTemplateColumns="repeat(auto-fit, minmax(150px, 1fr))"
+            gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 150px), 1fr))"
             gap="small"
           >
             {[

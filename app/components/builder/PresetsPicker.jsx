@@ -4,7 +4,7 @@ import { DESIGN_PRESETS } from "../../lib/defaultConfig";
 export function PresetsPicker({ activePreset, onSelect }) {
   return (
     <s-grid
-      gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))"
+      gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 180px), 1fr))"
       gap="small"
     >
       {DESIGN_PRESETS.map((preset) => {
