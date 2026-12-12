@@ -9,7 +9,8 @@ import {
   PTextField,
 } from "../PolarisControls";
 
-export function EditOrderModal({ order, wilayas, onClose }) {
+// actionPath: the route whose action handles the changes ("" = this page)
+export function EditOrderModal({ order, wilayas, onClose, actionPath = "" }) {
   const fetcher = useFetcher();
   const optionsFetcher = useFetcher();
   const shopify = useAppBridge();
@@ -30,7 +31,7 @@ export function EditOrderModal({ order, wilayas, onClose }) {
   useEffect(() => {
     optionsFetcher.submit(
       { intent: "order_edit_options", id: order.id },
-      { method: "POST" },
+      { method: "POST", action: actionPath },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.id]);
@@ -82,7 +83,7 @@ export function EditOrderModal({ order, wilayas, onClose }) {
         originalVariantId: opts?.currentVariantId || "",
         originalQuantity: String(opts?.currentQuantity || order.quantity || 1),
       },
-      { method: "POST" },
+      { method: "POST", action: actionPath },
     );
   };
 

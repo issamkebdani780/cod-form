@@ -198,3 +198,97 @@ export function extractOrderOffers(attributionRaw) {
     return null;
   }
 }
+
+// ---- Display helpers shared by the Orders list and the order page ----
+
+export function formatAlgiersDate(date) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Algiers",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+export function formatMoney(amount, currency) {
+  try {
+    return new Intl.NumberFormat("fr-DZ", {
+      style: "currency",
+      currency: currency || "DZD",
+      maximumFractionDigits: 0,
+    }).format(Number(amount || 0));
+  } catch {
+    return `${Number(amount || 0).toLocaleString()} ${currency || "DZD"}`;
+  }
+}
+
+export function telHrefFor(phone) {
+  const cleaned = String(phone || "").replace(/[^\d+]/g, "");
+  return cleaned ? `tel:${cleaned}` : "";
+}
+
+export function formatPromoBenefit(offerMeta, currencyCode) {
+  if (!offerMeta?.promoCode) return "";
+  if (offerMeta.promoFreeShipping || offerMeta.promoType === "free_shipping") {
+    return "Free ship";
+  }
+  if (offerMeta.promoType === "percent" && offerMeta.promoValue > 0) {
+    return `-${offerMeta.promoValue}%`;
+  }
+  if (offerMeta.promoType === "fixed" && offerMeta.promoValue > 0) {
+    return `-${formatMoney(offerMeta.promoValue, currencyCode)}`;
+  }
+  if (offerMeta.promoDiscount > 0) {
+    return `-${formatMoney(offerMeta.promoDiscount, currencyCode)}`;
+  }
+  return "";
+}
+
+// colours of the status picker, per order status
+export const STATUS_SELECT_STYLES = {
+  new: { background: "#eff6ff", borderColor: "#bfdbfe", color: "#1d4ed8" },
+  confirmed: { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#047857" },
+  no_answer: { background: "#fffbeb", borderColor: "#fde68a", color: "#b45309" },
+  cancelled: { background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c" },
+};
+
+/**
+ * The fields of a CodOrder row that the admin UI shows, ready to send to the
+ * browser. `wilayaNames` maps a wilaya code to its name (for old orders).
+ */
+export function toOrderView(o, wilayaNames = {}) {
+  return {
+    id: o.id,
+    orderName: o.orderName,
+    shopifyOrderNumericId: String(o.shopifyOrderId || "").replace(/\D/g, ""),
+    createdAt: formatAlgiersDate(o.createdAt),
+    customerName: o.customerName,
+    phone: o.phone,
+    wilayaCode: o.wilayaCode,
+    wilayaName: o.wilayaName || wilayaNames[o.wilayaCode] || "",
+    commune: o.commune,
+    address: o.address,
+    productTitle: o.productTitle,
+    variantTitle: o.variantTitle,
+    quantity: o.quantity,
+    deliveryType: o.deliveryType,
+    shipping: o.shipping,
+    discount: o.discount || 0,
+    upsellTitle: o.upsellTitle || "",
+    offerMeta: extractOrderOffers(o.attribution),
+    total: o.total,
+    note: o.note,
+    status: o.status,
+    carrier: o.carrier,
+    trackingNumber: o.trackingNumber,
+    carrierStatus: o.carrierStatus,
+    carrierValidated: o.carrierValidated,
+    labelPrinted: o.labelPrinted,
+    phone2: o.phone2,
+    carrierPaid: o.carrierPaid,
+    carrierLastEvent: o.carrierLastEvent,
+  };
+}

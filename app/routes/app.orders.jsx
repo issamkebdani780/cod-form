@@ -42,95 +42,24 @@ import {
   ORDER_STATUSES,
   ORDER_STATUS_MAP,
   canConfirmCarrierReturn,
-  extractOrderOffers,
+  STATUS_SELECT_STYLES,
   formatCarrierStatus,
+  formatMoney,
+  telHrefFor,
+  toOrderView,
 } from "../lib/orders";
 import { CarrierDetailsModal } from "../components/orders/CarrierDetailsModal";
 import { EditOrderModal } from "../components/orders/EditOrderModal";
+import { MobileOrderList } from "../components/orders/MobileOrderList";
+import {
+  OrderOfferBadges,
+  getOrderOfferFlags,
+} from "../components/orders/OrderOfferBadges";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PCheckbox, PSearchField, PSelect } from "../components/PolarisControls";
 import { openPdf } from "../lib/openPdf";
 
 const PAGE_SIZE = 25;
-
-function formatAlgiersDate(date) {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Africa/Algiers",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
-
-function formatMoney(amount, currency) {
-  try {
-    return new Intl.NumberFormat("fr-DZ", {
-      style: "currency",
-      currency: currency || "DZD",
-      maximumFractionDigits: 0,
-    }).format(Number(amount || 0));
-  } catch {
-    return `${Number(amount || 0).toLocaleString()} ${currency || "DZD"}`;
-  }
-}
-
-const STATUS_SELECT_STYLES = {
-  new: { background: "#eff6ff", borderColor: "#bfdbfe", color: "#1d4ed8" },
-  confirmed: { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#047857" },
-  no_answer: { background: "#fffbeb", borderColor: "#fde68a", color: "#b45309" },
-  cancelled: { background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c" },
-};
-
-function OfferPill({ children, bg, color, border, title }) {
-  return (
-    <span
-      title={title}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        maxWidth: 220,
-        padding: "2px 8px",
-        borderRadius: 999,
-        fontSize: 11,
-        fontWeight: 600,
-        lineHeight: 1.35,
-        background: bg,
-        color,
-        border: `1px solid ${border}`,
-        whiteSpace: "nowrap",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-      }}
-    >
-      {children}
-    </span>
-  );
-}
-
-function formatPromoBenefit(offerMeta, currencyCode) {
-  if (!offerMeta?.promoCode) return "";
-  if (offerMeta.promoFreeShipping || offerMeta.promoType === "free_shipping") {
-    return "Free ship";
-  }
-  if (offerMeta.promoType === "percent" && offerMeta.promoValue > 0) {
-    return `-${offerMeta.promoValue}%`;
-  }
-  if (offerMeta.promoType === "fixed" && offerMeta.promoValue > 0) {
-    return `-${formatMoney(offerMeta.promoValue, currencyCode)}`;
-  }
-  if (offerMeta.promoDiscount > 0) {
-    return `-${formatMoney(offerMeta.promoDiscount, currencyCode)}`;
-  }
-  return "";
-}
-
-function telHrefFor(phone) {
-  const cleaned = String(phone || "").replace(/[^\d+]/g, "");
-  return cleaned ? `tel:${cleaned}` : "";
-}
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
@@ -188,37 +117,7 @@ export const loader = async ({ request }) => {
   const wilayaNames = Object.fromEntries(wilayas.map((w) => [w.code, w.name]));
 
   return {
-    orders: listResult.orders.map((o) => ({
-      id: o.id,
-      orderName: o.orderName,
-      shopifyOrderNumericId: String(o.shopifyOrderId || "").replace(/\D/g, ""),
-      createdAt: formatAlgiersDate(o.createdAt),
-      customerName: o.customerName,
-      phone: o.phone,
-      wilayaCode: o.wilayaCode,
-      wilayaName: o.wilayaName || wilayaNames[o.wilayaCode] || "",
-      commune: o.commune,
-      address: o.address,
-      productTitle: o.productTitle,
-      variantTitle: o.variantTitle,
-      quantity: o.quantity,
-      deliveryType: o.deliveryType,
-      shipping: o.shipping,
-      discount: o.discount || 0,
-      upsellTitle: o.upsellTitle || "",
-      offerMeta: extractOrderOffers(o.attribution),
-      total: o.total,
-      note: o.note,
-      status: o.status,
-      carrier: o.carrier,
-      trackingNumber: o.trackingNumber,
-      carrierStatus: o.carrierStatus,
-      carrierValidated: o.carrierValidated,
-      labelPrinted: o.labelPrinted,
-      phone2: o.phone2,
-      carrierPaid: o.carrierPaid,
-      carrierLastEvent: o.carrierLastEvent,
-    })),
+    orders: listResult.orders.map((o) => toOrderView(o, wilayaNames)),
     totalCount: listResult.totalCount,
     statusCounts: listResult.statusCounts,
     page: listResult.page,
@@ -828,6 +727,8 @@ export default function OrdersPage() {
               </s-paragraph>
             </s-empty-state>
           ) : (
+            <>
+            <div className="cod-orders-desktop">
             <s-table
               paginate={totalPages > 1 || undefined}
               hasPreviousPage={page > 1 || undefined}
@@ -863,28 +764,7 @@ export default function OrdersPage() {
                   const carrierMeta = formatCarrierStatus(order.carrierStatus);
                   const isChecked = selectedIds.includes(order.id);
                   const telHref = telHrefFor(order.phone);
-                  const offerMeta = order.offerMeta;
-                  const hasSmartOffer = Boolean(
-                    offerMeta &&
-                      (offerMeta.tierDiscount > 0 ||
-                        offerMeta.tierFreeShipping ||
-                        (offerMeta.tierTitle && offerMeta.tierQuantity > 1)),
-                  );
-                  const hasPromo = Boolean(offerMeta?.promoCode);
-                  const promoBenefit = formatPromoBenefit(
-                    offerMeta,
-                    currencyCode,
-                  );
-                  const freeShipByOffer = Boolean(
-                    offerMeta?.tierFreeShipping || offerMeta?.promoFreeShipping,
-                  );
-                  const hasLegacyDiscountOnly =
-                    order.discount > 0 && !hasSmartOffer && !hasPromo;
-                  const hasAnyBadge =
-                    hasSmartOffer ||
-                    Boolean(order.upsellTitle) ||
-                    hasPromo ||
-                    hasLegacyDiscountOnly;
+                  const { freeShipByOffer } = getOrderOfferFlags(order);
                   const selectColors = STATUS_SELECT_STYLES[order.status] || {
                     background: "#ffffff",
                     borderColor: "#d1d5db",
@@ -992,65 +872,10 @@ export default function OrdersPage() {
                               {order.variantTitle}
                             </s-text>
                           )}
-                          {hasAnyBadge && (
-                            <div
-                              style={{
-                                display: "flex",
-                                flexWrap: "wrap",
-                                gap: 4,
-                                marginTop: 2,
-                              }}
-                            >
-                              {hasSmartOffer && (
-                                <OfferPill
-                                  bg="#eff6ff"
-                                  color="#1d4ed8"
-                                  border="#bfdbfe"
-                                  title={
-                                    offerMeta.tierTitle ||
-                                    `Bundle ×${offerMeta.tierQuantity}`
-                                  }
-                                >
-                                  Offer:{" "}
-                                  {offerMeta.tierTitle ||
-                                    `${offerMeta.tierQuantity}×`}
-                                </OfferPill>
-                              )}
-                              {order.upsellTitle && (
-                                <OfferPill
-                                  bg="#ecfdf5"
-                                  color="#047857"
-                                  border="#a7f3d0"
-                                  title={`1-Click Upsell: ${order.upsellTitle}`}
-                                >
-                                  Upsell: {order.upsellTitle}
-                                </OfferPill>
-                              )}
-                              {hasPromo && (
-                                <OfferPill
-                                  bg="#fffbeb"
-                                  color="#b45309"
-                                  border="#fde68a"
-                                  title={`Promo code ${offerMeta.promoCode}${promoBenefit ? ` (${promoBenefit})` : ""}`}
-                                >
-                                  Promo: {offerMeta.promoCode}
-                                  {promoBenefit ? ` (${promoBenefit})` : ""}
-                                </OfferPill>
-                              )}
-                              {hasLegacyDiscountOnly && (
-                                <OfferPill
-                                  bg="#fffbeb"
-                                  color="#b45309"
-                                  border="#fde68a"
-                                  title={`Discount applied: -${formatMoney(order.discount, currencyCode)}`}
-                                >
-                                  {order.upsellTitle
-                                    ? `Discount -${formatMoney(order.discount, currencyCode)}`
-                                    : `Offer / Promo (-${formatMoney(order.discount, currencyCode)})`}
-                                </OfferPill>
-                              )}
-                            </div>
-                          )}
+                          <OrderOfferBadges
+                            order={order}
+                            currencyCode={currencyCode}
+                          />
                           {order.note && (
                             <s-text color="subdued" fontSize="small">
                               Note: {order.note.slice(0, 48)}
@@ -1278,6 +1103,14 @@ export default function OrdersPage() {
                 })}
               </s-table-body>
             </s-table>
+            </div>
+            <MobileOrderList
+              orders={orders}
+              page={page}
+              totalPages={totalPages}
+              onPage={(p) => setFilter({ page: p })}
+            />
+            </>
           )}
         </s-box>
       </s-section>

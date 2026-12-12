@@ -12,7 +12,8 @@ import {
 import { ConfirmModal } from "../ConfirmModal";
 import { PCheckbox, PTextField } from "../PolarisControls";
 
-export function CarrierDetailsModal({ order, wilayas, onClose }) {
+// actionPath: the route whose action handles the changes ("" = this page)
+export function CarrierDetailsModal({ order, wilayas, onClose, actionPath = "" }) {
   const detailsFetcher = useFetcher();
   const opFetcher = useFetcher();
   const shopify = useAppBridge();
@@ -25,7 +26,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
   useEffect(() => {
     detailsFetcher.submit(
       { intent: "carrier_details", id: order.id },
-      { method: "POST" },
+      { method: "POST", action: actionPath },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.id]);
@@ -46,7 +47,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
         setMajText("");
         detailsFetcher.submit(
           { intent: "carrier_details", id: order.id },
-          { method: "POST" },
+          { method: "POST", action: actionPath },
         );
       }
     } else if (data.ok === false) {
@@ -156,7 +157,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
               onClick={() =>
                 opFetcher.submit(
                   { intent: "sync_carrier", id: order.id },
-                  { method: "POST" },
+                  { method: "POST", action: actionPath },
                 )
               }
             >
@@ -175,7 +176,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                         id: order.id,
                         askCollection: String(askCollection),
                       },
-                      { method: "POST" },
+                      { method: "POST", action: actionPath },
                     )
                   }
                 >
@@ -205,7 +206,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                 onClick={() =>
                   opFetcher.submit(
                     { intent: "ask_return", id: order.id },
-                    { method: "POST" },
+                    { method: "POST", action: actionPath },
                   )
                 }
               >
@@ -219,7 +220,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                 onClick={() =>
                   opFetcher.submit(
                     { intent: "valid_return", id: order.id },
-                    { method: "POST" },
+                    { method: "POST", action: actionPath },
                   )
                 }
               >
@@ -311,7 +312,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
                 onClick={() =>
                   opFetcher.submit(
                     { intent: "add_maj", id: order.id, content: majText },
-                    { method: "POST" },
+                    { method: "POST", action: actionPath },
                   )
                 }
               >
@@ -489,7 +490,7 @@ export function CarrierDetailsModal({ order, wilayas, onClose }) {
           setConfirmDelete(false);
           opFetcher.submit(
             { intent: "delete_carrier", id: order.id },
-            { method: "POST" },
+            { method: "POST", action: actionPath },
           );
         }}
       />
