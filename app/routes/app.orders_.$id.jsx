@@ -93,6 +93,7 @@ function CallButton({ phone, label }) {
   return (
     <a
       href={href}
+      target="_top"
       aria-label={`${label} ${phone}`}
       style={{
         display: "flex",

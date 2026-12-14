@@ -71,6 +71,7 @@ export async function getDashboardData({ shop, range = "30d" }) {
       select: {
         status: true,
         total: true,
+        shipping: true,
         trackingNumber: true,
         carrierStatus: true,
       },
@@ -101,7 +102,11 @@ export async function getDashboardData({ shop, range = "30d" }) {
 
   for (const order of periodOrders) {
     if (order.status !== "cancelled") {
-      revenue += Number(order.total) || 0;
+      // products only: the order total (discounts already taken off) minus
+      // the delivery fee, which goes to the delivery company
+      const productsAmount =
+        (Number(order.total) || 0) - (Number(order.shipping) || 0);
+      revenue += Math.max(0, productsAmount);
     }
     if (order.status === "confirmed" || order.status === "upload_to_delivery") {
       confirmedCount += 1;

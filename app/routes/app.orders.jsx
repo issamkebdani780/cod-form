@@ -593,7 +593,8 @@ export default function OrdersPage() {
                 variant="tertiary"
                 onClick={() => {
                   setSearchInput("");
-                  setSearchParams({});
+                  // clears the filters only: Shopify's URL parameters stay
+                  setFilter({ q: "", status: "", wilaya: "", delivery: "", carrier: "" });
                 }}
               >
                 Reset
@@ -816,6 +817,7 @@ export default function OrdersPage() {
                           {telHref ? (
                             <a
                               href={telHref}
+                              target="_top"
                               title={`Call ${order.phone}`}
                               style={{
                                 fontSize: 12,

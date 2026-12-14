@@ -2,6 +2,7 @@
 import { useState } from "react";
 import {
   useLoaderData,
+  useNavigation,
   useRouteError,
   useSearchParams,
 } from "react-router";
@@ -133,13 +134,31 @@ export default function DashboardPage() {
     onboarding,
     recentOrders,
   } = useLoaderData();
-  const [, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigation = useNavigation();
   const [hideGuide, setHideGuide] = useState(
     onboarding.completed === onboarding.total,
   );
 
+  // While the new numbers load, the period the merchant picked is already
+  // shown as selected (with a spinner), so the click is never "lost".
+  const loadingHere =
+    navigation.state === "loading" &&
+    navigation.location?.pathname.replace(/\/+$/, "") === "/app";
+  const pendingRange = loadingHere
+    ? new URLSearchParams(navigation.location.search).get("range") || "30d"
+    : null;
+  const activeRange = pendingRange || range;
+
   const setRange = (nextRange) => {
-    setSearchParams(nextRange === "30d" ? {} : { range: nextRange });
+    if (nextRange === activeRange) return;
+    // Change only "range": Shopify's own parameters (shop, host, embedded,
+    // id_token) must stay in the URL, the server needs them to know the shop
+    // when the page has just been opened.
+    const next = new URLSearchParams(searchParams);
+    if (nextRange === "30d") next.delete("range");
+    else next.set("range", nextRange);
+    setSearchParams(next, { preventScrollReset: true });
   };
 
   const progressPct = Math.round((onboarding.completed / onboarding.total) * 100);
@@ -256,7 +275,8 @@ export default function DashboardPage() {
             ].map((item) => (
               <s-button
                 key={item.id}
-                variant={range === item.id ? "primary" : "secondary"}
+                variant={activeRange === item.id ? "primary" : "secondary"}
+                loading={pendingRange === item.id || undefined}
                 onClick={() => setRange(item.id)}
               >
                 {item.label}
@@ -283,7 +303,7 @@ export default function DashboardPage() {
           <MetricCard
             label="Gross COD Revenue"
             value={formatMoney(kpis.revenue, currencyCode)}
-            subtext="Excludes cancelled orders"
+            subtext="Products only · no shipping, no cancelled orders"
           />
           <MetricCard
             label="Confirmation Rate"

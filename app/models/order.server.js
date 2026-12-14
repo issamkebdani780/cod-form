@@ -830,10 +830,27 @@ export async function deleteCodOrder({ admin, shop, id }) {
  * Loads the current variant, quantity, and all available variants for an order's
  * product from Shopify so the merchant can swap variants in EditOrderModal.
  */
+/**
+ * The order's main product line among Shopify line items. Changing the variant
+ * removes the old line (it stays in the order, with no units left) and adds
+ * the new one at the end, after any upsell line: so "the first line" is not
+ * always the main product. `units` reads a line's current unit count.
+ */
+export function pickMainLine(lines, productTitle, units = (li) => li.currentQuantity) {
+  const active = (lines || []).filter(
+    (li) => li?.variant?.id && Number(units(li)) > 0,
+  );
+  const title = String(productTitle || "").trim().toLowerCase();
+  const sameProduct = (li) =>
+    Boolean(title) &&
+    String(li.variant.product?.title || "").trim().toLowerCase() === title;
+  return active.find(sameProduct) || active[0] || null;
+}
+
 export async function getOrderVariantOptions({ admin, shop, id }) {
   const order = await prisma.codOrder.findFirst({
     where: { id: String(id || ""), shop },
-    select: { id: true, shopifyOrderId: true, quantity: true },
+    select: { id: true, shopifyOrderId: true, quantity: true, productTitle: true },
   });
   if (!order || !order.shopifyOrderId) {
     return { ok: false, error: "Order not found." };
@@ -843,10 +860,11 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
     `#graphql
     query CodOrderLineVariants($id: ID!) {
       order(id: $id) {
-        lineItems(first: 10) {
+        lineItems(first: 20) {
           nodes {
             id
             quantity
+            currentQuantity
             variant {
               id
               title
@@ -870,7 +888,10 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
     { variables: { id: order.shopifyOrderId } },
   );
   const json = await res.json();
-  const lineItem = json.data?.order?.lineItems?.nodes?.find((li) => li.variant);
+  const lineItem = pickMainLine(
+    json.data?.order?.lineItems?.nodes || [],
+    order.productTitle,
+  );
   if (!lineItem?.variant?.product) {
     return { ok: false, error: "Could not load product variants from Shopify." };
   }
@@ -878,7 +899,7 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
   return {
     ok: true,
     currentVariantId: lineItem.variant.id,
-    currentQuantity: lineItem.quantity || order.quantity || 1,
+    currentQuantity: lineItem.currentQuantity || order.quantity || 1,
     variants: lineItem.variant.product.variants.nodes.map((v) => ({
       id: v.id,
       title: v.title === "Default Title" ? "Default" : v.title,
@@ -888,7 +909,10 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
   };
 }
 
-async function editOrderLineVariant(admin, orderId, newVariantId, newQty) {
+async function editOrderLineVariant(admin, orderId, newVariantId, newQty, {
+  originalVariantId = "",
+  productTitle = "",
+} = {}) {
   try {
     const beginRes = await admin.graphql(
       `#graphql
@@ -902,6 +926,9 @@ async function editOrderLineVariant(admin, orderId, newVariantId, newQty) {
                 quantity
                 variant {
                   id
+                  product {
+                    title
+                  }
                 }
               }
             }
@@ -926,7 +953,16 @@ async function editOrderLineVariant(admin, orderId, newVariantId, newQty) {
       };
     }
 
-    const currentItem = calc.lineItems.nodes.find((li) => li.variant?.id);
+    // the line the merchant saw in the edit form; lines removed by an earlier
+    // edit are still listed, with quantity 0, and must never be picked
+    const calcLines = calc.lineItems.nodes || [];
+    const currentItem =
+      calcLines.find(
+        (li) =>
+          originalVariantId &&
+          li.variant?.id === originalVariantId &&
+          li.quantity > 0,
+      ) || pickMainLine(calcLines, productTitle, (li) => li.quantity);
     if (!currentItem) {
       return { ok: false, error: "Order line item not found in Shopify." };
     }
@@ -1008,7 +1044,7 @@ async function editOrderLineVariant(admin, orderId, newVariantId, newQty) {
         ) {
           order {
             id
-            totalPriceSet {
+            currentTotalPriceSet {
               shopMoney {
                 amount
               }
@@ -1027,8 +1063,11 @@ async function editOrderLineVariant(admin, orderId, newVariantId, newQty) {
       commitJson.data?.orderEditCommit?.userErrors?.[0]?.message;
     if (commitErr) return { ok: false, error: commitErr };
 
+    // currentTotalPriceSet: after the removed line. totalPriceSet still counts
+    // it, which doubled the total when the variant was changed.
     const newTotal =
-      commitJson.data?.orderEditCommit?.order?.totalPriceSet?.shopMoney?.amount;
+      commitJson.data?.orderEditCommit?.order?.currentTotalPriceSet?.shopMoney
+        ?.amount;
     return {
       ok: true,
       changed: true,
@@ -1105,6 +1144,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
       order.shopifyOrderId,
       newVariantId,
       newQuantity,
+      { originalVariantId, productTitle: order.productTitle },
     );
     if (!editRes.ok) {
       return { ok: false, error: editRes.error };
@@ -1114,6 +1154,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
   }
 
   let shopifyWarning = "";
+  let shopifyTotal = null;
   if (order.shopifyOrderId) {
     const [firstName, ...lastNames] = customerName.split(/\s+/);
     const shopifyPhone = toE164(phone);
@@ -1140,6 +1181,11 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
           orderUpdate(input: $input) {
             order {
               id
+              currentTotalPriceSet {
+                shopMoney {
+                  amount
+                }
+              }
             }
             userErrors {
               field
@@ -1189,7 +1235,17 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
           "Shopify could not update this order.",
       };
     }
+
+    // Shopify's total as it is now. Saving an order again also repairs a
+    // total that an earlier variant change had doubled.
+    const amount =
+      json.data?.orderUpdate?.order?.currentTotalPriceSet?.shopMoney?.amount;
+    if (amount !== undefined && amount !== null && Number.isFinite(Number(amount))) {
+      shopifyTotal = Math.round(Number(amount));
+    }
   }
+
+  const total = shopifyTotal ?? (lineEdited ? editedTotal : null);
 
   await prisma.codOrder.update({
     where: { id: order.id },
@@ -1209,9 +1265,9 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
                 ? ""
                 : newVariantTitle,
             quantity: newQuantity,
-            ...(editedTotal !== null ? { total: editedTotal } : {}),
           }
         : {}),
+      ...(total !== null ? { total } : {}),
     },
   });
 

@@ -157,6 +157,7 @@ function MobileOrderRow({ order, listSearch }) {
         <a
           className="cod-m-call"
           href={telHref}
+          target="_top"
           aria-label={`Call ${order.customerName} (${order.phone})`}
         >
           <PhoneIcon />
