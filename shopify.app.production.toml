@@ -42,3 +42,23 @@ redirect_urls = [ "https://codtrack.site/api/auth" ]
 url = "https://codtrack.site/proxy"
 subpath = "cod"
 prefix = "apps"
+
+# Servers the storefront code contacts (required by Shopify for apps with a
+# theme app extension and an app proxy). The form itself only calls the store
+# (app proxy /apps/cod, /products/<handle>.js); the rest are the ad pixels
+# loaded by cod-pixels.js. https://shopify.dev/docs/apps/build/security/storefront/declare-network-access
+[network_access]
+allowed_sources = [
+  # Meta (Facebook) Pixel: script and events
+  "https://connect.facebook.net",
+  "https://www.facebook.com",
+  # TikTok Pixel: script and events
+  "https://analytics.tiktok.com",
+  "https://*.tiktokw.us",
+  # Snapchat Pixel: script and events
+  "https://sc-static.net",
+  "https://tr.snapchat.com",
+  "https://*.snapchat.com",
+]
+# the WhatsApp page the customer is sent to after ordering
+allowed_navigation_hosts = ["wa.me", "api.whatsapp.com"]
