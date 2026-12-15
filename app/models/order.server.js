@@ -15,12 +15,17 @@ import {
   MANUAL_ORDER_STATUSES,
   VALID_ORDER_STATUSES,
   carrierStatusesOfGroup,
+  extractOrderOffers,
 } from "../lib/orders";
 import {
+  SHIPPING_ERROR_MESSAGES,
   communeAllowed,
   communeHasDesk,
   compileShipping,
+  parsePrice,
+  shippingPriceFor,
 } from "../lib/shippingRules";
+import { SHIPPING_LINE_TITLES } from "../lib/orderEdit";
 import { loadShippingContext } from "./shipping.server";
 
 // Algerian mobile numbers: 05 / 06 / 07 + 8 digits (also +213 / 213)
@@ -454,7 +459,7 @@ async function createCodOrderUnlocked({
     },
     shippingLines: [
       {
-        title: deliveryType === "desk" ? "Stop desk" : "Home delivery",
+        title: SHIPPING_LINE_TITLES[deliveryType] || SHIPPING_LINE_TITLES.home,
         priceSet: {
           shopMoney: { amount: String(shipping), currencyCode },
         },
@@ -826,10 +831,11 @@ export async function deleteCodOrder({ admin, shop, id }) {
   return { ok: true, message: `Order ${order.orderName} deleted.` };
 }
 
-/**
- * Loads the current variant, quantity, and all available variants for an order's
- * product from Shopify so the merchant can swap variants in EditOrderModal.
- */
+// "Default" / "Default Title" is Shopify's name for a product without options
+function displayVariantTitle(title) {
+  return title === "Default" || title === "Default Title" ? "" : title;
+}
+
 /**
  * The order's main product line among Shopify line items. Changing the variant
  * removes the old line (it stays in the order, with no units left) and adds
@@ -847,6 +853,19 @@ export function pickMainLine(lines, productTitle, units = (li) => li.currentQuan
   return active.find(sameProduct) || active[0] || null;
 }
 
+const amountOf = (set) => {
+  const n = Number(set?.shopMoney?.amount);
+  return Number.isFinite(n) ? n : null;
+};
+
+// price cuts given from the Edit window are manual discounts on the product
+const isManualDiscount = (application) =>
+  /ManualDiscountApplication$/.test(application?.__typename || "");
+
+/**
+ * Loads the current variant, quantity, all available variants and the current
+ * prices of an order's product from Shopify, for the Edit order window.
+ */
 export async function getOrderVariantOptions({ admin, shop, id }) {
   const order = await prisma.codOrder.findFirst({
     where: { id: String(id || ""), shop },
@@ -860,11 +879,41 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
     `#graphql
     query CodOrderLineVariants($id: ID!) {
       order(id: $id) {
+        currentTotalPriceSet {
+          shopMoney {
+            amount
+          }
+        }
+        currentShippingPriceSet {
+          shopMoney {
+            amount
+          }
+        }
         lineItems(first: 20) {
           nodes {
             id
             quantity
             currentQuantity
+            originalUnitPriceSet {
+              shopMoney {
+                amount
+              }
+            }
+            discountedUnitPriceAfterAllDiscountsSet {
+              shopMoney {
+                amount
+              }
+            }
+            discountAllocations {
+              allocatedAmountSet {
+                shopMoney {
+                  amount
+                }
+              }
+              discountApplication {
+                __typename
+              }
+            }
             variant {
               id
               title
@@ -888,13 +937,26 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
     { variables: { id: order.shopifyOrderId } },
   );
   const json = await res.json();
-  const lineItem = pickMainLine(
-    json.data?.order?.lineItems?.nodes || [],
-    order.productTitle,
-  );
+  const shopifyOrder = json.data?.order;
+  const lines = shopifyOrder?.lineItems?.nodes || [];
+  const lineItem = pickMainLine(lines, order.productTitle);
   if (!lineItem?.variant?.product) {
     return { ok: false, error: "Could not load product variants from Shopify." };
   }
+
+  // the other items still in the order (the upsell), at the price paid
+  const otherLinesTotal = lines
+    .filter((li) => li !== lineItem && Number(li.currentQuantity) > 0)
+    .reduce(
+      (sum, li) =>
+        sum +
+        (amountOf(li.discountedUnitPriceAfterAllDiscountsSet) ?? 0) *
+          Number(li.currentQuantity),
+      0,
+    );
+  const mainDiscount = (lineItem.discountAllocations || [])
+    .filter((a) => isManualDiscount(a.discountApplication))
+    .reduce((sum, a) => sum + (amountOf(a.allocatedAmountSet) ?? 0), 0);
 
   return {
     ok: true,
@@ -906,175 +968,50 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
       available: Boolean(v.availableForSale),
       price: v.price,
     })),
+    // what the customer pays now, for the window's price preview
+    pricing: {
+      mainUnitPrice: amountOf(lineItem.originalUnitPriceSet) ?? 0,
+      mainDiscount: Math.round(mainDiscount),
+      otherLinesTotal: Math.round(otherLinesTotal),
+      shipping: Math.round(amountOf(shopifyOrder.currentShippingPriceSet) ?? 0),
+      total: Math.round(amountOf(shopifyOrder.currentTotalPriceSet) ?? 0),
+    },
   };
 }
 
-async function editOrderLineVariant(admin, orderId, newVariantId, newQty, {
-  originalVariantId = "",
-  productTitle = "",
-} = {}) {
-  try {
-    const beginRes = await admin.graphql(
-      `#graphql
-      mutation CodOrderEditBegin($id: ID!) {
-        orderEditBegin(id: $id) {
-          calculatedOrder {
-            id
-            lineItems(first: 20) {
-              nodes {
-                id
-                quantity
-                variant {
-                  id
-                  product {
-                    title
-                  }
-                }
-              }
-            }
-          }
-          userErrors {
-            field
-            message
-          }
-        }
-      }`,
-      { variables: { id: orderId } },
-    );
-    const beginJson = await beginRes.json();
-    const beginErrors =
-      beginJson.errors ?? beginJson.data?.orderEditBegin?.userErrors ?? [];
-    const calc = beginJson.data?.orderEditBegin?.calculatedOrder;
-    if (!calc || beginErrors.length > 0) {
-      return {
-        ok: false,
-        error:
-          beginErrors[0]?.message || "Could not start order edit in Shopify.",
-      };
-    }
+// a step of an order edit that Shopify refused
+class OrderEditStepError extends Error {}
 
-    // the line the merchant saw in the edit form; lines removed by an earlier
-    // edit are still listed, with quantity 0, and must never be picked
-    const calcLines = calc.lineItems.nodes || [];
-    const currentItem =
-      calcLines.find(
-        (li) =>
-          originalVariantId &&
-          li.variant?.id === originalVariantId &&
-          li.quantity > 0,
-      ) || pickMainLine(calcLines, productTitle, (li) => li.quantity);
-    if (!currentItem) {
-      return { ok: false, error: "Order line item not found in Shopify." };
-    }
-
-    const variantChanged =
-      newVariantId && currentItem.variant.id !== newVariantId;
-    const qtyChanged = currentItem.quantity !== newQty;
-    if (!variantChanged && !qtyChanged) {
-      return { ok: true, changed: false };
-    }
-
-    if (variantChanged) {
-      const removeRes = await admin.graphql(
-        `#graphql
-        mutation CodOrderEditRemove($id: ID!, $lineItemId: ID!) {
-          orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: 0) {
-            userErrors {
-              message
-            }
-          }
-        }`,
-        { variables: { id: calc.id, lineItemId: currentItem.id } },
-      );
-      const removeJson = await removeRes.json();
-      const removeErr =
-        removeJson.errors?.[0]?.message ||
-        removeJson.data?.orderEditSetQuantity?.userErrors?.[0]?.message;
-      if (removeErr) return { ok: false, error: removeErr };
-
-      const addRes = await admin.graphql(
-        `#graphql
-        mutation CodOrderEditAdd($id: ID!, $variantId: ID!, $quantity: Int!) {
-          orderEditAddVariant(
-            id: $id
-            variantId: $variantId
-            quantity: $quantity
-            allowDuplicates: false
-          ) {
-            userErrors {
-              message
-            }
-          }
-        }`,
-        { variables: { id: calc.id, variantId: newVariantId, quantity: newQty } },
-      );
-      const addJson = await addRes.json();
-      const addErr =
-        addJson.errors?.[0]?.message ||
-        addJson.data?.orderEditAddVariant?.userErrors?.[0]?.message;
-      if (addErr) return { ok: false, error: addErr };
-    } else if (qtyChanged) {
-      const qtyRes = await admin.graphql(
-        `#graphql
-        mutation CodOrderEditQty($id: ID!, $lineItemId: ID!, $quantity: Int!) {
-          orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: $quantity) {
-            userErrors {
-              message
-            }
-          }
-        }`,
-        {
-          variables: { id: calc.id, lineItemId: currentItem.id, quantity: newQty },
-        },
-      );
-      const qtyJson = await qtyRes.json();
-      const qtyErr =
-        qtyJson.errors?.[0]?.message ||
-        qtyJson.data?.orderEditSetQuantity?.userErrors?.[0]?.message;
-      if (qtyErr) return { ok: false, error: qtyErr };
-    }
-
-    const commitRes = await admin.graphql(
-      `#graphql
-      mutation CodOrderEditCommit($id: ID!) {
-        orderEditCommit(
-          id: $id
-          notifyCustomer: false
-          staffNote: "Updated via COD Form"
-        ) {
-          order {
-            id
-            currentTotalPriceSet {
+const CALCULATED_TOTAL = `calculatedOrder {
+            totalPriceSet {
               shopMoney {
                 amount
               }
             }
-          }
-          userErrors {
-            message
-          }
-        }
-      }`,
-      { variables: { id: calc.id } },
-    );
-    const commitJson = await commitRes.json();
-    const commitErr =
-      commitJson.errors?.[0]?.message ||
-      commitJson.data?.orderEditCommit?.userErrors?.[0]?.message;
-    if (commitErr) return { ok: false, error: commitErr };
+          }`;
 
-    // currentTotalPriceSet: after the removed line. totalPriceSet still counts
-    // it, which doubled the total when the variant was changed.
-    const newTotal =
-      commitJson.data?.orderEditCommit?.order?.currentTotalPriceSet?.shopMoney
-        ?.amount;
-    return {
-      ok: true,
-      changed: true,
-      total: newTotal !== undefined ? Math.round(Number(newTotal)) : null,
-    };
+/**
+ * Changes a Shopify order in one order-edit session, then commits it:
+ *   plan.line      { variantId, quantity }: the main product (variant / units)
+ *   plan.shipping  { price, title }: the delivery line
+ *   plan.targetTotal  the total to collect; the difference with the full price
+ *                     is taken off the main product (lowering only)
+ *   plan.originalVariantId / plan.productTitle: to find the main product line
+ * Nothing is committed unless Shopify's new total is the one asked for.
+ * Returns { ok, changed, total } or { ok: false, error }.
+ */
+async function editShopifyOrder(admin, orderId, plan) {
+  try {
+    // A fixed price cut may be counted once per line or once per unit: try
+    // per line, and if Shopify's total is not the one asked for (and the
+    // product has several units), start a new session per unit.
+    let res = await runOrderEdit(admin, orderId, plan, { perUnit: false });
+    if (res.retryPerUnit) {
+      res = await runOrderEdit(admin, orderId, plan, { perUnit: true });
+    }
+    return res;
   } catch (error) {
-    const msg = error?.message || "Could not edit order variant in Shopify.";
+    const msg = error?.message || "Could not edit the order in Shopify.";
     if (/write_order_edits/i.test(msg)) {
       return {
         ok: false,
@@ -1084,6 +1021,347 @@ async function editOrderLineVariant(admin, orderId, newVariantId, newQty, {
     }
     return { ok: false, error: msg };
   }
+}
+
+async function runOrderEdit(admin, orderId, plan, { perUnit }) {
+  const call = async (query, variables) => {
+    const res = await admin.graphql(query, { variables });
+    return res.json();
+  };
+
+  const begin = await call(
+    `#graphql
+    mutation CodOrderEditBegin($id: ID!) {
+      orderEditBegin(id: $id) {
+        calculatedOrder {
+          id
+          totalPriceSet {
+            shopMoney {
+              amount
+              currencyCode
+            }
+          }
+          lineItems(first: 20) {
+            nodes {
+              id
+              quantity
+              variant {
+                id
+                product {
+                  title
+                }
+              }
+              calculatedDiscountAllocations {
+                discountApplication {
+                  __typename
+                  id
+                }
+              }
+            }
+          }
+          shippingLines {
+            id
+            stagedStatus
+          }
+        }
+        userErrors {
+          field
+          message
+        }
+      }
+    }`,
+    { id: orderId },
+  );
+  const calc = begin.data?.orderEditBegin?.calculatedOrder;
+  const beginError =
+    begin.errors?.[0]?.message ||
+    begin.data?.orderEditBegin?.userErrors?.[0]?.message;
+  if (!calc || beginError) {
+    return {
+      ok: false,
+      error: beginError || "Could not start order edit in Shopify.",
+    };
+  }
+
+  const currencyCode = calc.totalPriceSet?.shopMoney?.currencyCode || "DZD";
+  const startTotal = amountOf(calc.totalPriceSet) ?? 0;
+  let total = startTotal;
+  let staged = false;
+
+  // one staged change; keeps the calculated total up to date
+  const stage = async (key, query, variables) => {
+    const json = await call(query, { id: calc.id, ...variables });
+    const error =
+      json.errors?.[0]?.message || json.data?.[key]?.userErrors?.[0]?.message;
+    if (error) throw new OrderEditStepError(error);
+    const next = amountOf(json.data?.[key]?.calculatedOrder?.totalPriceSet);
+    if (next !== null) total = next;
+    staged = true;
+    return json.data?.[key] || {};
+  };
+
+  try {
+    // the line the merchant saw in the edit form; lines removed by an earlier
+    // edit are still listed, with quantity 0, and must never be picked
+    const calcLines = calc.lineItems?.nodes || [];
+    const currentItem =
+      calcLines.find(
+        (li) =>
+          plan.originalVariantId &&
+          li.variant?.id === plan.originalVariantId &&
+          li.quantity > 0,
+      ) || pickMainLine(calcLines, plan.productTitle, (li) => li.quantity);
+    let mainLineId = currentItem?.id || null;
+    let mainQuantity = currentItem?.quantity || 0;
+    let lineReplaced = false;
+
+    if (plan.line) {
+      if (!currentItem) {
+        return { ok: false, error: "Order line item not found in Shopify." };
+      }
+      const { variantId, quantity } = plan.line;
+      if (variantId && currentItem.variant.id !== variantId) {
+        await stage(
+          "orderEditSetQuantity",
+          `#graphql
+          mutation CodOrderEditRemove($id: ID!, $lineItemId: ID!) {
+            orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: 0) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          { lineItemId: currentItem.id },
+        );
+        const added = await stage(
+          "orderEditAddVariant",
+          `#graphql
+          mutation CodOrderEditAdd($id: ID!, $variantId: ID!, $quantity: Int!) {
+            orderEditAddVariant(
+              id: $id
+              variantId: $variantId
+              quantity: $quantity
+              allowDuplicates: false
+            ) {
+              calculatedLineItem {
+                id
+              }
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          { variantId, quantity },
+        );
+        mainLineId = added.calculatedLineItem?.id || null;
+        mainQuantity = quantity;
+        lineReplaced = true;
+      } else if (currentItem.quantity !== quantity) {
+        await stage(
+          "orderEditSetQuantity",
+          `#graphql
+          mutation CodOrderEditQty($id: ID!, $lineItemId: ID!, $quantity: Int!) {
+            orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: $quantity) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          { lineItemId: currentItem.id, quantity },
+        );
+        mainQuantity = quantity;
+      }
+    }
+
+    if (plan.shipping) {
+      const shippingLine = {
+        title: plan.shipping.title,
+        price: { amount: String(plan.shipping.price), currencyCode },
+      };
+      const existing = (calc.shippingLines || []).find(
+        (l) => l.stagedStatus !== "REMOVED",
+      );
+      if (existing) {
+        await stage(
+          "orderEditUpdateShippingLine",
+          `#graphql
+          mutation CodOrderEditShipping(
+            $id: ID!
+            $shippingLineId: ID!
+            $shippingLine: OrderEditUpdateShippingLineInput!
+          ) {
+            orderEditUpdateShippingLine(
+              id: $id
+              shippingLineId: $shippingLineId
+              shippingLine: $shippingLine
+            ) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          { shippingLineId: existing.id, shippingLine },
+        );
+      } else if (plan.shipping.price > 0) {
+        await stage(
+          "orderEditAddShippingLine",
+          `#graphql
+          mutation CodOrderEditAddShipping(
+            $id: ID!
+            $shippingLine: OrderEditAddShippingLineInput!
+          ) {
+            orderEditAddShippingLine(id: $id, shippingLine: $shippingLine) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          { shippingLine },
+        );
+      }
+    }
+
+    const target = plan.targetTotal;
+    // a total typed by the merchant, when it is not already the order's total
+    if (
+      target !== null &&
+      target !== undefined &&
+      (staged || Math.abs(target - startTotal) >= 0.5)
+    ) {
+      // the price cut given earlier is replaced by the new one (it left with
+      // the old line when the variant was changed)
+      if (!lineReplaced && currentItem) {
+        const ids = new Set(
+          (currentItem.calculatedDiscountAllocations || [])
+            .map((a) => a.discountApplication)
+            .filter(isManualDiscount)
+            .map((d) => d.id),
+        );
+        for (const discountApplicationId of ids) {
+          try {
+            await stage(
+              "orderEditRemoveDiscount",
+              `#graphql
+              mutation CodOrderEditRemoveCut($id: ID!, $discountApplicationId: ID!) {
+                orderEditRemoveDiscount(
+                  id: $id
+                  discountApplicationId: $discountApplicationId
+                ) {
+                  ${CALCULATED_TOTAL}
+                  userErrors {
+                    message
+                  }
+                }
+              }`,
+              { discountApplicationId },
+            );
+          } catch (error) {
+            if (!(error instanceof OrderEditStepError)) throw error;
+            // kept: the new cut is computed on top of it
+          }
+        }
+      }
+
+      const cut = Math.round((total - target) * 100) / 100;
+      if (cut <= -0.5) {
+        return {
+          ok: false,
+          error: `The total can't be more than ${Math.round(total)} (products + delivery): you can only lower it.`,
+        };
+      }
+      if (cut >= 0.5) {
+        if (!mainLineId || !(mainQuantity > 0)) {
+          return { ok: false, error: "Order line item not found in Shopify." };
+        }
+        const value = perUnit ? cut / mainQuantity : cut;
+        await stage(
+          "orderEditAddLineItemDiscount",
+          `#graphql
+          mutation CodOrderEditCut(
+            $id: ID!
+            $lineItemId: ID!
+            $discount: OrderEditAppliedDiscountInput!
+          ) {
+            orderEditAddLineItemDiscount(
+              id: $id
+              lineItemId: $lineItemId
+              discount: $discount
+            ) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          {
+            lineItemId: mainLineId,
+            discount: {
+              description: "Price adjusted (COD Form)",
+              fixedValue: { amount: value.toFixed(2), currencyCode },
+            },
+          },
+        );
+        if (Math.abs(total - target) >= 1) {
+          if (!perUnit && mainQuantity > 1) return { ok: false, retryPerUnit: true };
+          return {
+            ok: false,
+            error: `Shopify could not set the total to ${target} (it would be ${Math.round(total)}). Nothing was changed.`,
+          };
+        }
+      }
+    }
+  } catch (error) {
+    if (error instanceof OrderEditStepError) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+
+  if (!staged) return { ok: true, changed: false };
+
+  const commit = await call(
+    `#graphql
+    mutation CodOrderEditCommit($id: ID!) {
+      orderEditCommit(
+        id: $id
+        notifyCustomer: false
+        staffNote: "Updated via COD Form"
+      ) {
+        order {
+          id
+          currentTotalPriceSet {
+            shopMoney {
+              amount
+            }
+          }
+        }
+        userErrors {
+          message
+        }
+      }
+    }`,
+    { id: calc.id },
+  );
+  const commitError =
+    commit.errors?.[0]?.message ||
+    commit.data?.orderEditCommit?.userErrors?.[0]?.message;
+  if (commitError) return { ok: false, error: commitError };
+
+  // currentTotalPriceSet: after removed lines. totalPriceSet still counts
+  // them, which doubled the total when the variant was changed.
+  const newTotal = amountOf(
+    commit.data?.orderEditCommit?.order?.currentTotalPriceSet,
+  );
+  return {
+    ok: true,
+    changed: true,
+    total: newTotal !== null ? Math.round(newTotal) : null,
+  };
 }
 
 /**
@@ -1136,21 +1414,79 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
     Boolean(newVariantId) &&
     (newVariantId !== originalVariantId || newQuantity !== originalQuantity);
 
-  let editedTotal = null;
+  // A new wilaya, commune or delivery method: the delivery price is
+  // recalculated by the merchant's rules, like for a new order. Free delivery
+  // won with an offer (bundle or promo code) stays free.
+  let shipping = order.shipping;
+  let shippingPlan = null;
+  const deliveryChanged =
+    wilayaCode !== order.wilayaCode ||
+    commune !== order.commune ||
+    deliveryType !== order.deliveryType;
+  if (deliveryChanged) {
+    const offers = extractOrderOffers(order.attribution);
+    if (offers?.tierFreeShipping || offers?.promoFreeShipping) {
+      shipping = 0;
+    } else {
+      const context = await loadShippingContext(shop);
+      const quote = shippingPriceFor(
+        {
+          configured: context.configured,
+          compiled: compileShipping(context),
+          locations: context.locations,
+        },
+        { wilayaCode, commune, deliveryType },
+      );
+      if (quote.error) {
+        return { ok: false, error: SHIPPING_ERROR_MESSAGES[quote.error] };
+      }
+      shipping = quote.price;
+    }
+    if (shipping !== order.shipping || deliveryType !== order.deliveryType) {
+      shippingPlan = { price: shipping, title: SHIPPING_LINE_TITLES[deliveryType] };
+    }
+  }
+
+  // the total to collect, when the merchant typed one (empty: keep prices)
+  const targetTotal = parsePrice(input.total);
+
   let lineEdited = false;
-  if (order.shopifyOrderId && lineNeedsEdit) {
-    const editRes = await editOrderLineVariant(
-      admin,
-      order.shopifyOrderId,
-      newVariantId,
-      newQuantity,
-      { originalVariantId, productTitle: order.productTitle },
-    );
+  if (
+    order.shopifyOrderId &&
+    (lineNeedsEdit || shippingPlan || targetTotal !== null)
+  ) {
+    const editRes = await editShopifyOrder(admin, order.shopifyOrderId, {
+      line: lineNeedsEdit
+        ? { variantId: newVariantId, quantity: newQuantity }
+        : null,
+      shipping: shippingPlan,
+      targetTotal,
+      originalVariantId,
+      productTitle: order.productTitle,
+    });
     if (!editRes.ok) {
       return { ok: false, error: editRes.error };
     }
-    lineEdited = editRes.changed;
-    editedTotal = editRes.total ?? null;
+    lineEdited = lineNeedsEdit && editRes.changed;
+    if (editRes.changed) {
+      // saved at once: the Shopify order has changed, even if the address
+      // update below fails
+      await prisma.codOrder.update({
+        where: { id: order.id },
+        data: {
+          shipping,
+          ...(editRes.total !== null ? { total: editRes.total } : {}),
+          ...(lineEdited
+            ? {
+                variantTitle: displayVariantTitle(newVariantTitle),
+                quantity: newQuantity,
+              }
+            : {}),
+        },
+      });
+    }
+  } else if (!order.shopifyOrderId) {
+    shipping = order.shipping;
   }
 
   let shopifyWarning = "";
@@ -1245,8 +1581,6 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
     }
   }
 
-  const total = shopifyTotal ?? (lineEdited ? editedTotal : null);
-
   await prisma.codOrder.update({
     where: { id: order.id },
     data: {
@@ -1258,16 +1592,14 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
       address,
       deliveryType,
       note,
+      shipping,
       ...(lineEdited
         ? {
-            variantTitle:
-              newVariantTitle === "Default" || newVariantTitle === "Default Title"
-                ? ""
-                : newVariantTitle,
+            variantTitle: displayVariantTitle(newVariantTitle),
             quantity: newQuantity,
           }
         : {}),
-      ...(total !== null ? { total } : {}),
+      ...(shopifyTotal !== null ? { total: shopifyTotal } : {}),
     },
   });
 

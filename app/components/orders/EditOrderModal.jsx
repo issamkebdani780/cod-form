@@ -8,9 +8,41 @@ import {
   PTextArea,
   PTextField,
 } from "../PolarisControls";
+import { DELIVERY_TYPE_LABELS, formatMoney } from "../../lib/orders";
+import { estimateEditedTotal, totalProblem } from "../../lib/orderEdit";
+import {
+  SHIPPING_ERROR_MESSAGES,
+  parsePrice,
+  shippingPriceFor,
+} from "../../lib/shippingRules";
+
+function PriceRow({ label, children }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "baseline",
+        gap: 12,
+      }}
+    >
+      <s-text color="subdued">{label}</s-text>
+      <div style={{ textAlign: "end" }}>{children}</div>
+    </div>
+  );
+}
 
 // actionPath: the route whose action handles the changes ("" = this page)
-export function EditOrderModal({ order, wilayas, onClose, actionPath = "" }) {
+// shippingSetup: the merchant's delivery prices (shippingSetupFor), to show
+// the new delivery price when the address or the method changes
+export function EditOrderModal({
+  order,
+  wilayas,
+  shippingSetup = null,
+  currencyCode = "DZD",
+  onClose,
+  actionPath = "",
+}) {
   const fetcher = useFetcher();
   const optionsFetcher = useFetcher();
   const shopify = useAppBridge();
@@ -27,6 +59,8 @@ export function EditOrderModal({ order, wilayas, onClose, actionPath = "" }) {
     variantTitle: order.variantTitle,
     quantity: String(order.quantity || 1),
   });
+  // the total typed by the merchant; null: follow the calculated total
+  const [totalText, setTotalText] = useState(null);
 
   useEffect(() => {
     optionsFetcher.submit(
@@ -71,6 +105,57 @@ export function EditOrderModal({ order, wilayas, onClose, actionPath = "" }) {
   const variants = opts?.variants || [];
   const loadingVariants = optionsFetcher.state !== "idle" && !variants.length;
   const busy = fetcher.state !== "idle";
+  const money = (amount) => formatMoney(amount, currencyCode);
+
+  // Delivery price: recalculated from the merchant's prices when the wilaya,
+  // commune or method changes (the server checks it again on save).
+  const pricing = opts?.ok ? opts.pricing : null;
+  const currentShipping = pricing ? pricing.shipping : order.shipping;
+  const deliveryChanged =
+    Number(form.wilayaCode) !== Number(order.wilayaCode) ||
+    form.commune !== order.commune ||
+    form.deliveryType !== order.deliveryType;
+  const freeByOffer = Boolean(
+    order.offerMeta?.tierFreeShipping || order.offerMeta?.promoFreeShipping,
+  );
+  /** @type {{ price?: number, error?: string }} */
+  let quote = { price: currentShipping };
+  if (deliveryChanged && freeByOffer) quote = { price: 0 };
+  else if (deliveryChanged && shippingSetup) {
+    quote = shippingPriceFor(
+      { ...shippingSetup, locations: wilayas },
+      {
+        wilayaCode: form.wilayaCode,
+        commune: form.commune,
+        deliveryType: form.deliveryType,
+      },
+    );
+  }
+
+  // Prices: products + delivery, and the total the merchant may lower
+  const variantChanged =
+    Boolean(opts?.currentVariantId) && form.variantId !== opts.currentVariantId;
+  const pickedVariant = variants.find((v) => v.id === form.variantId);
+  const quantity = Math.min(99, Math.max(1, parseInt(form.quantity, 10) || 1));
+  const estimate =
+    pricing && !quote.error
+      ? estimateEditedTotal({
+          pricing,
+          unitPrice: variantChanged
+            ? Number(pickedVariant?.price || 0)
+            : pricing.mainUnitPrice,
+          quantity,
+          shipping: quote.price,
+          variantChanged,
+        })
+      : null;
+  const typedTotal = totalText === null ? null : parsePrice(totalText);
+  const totalError =
+    estimate && totalText !== null ? totalProblem(typedTotal, estimate) : "";
+  const collected = typedTotal ?? estimate?.suggested ?? 0;
+  const cut = estimate ? estimate.full - collected : 0;
+  const totalChanged =
+    estimate && totalText !== null && typedTotal !== estimate.suggested;
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -82,6 +167,8 @@ export function EditOrderModal({ order, wilayas, onClose, actionPath = "" }) {
         wilayaName: selectedWilaya?.name || order.wilayaName,
         originalVariantId: opts?.currentVariantId || "",
         originalQuantity: String(opts?.currentQuantity || order.quantity || 1),
+        // only a total the merchant typed; otherwise Shopify's prices stay
+        total: totalChanged && !totalError ? String(typedTotal) : "",
       },
       { method: "POST", action: actionPath },
     );
@@ -242,6 +329,77 @@ export function EditOrderModal({ order, wilayas, onClose, actionPath = "" }) {
                 />
               </s-grid>
 
+              <s-box
+                padding="small-100"
+                border="base"
+                borderRadius="base"
+                background="subdued"
+              >
+                <s-stack direction="block" gap="small-200">
+                  <PriceRow label="Products">
+                    <s-text>
+                      {estimate
+                        ? money(estimate.products + pricing.otherLinesTotal)
+                        : "…"}
+                    </s-text>
+                  </PriceRow>
+                  <PriceRow
+                    label={`Delivery · ${DELIVERY_TYPE_LABELS[form.deliveryType] || form.deliveryType}`}
+                  >
+                    {quote.error ? (
+                      <s-text tone="critical">Not offered</s-text>
+                    ) : (
+                      <s-text>
+                        {money(quote.price)}
+                        {deliveryChanged && quote.price !== currentShipping
+                          ? ` (was ${money(currentShipping)})`
+                          : ""}
+                        {deliveryChanged && freeByOffer ? " (free with the offer)" : ""}
+                      </s-text>
+                    )}
+                  </PriceRow>
+                  {quote.error && (
+                    <s-text tone="critical">
+                      {SHIPPING_ERROR_MESSAGES[quote.error]}
+                    </s-text>
+                  )}
+                  {estimate && (
+                    <>
+                      <PriceRow label="Calculated total">
+                        <s-text>{money(estimate.full)}</s-text>
+                      </PriceRow>
+                      <s-divider />
+                      <PNumberField
+                        label="Total to collect"
+                        value={
+                          totalText !== null ? totalText : String(estimate.suggested)
+                        }
+                        min={estimate.min}
+                        max={estimate.full}
+                        suffix={currencyCode === "DZD" ? "DA" : currencyCode}
+                        error={totalError || undefined}
+                        details={
+                          cut > 0
+                            ? `A discount of ${money(cut)} on the product in Shopify.`
+                            : "Lower it to give the customer a discount."
+                        }
+                        onChange={(val) => setTotalText(val)}
+                      />
+                      {totalChanged && (
+                        <s-stack direction="inline">
+                          <s-button
+                            variant="tertiary"
+                            onClick={() => setTotalText(null)}
+                          >
+                            Use the calculated total
+                          </s-button>
+                        </s-stack>
+                      )}
+                    </>
+                  )}
+                </s-stack>
+              </s-box>
+
               <PTextArea
                 label="Order note"
                 rows={2}
@@ -257,7 +415,9 @@ export function EditOrderModal({ order, wilayas, onClose, actionPath = "" }) {
                   type="submit"
                   variant="primary"
                   loading={busy || undefined}
-                  disabled={busy || undefined}
+                  disabled={
+                    busy || Boolean(quote.error) || Boolean(totalError) || undefined
+                  }
                 >
                   Save to Shopify
                 </s-button>

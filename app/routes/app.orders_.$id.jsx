@@ -39,6 +39,7 @@ import {
 import { PhoneIcon } from "../components/orders/MobileOrderList";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { openPdf } from "../lib/openPdf";
+import { shippingSetupFor } from "../lib/shippingRules";
 
 const ORDERS_ACTION = "/app/orders";
 
@@ -81,6 +82,7 @@ export const loader = async ({ request, params }) => {
       deliveredAt: row.deliveredAt ? formatAlgiersDate(row.deliveredAt) : "",
     },
     wilayas,
+    shippingSetup: shippingSetupFor(shippingContext),
     currencyCode: shopJson.data?.shop?.currencyCode || "DZD",
     carrierName: carrierSummary?.name || "",
     carrierConnected: Boolean(carrierSummary),
@@ -138,8 +140,14 @@ function InfoRow({ label, children }) {
 }
 
 export default function OrderPage() {
-  const { order, wilayas, currencyCode, carrierName, carrierConnected } =
-    useLoaderData();
+  const {
+    order,
+    wilayas,
+    shippingSetup,
+    currencyCode,
+    carrierName,
+    carrierConnected,
+  } = useLoaderData();
   const location = useLocation();
   // back to the list with the same filters and page, when we came from it
   const backHref = `/app/orders${location.state?.listSearch || ""}`;
@@ -164,6 +172,7 @@ export default function OrderPage() {
     <OrderDetails
       order={order}
       wilayas={wilayas}
+      shippingSetup={shippingSetup}
       currencyCode={currencyCode}
       carrierName={carrierName}
       carrierConnected={carrierConnected}
@@ -175,6 +184,7 @@ export default function OrderPage() {
 function OrderDetails({
   order,
   wilayas,
+  shippingSetup,
   currencyCode,
   carrierName,
   carrierConnected,
@@ -474,6 +484,8 @@ function OrderDetails({
         <EditOrderModal
           order={order}
           wilayas={wilayas}
+          shippingSetup={shippingSetup}
+          currencyCode={currencyCode}
           actionPath={ORDERS_ACTION}
           onClose={() => setModal(null)}
         />

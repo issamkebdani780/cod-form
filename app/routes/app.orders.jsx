@@ -58,6 +58,7 @@ import {
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PCheckbox, PSearchField, PSelect } from "../components/PolarisControls";
 import { openPdf } from "../lib/openPdf";
+import { shippingSetupFor } from "../lib/shippingRules";
 
 const PAGE_SIZE = 25;
 
@@ -123,6 +124,7 @@ export const loader = async ({ request }) => {
     page: listResult.page,
     pageSize: listResult.pageSize,
     wilayas,
+    shippingSetup: shippingSetupFor(shippingContext),
     currencyCode,
     carrierName: carrierSummary?.name || "",
     carrierConnected: Boolean(carrierSummary),
@@ -338,6 +340,8 @@ export const action = async ({ request }) => {
         variantTitle: String(form.get("variantTitle") || ""),
         quantity: String(form.get("quantity") || ""),
         originalQuantity: String(form.get("originalQuantity") || ""),
+        // the total to collect typed by the merchant ("" = keep the prices)
+        total: String(form.get("total") || ""),
       },
     });
     if (!res.ok) return { ok: false, error: res.error };
@@ -361,6 +365,7 @@ export default function OrdersPage() {
     page,
     pageSize,
     wilayas,
+    shippingSetup,
     currencyCode,
     carrierName,
     carrierConnected,
@@ -1129,6 +1134,8 @@ export default function OrdersPage() {
         <EditOrderModal
           order={editModalOrder}
           wilayas={wilayas}
+          shippingSetup={shippingSetup}
+          currencyCode={currencyCode}
           onClose={() => setEditModalId(null)}
         />
       )}
