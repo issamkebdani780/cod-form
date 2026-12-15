@@ -162,7 +162,12 @@
 .cod-form textarea:focus {
   outline: none;
   border-color: var(--cod-accent, var(--cod-button-bg, #059669));
-  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+  box-shadow: 0 0 0 3px
+    color-mix(
+      in srgb,
+      var(--cod-accent, var(--cod-button-bg, #059669)) 18%,
+      transparent
+    );
 }
 
 .cod-form textarea {
@@ -422,10 +427,15 @@
 
 @keyframes cod-pulse {
   0%, 100% {
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14), 0 0 0 0 rgba(5, 150, 105, 0.35);
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.14),
+      0 0 0 0
+        color-mix(in srgb, var(--cod-button-bg, #059669) 38%, transparent);
   }
   50% {
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14), 0 0 0 8px rgba(5, 150, 105, 0);
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.14),
+      0 0 0 8px transparent;
   }
 }
 

@@ -19,7 +19,12 @@ async function installationId(admin) {
     }`,
   );
   const json = await response.json();
-  return json.data.currentAppInstallation.id;
+  if (Array.isArray(json.errors) && json.errors.length > 0) {
+    throw new Error(json.errors[0].message || "Shopify GraphQL error");
+  }
+  const id = json.data?.currentAppInstallation?.id;
+  if (!id) throw new Error("Could not resolve Shopify app installation");
+  return id;
 }
 
 async function setMetafields(admin, entries) {
@@ -50,6 +55,9 @@ async function setMetafields(admin, entries) {
     },
   );
   const json = await response.json();
+  if (Array.isArray(json.errors) && json.errors.length > 0) {
+    throw new Error(json.errors[0].message || "Shopify GraphQL error");
+  }
   const errors = json.data?.metafieldsSet?.userErrors ?? [];
   if (errors.length > 0) throw new Error(errors[0].message);
 }
@@ -76,8 +84,35 @@ async function deleteMetafields(admin, keys) {
   );
 }
 
-export function publishConfig(admin, config) {
+export function configTooLarge(config) {
+  return Buffer.byteLength(JSON.stringify(config), "utf8") > MAX_BYTES;
+}
+
+export async function publishConfig(admin, config) {
+  if (configTooLarge(config)) {
+    throw new Error("Form configuration is too large to publish to the storefront.");
+  }
   return setMetafields(admin, [{ key: "config", value: JSON.stringify(config) }]);
+}
+
+// The form config the storefront uses right now (the raw metafield value), or
+// null when nothing has been published yet.
+export async function readPublishedConfig(admin) {
+  const response = await admin.graphql(
+    `#graphql
+    query CodPublishedConfig {
+      currentAppInstallation {
+        metafield(namespace: "cod", key: "config") {
+          value
+        }
+      }
+    }`,
+  );
+  const json = await response.json();
+  if (Array.isArray(json.errors) && json.errors.length > 0) {
+    throw new Error(json.errors[0].message || "Shopify GraphQL error");
+  }
+  return json.data?.currentAppInstallation?.metafield?.value ?? null;
 }
 
 // shipping: { mode, labels, rates }   locations: [{ code, name, communes, desk }]

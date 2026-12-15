@@ -2,7 +2,12 @@ import prisma from "../db.server";
 import { normalizeStatusKey } from "../lib/orders";
 import { getCarrierSummary } from "./carrier.server";
 import { getSettings } from "./shipping.server";
-import { ensureDefaultTemplate } from "./template.server";
+import { readPublishedConfig } from "./publish.server";
+import {
+  ensureDefaultTemplate,
+  normalizeConfig,
+  publishStatus,
+} from "./template.server";
 
 const DELIVERED_STATUSES = new Set([
   "livre_non_encaisse",
@@ -43,7 +48,20 @@ function pct(part, total) {
   return Math.round((part / total) * 100);
 }
 
-export async function getDashboardData({ shop, range = "30d" }) {
+// "live" | "never" | "stale", or "unknown" when Shopify can't be read
+function formPublishStatus(template, publishedValue) {
+  if (publishedValue === undefined) return "unknown";
+  try {
+    return publishStatus(
+      normalizeConfig(JSON.parse(template.config)),
+      publishedValue,
+    );
+  } catch {
+    return "stale";
+  }
+}
+
+export async function getDashboardData({ shop, range = "30d", admin = null }) {
   const since = rangeStart(range);
   const dateFilter = since ? { createdAt: { gte: since } } : {};
 
@@ -59,6 +77,7 @@ export async function getDashboardData({ shop, range = "30d" }) {
     readyToUpload,
     unprintedLabels,
     recentOrders,
+    publishedConfig,
   ] = await Promise.all([
     getCarrierSummary(shop),
     getSettings(shop),
@@ -92,7 +111,11 @@ export async function getDashboardData({ shop, range = "30d" }) {
       orderBy: { createdAt: "desc" },
       take: 6,
     }),
+    admin
+      ? readPublishedConfig(admin).catch(() => undefined)
+      : Promise.resolve(undefined),
   ]);
+  const formStatus = formPublishStatus(defaultTemplate, publishedConfig);
 
   let revenue = 0;
   let confirmedCount = 0;
@@ -147,9 +170,15 @@ export async function getDashboardData({ shop, range = "30d" }) {
       title: "Customize & publish your COD form",
       description:
         "Pick a high-converting preset, tune Arabic/French labels, and save to publish directly to your storefront.",
-      done: Boolean(defaultTemplate),
+      // done once the storefront runs the saved form ("unknown": don't nag)
+      done: formStatus === "live" || formStatus === "unknown",
       href: `/app/templates/${defaultTemplate.id}`,
-      cta: "Open Form Builder",
+      cta:
+        formStatus === "never"
+          ? "Publish your form"
+          : formStatus === "stale"
+            ? "Publish latest changes"
+            : "Open Form Builder",
     },
     {
       id: "theme",

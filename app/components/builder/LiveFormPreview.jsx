@@ -913,8 +913,34 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
     );
   };
 
+  const trustItems = (config.trustBadges?.items || []).filter(Boolean);
+  const safeBtnColor = /^#[0-9a-fA-F]{3,8}$/.test(d.buttonColor || "")
+    ? d.buttonColor
+    : "#059669";
+  const ctaAnimation =
+    d.buttonAnimation === "pulse"
+      ? "cod-preview-pulse 2.4s infinite"
+      : d.buttonAnimation === "shake"
+        ? "cod-preview-shake 3.5s infinite"
+        : undefined;
+
   return (
     <s-section heading="Live storefront preview">
+      <style>{`
+        @keyframes cod-preview-pulse {
+          0%, 100% { box-shadow: 0 4px 12px rgba(0,0,0,0.12), 0 0 0 0 color-mix(in srgb, ${safeBtnColor} 38%, transparent); }
+          50% { box-shadow: 0 4px 12px rgba(0,0,0,0.12), 0 0 0 8px transparent; }
+        }
+        @keyframes cod-preview-shake {
+          0%, 84%, 100% { transform: translateX(0); }
+          88% { transform: translateX(-3px); }
+          92% { transform: translateX(3px); }
+          96% { transform: translateX(-2px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .cod-preview-cta { animation: none !important; }
+        }
+      `}</style>
       <div
         dir={isRtl ? "rtl" : "ltr"}
         style={{
@@ -929,6 +955,7 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
             <div style={{ marginBottom: 12 }}>
               <button
                 type="button"
+                className="cod-preview-cta"
                 style={{
                   width: "100%",
                   height: d.fieldHeight || 48,
@@ -939,6 +966,7 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
                   fontWeight: 700,
                   fontSize: 15,
                   cursor: "default",
+                  animation: ctaAnimation,
                 }}
               >
                 {config.button?.text || "Order Now"}
@@ -1044,6 +1072,7 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
 
             <button
               type="button"
+              className="cod-preview-cta"
               style={{
                 width: "100%",
                 height: (d.fieldHeight || 48) + 2,
@@ -1055,32 +1084,30 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
                 fontSize: 15,
                 cursor: "default",
                 boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
+                animation: ctaAnimation,
               }}
             >
               {config.button?.text || "Order Now"} — {total.toLocaleString()}{" "}
               {cur}
             </button>
 
-            {config.trustBadges?.enabled &&
-              (config.trustBadges.items || []).length > 0 && (
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "center",
-                    flexWrap: "wrap",
-                    gap: 8,
-                    marginTop: 10,
-                    fontSize: 11,
-                    color: mutedColor,
-                  }}
-                >
-                  {config.trustBadges.items
-                    .filter(Boolean)
-                    .map((badge, idx) => (
-                      <span key={idx}>✓ {badge}</span>
-                    ))}
-                </div>
-              )}
+            {config.trustBadges?.enabled && trustItems.length > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginTop: 10,
+                  fontSize: 11,
+                  color: mutedColor,
+                }}
+              >
+                {trustItems.map((badge, idx) => (
+                  <span key={idx}>✓ {badge}</span>
+                ))}
+              </div>
+            )}
           </div>
 
           {config.stickyBar?.enabled && (

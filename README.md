@@ -1,239 +1,125 @@
-# Shopify App Template - React Router
+# CODTrack (`cod-form`) — Shopify Cash-on-Delivery App
 
-This is a template for building a [Shopify app](https://shopify.dev/docs/apps/getting-started) using [React Router](https://reactrouter.com/). It was forked from the [Shopify Remix app template](https://github.com/Shopify/shopify-app-template-remix) and converted to React Router.
+CODTrack is an embedded Shopify app for Cash-on-Delivery (COD) merchants (tailored for Algeria / MENA 58-wilaya commerce). It provides a visual COD form builder, storefront theme app extension, smart offers & upsells, order management with Ecotrack carrier integration, wilaya/commune shipping rates, multi-platform pixel + CAPI tracking, and anti-fraud blocking.
 
-Rather than cloning this repo, follow the [Quick Start steps](https://github.com/Shopify/shopify-app-template-react-router#quick-start).
+## Tech Stack
 
-Visit the [`shopify.dev` documentation](https://shopify.dev/docs/api/shopify-app-react-router) for more details on the React Router app package.
+- **Framework:** React Router v7 + Shopify App React Router (`@shopify/shopify-app-react-router`)
+- **Admin UI:** Shopify App Bridge v4 + Polaris Web Components (`<s-page>`, `<s-section>`, wrapped via `app/components/PolarisControls.jsx`)
+- **Database:** Prisma ORM + PostgreSQL (`prisma/schema.prisma`)
+- **Storefront:** Shopify Theme App Extension (`extensions/cod-form-block/`) fed by Shopify App-Data Metafields (`app.metafields.cod.*`) and App Proxy (`/apps/cod/*`)
+- **Testing:** Node.js built-in test runner (`npm test`), ESLint (`npm run lint`), TypeScript (`npm run typecheck`)
 
-## Upgrading from Remix
+## Development Commands
 
-If you have an existing Remix app that you want to upgrade to React Router, please follow the [upgrade guide](https://github.com/Shopify/shopify-app-template-react-router/wiki/Upgrading-from-Remix). Otherwise, please follow the quick start guide below.
-
-## Quick start
-
-### Prerequisites
-
-Before you begin, you'll need to [download and install the Shopify CLI](https://shopify.dev/docs/apps/tools/cli/getting-started) if you haven't already.
-
-### Setup
-
-```shell
-shopify app init --template=https://github.com/Shopify/shopify-app-template-react-router
+```bash
+npm run dev        # Start Shopify CLI dev server & tunnel
+npm run build      # Build React Router app
+npm test           # Run unit & integration test suite
+npm run lint       # Run ESLint
+npm run typecheck  # Run react-router typegen + tsc --noEmit
 ```
 
-### Local Development
-
-```shell
-shopify app dev
-```
-
-Press P to open the URL to your app. Once you click install, you can start development.
-
-Local development is powered by [the Shopify CLI](https://shopify.dev/docs/apps/tools/cli). It logs into your account, connects to an app, provides environment variables, updates remote config, creates a tunnel and provides commands to generate extensions.
-
-### Authenticating and querying data
-
-To authenticate and query data you can use the `shopify` const that is exported from `/app/shopify.server.js`:
-
-```js
-export async function loader({ request }) {
-  const { admin } = await shopify.authenticate.admin(request);
-
-  const response = await admin.graphql(`
-    {
-      products(first: 25) {
-        nodes {
-          title
-          description
-        }
-      }
-    }`);
-
-  const {
-    data: {
-      products: { nodes },
-    },
-  } = await response.json();
-
-  return nodes;
-}
-```
-
-This template comes pre-configured with examples of:
-
-1. Setting up your Shopify app in [/app/shopify.server.ts](https://github.com/Shopify/shopify-app-template-react-router/blob/main/app/shopify.server.ts)
-2. Querying data using Graphql. Please see: [/app/routes/app.\_index.tsx](https://github.com/Shopify/shopify-app-template-react-router/blob/main/app/routes/app._index.tsx).
-3. Responding to webhooks. Please see [/app/routes/webhooks.tsx](https://github.com/Shopify/shopify-app-template-react-router/blob/main/app/routes/webhooks.app.uninstalled.tsx).
-4. Using metafields, metaobjects, and declarative custom data definitions. Please see [/app/routes/app.\_index.tsx](https://github.com/Shopify/shopify-app-template-react-router/blob/main/app/routes/app._index.tsx) and [shopify.app.toml](https://github.com/Shopify/shopify-app-template-react-router/blob/main/shopify.app.toml).
-
-Please read the [documentation for @shopify/shopify-app-react-router](https://shopify.dev/docs/api/shopify-app-react-router) to see what other API's are available.
-
-## Shopify Dev MCP
-
-This template is configured with the Shopify Dev MCP. This instructs [Cursor](https://cursor.com/), [GitHub Copilot](https://github.com/features/copilot) and [Claude Code](https://claude.com/product/claude-code) and [Google Gemini CLI](https://github.com/google-gemini/gemini-cli) to use the Shopify Dev MCP.
-
-For more information on the Shopify Dev MCP please read [the documentation](https://shopify.dev/docs/apps/build/devmcp).
-
-## Deployment
-
-### Application Storage
-
-This template uses [Prisma](https://www.prisma.io/) to store session data, by default using an [SQLite](https://www.sqlite.org/index.html) database.
-The database is defined as a Prisma schema in `prisma/schema.prisma`.
-
-This use of SQLite works in production if your app runs as a single instance.
-The database that works best for you depends on the data your app needs and how it is queried.
-Here’s a short list of databases providers that provide a free tier to get started:
-
-| Database   | Type             | Hosters                                                                                                                                                                                                                                    |
-| ---------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| MySQL      | SQL              | [Digital Ocean](https://www.digitalocean.com/products/managed-databases-mysql), [Planet Scale](https://planetscale.com/), [Amazon Aurora](https://aws.amazon.com/rds/aurora/), [Google Cloud SQL](https://cloud.google.com/sql/docs/mysql) |
-| PostgreSQL | SQL              | [Digital Ocean](https://www.digitalocean.com/products/managed-databases-postgresql), [Amazon Aurora](https://aws.amazon.com/rds/aurora/), [Google Cloud SQL](https://cloud.google.com/sql/docs/postgres)                                   |
-| Redis      | Key-value        | [Digital Ocean](https://www.digitalocean.com/products/managed-databases-redis), [Amazon MemoryDB](https://aws.amazon.com/memorydb/)                                                                                                        |
-| MongoDB    | NoSQL / Document | [Digital Ocean](https://www.digitalocean.com/products/managed-databases-mongodb), [MongoDB Atlas](https://www.mongodb.com/atlas/database)                                                                                                  |
-
-To use one of these, you can use a different [datasource provider](https://www.prisma.io/docs/reference/api-reference/prisma-schema-reference#datasource) in your `schema.prisma` file, or a different [SessionStorage adapter package](https://github.com/Shopify/shopify-api-js/blob/main/packages/shopify-api/docs/guides/session-storage.md).
-
-### Build
-
-Build the app by running the command below with the package manager of your choice:
-
-Using yarn:
-
-```shell
-yarn build
-```
-
-Using npm:
-
-```shell
-npm run build
-```
-
-Using pnpm:
-
-```shell
-pnpm run build
-```
-
-## Hosting
-
-When you're ready to set up your app in production, you can follow [our deployment documentation](https://shopify.dev/docs/apps/launch/deployment) to host it externally. From there, you have a few options:
-
-- [Google Cloud Run](https://shopify.dev/docs/apps/launch/deployment/deploy-to-google-cloud-run): This tutorial is written specifically for this example repo, and is compatible with the extended steps included in the subsequent [**Build your app**](tutorial) in the **Getting started** docs. It is the most detailed tutorial for taking a React Router-based Shopify app and deploying it to production. It includes configuring permissions and secrets, setting up a production database, and even hosting your apps behind a load balancer across multiple regions.
-- [Fly.io](https://fly.io/docs/js/shopify/): Leverages the Fly.io CLI to quickly launch Shopify apps to a single machine.
-- [Render](https://render.com/docs/deploy-shopify-app): This tutorial guides you through using Docker to deploy and install apps on a Dev store.
-- [Manual deployment guide](https://shopify.dev/docs/apps/launch/deployment/deploy-to-hosting-service): This resource provides general guidance on the requirements of deployment including environment variables, secrets, and persistent data.
-
-When you reach the step for [setting up environment variables](https://shopify.dev/docs/apps/deployment/web#set-env-vars), you also need to set the variable `NODE_ENV=production`.
-
-## Gotchas / Troubleshooting
-
-### Database tables don't exist
-
-If you get an error like:
-
-```
-The table `main.Session` does not exist in the current database.
-```
-
-Create the database for Prisma. Run the `setup` script in `package.json` using `npm`, `yarn` or `pnpm`.
-
-### Navigating/redirecting breaks an embedded app
-
-Embedded apps must maintain the user session, which can be tricky inside an iFrame. To avoid issues:
-
-1. Use `Link` from `react-router` or `@shopify/polaris`. Do not use `<a>`.
-2. Use `redirect` returned from `authenticate.admin`. Do not use `redirect` from `react-router`
-3. Use `useSubmit` from `react-router`.
-
-This only applies if your app is embedded, which it will be by default.
-
-### Webhooks: shop-specific webhook subscriptions aren't updated
-
-If you are registering webhooks in the `afterAuth` hook, using `shopify.registerWebhooks`, you may find that your subscriptions aren't being updated.
-
-Instead of using the `afterAuth` hook declare app-specific webhooks in the `shopify.app.toml` file. This approach is easier since Shopify will automatically sync changes every time you run `deploy` (e.g: `npm run deploy`). Please read these guides to understand more:
-
-1. [app-specific vs shop-specific webhooks](https://shopify.dev/docs/apps/build/webhooks/subscribe#app-specific-subscriptions)
-2. [Create a subscription tutorial](https://shopify.dev/docs/apps/build/webhooks/subscribe/get-started?deliveryMethod=https)
-
-If you do need shop-specific webhooks, keep in mind that the package calls `afterAuth` in 2 scenarios:
-
-- After installing the app
-- When an access token expires
-
-During normal development, the app won't need to re-authenticate most of the time, so shop-specific subscriptions aren't updated. To force your app to update the subscriptions, uninstall and reinstall the app. Revisiting the app will call the `afterAuth` hook.
-
-### Webhooks: Admin created webhook failing HMAC validation
-
-Webhooks subscriptions created in the [Shopify admin](https://help.shopify.com/en/manual/orders/notifications/webhooks) will fail HMAC validation. This is because the webhook payload is not signed with your app's secret key.
-
-The recommended solution is to use [app-specific webhooks](https://shopify.dev/docs/apps/build/webhooks/subscribe#app-specific-subscriptions) defined in your toml file instead. Test your webhooks by triggering events manually in the Shopify admin(e.g. Updating the product title to trigger a `PRODUCTS_UPDATE`).
-
-### Webhooks: Admin object undefined on webhook events triggered by the CLI
-
-When you trigger a webhook event using the Shopify CLI, the `admin` object will be `undefined`. This is because the CLI triggers an event with a valid, but non-existent, shop. The `admin` object is only available when the webhook is triggered by a shop that has installed the app. This is expected.
-
-Webhooks triggered by the CLI are intended for initial experimentation testing of your webhook configuration. For more information on how to test your webhooks, see the [Shopify CLI documentation](https://shopify.dev/docs/apps/tools/cli/commands#webhook-trigger).
-
-### Incorrect GraphQL Hints
-
-By default the [graphql.vscode-graphql](https://marketplace.visualstudio.com/items?itemName=GraphQL.vscode-graphql) extension for will assume that GraphQL queries or mutations are for the [Shopify Admin API](https://shopify.dev/docs/api/admin). This is a sensible default, but it may not be true if:
-
-1. You use another Shopify API such as the storefront API.
-2. You use a third party GraphQL API.
-
-If so, please update [.graphqlrc.ts](https://github.com/Shopify/shopify-app-template-react-router/blob/main/.graphqlrc.ts).
-
-### Using Defer & await for streaming responses
-
-By default the CLI uses a cloudflare tunnel. Unfortunately cloudflare tunnels wait for the Response stream to finish, then sends one chunk. This will not affect production.
-
-To test [streaming using await](https://reactrouter.com/api/components/Await#await) during local development we recommend [localhost based development](https://shopify.dev/docs/apps/build/cli-for-apps/networking-options#localhost-based-development).
-
-### "nbf" claim timestamp check failed
-
-This is because a JWT token is expired. If you are consistently getting this error, it could be that the clock on your machine is not in sync with the server. To fix this ensure you have enabled "Set time and date automatically" in the "Date and Time" settings on your computer.
-
-### Using MongoDB and Prisma
-
-If you choose to use MongoDB with Prisma, there are some gotchas in Prisma's MongoDB support to be aware of. Please see the [Prisma SessionStorage README](https://www.npmjs.com/package/@shopify/shopify-app-session-storage-prisma#mongodb).
-
-### Unable to require(`C:\...\query_engine-windows.dll.node`).
-
-Unable to require(`C:\...\query_engine-windows.dll.node`).
-The Prisma engines do not seem to be compatible with your system.
-
-query_engine-windows.dll.node is not a valid Win32 application.
-
-**Fix:** Set the environment variable:
-
-```shell
-PRISMA_CLIENT_ENGINE_TYPE=binary
-```
-
-This forces Prisma to use the binary engine mode, which runs the query engine as a separate process and can work via emulation on Windows ARM64.
-
-## Resources
-
-React Router:
-
-- [React Router docs](https://reactrouter.com/home)
-
-Shopify:
-
-- [Intro to Shopify apps](https://shopify.dev/docs/apps/getting-started)
-- [Shopify App React Router docs](https://shopify.dev/docs/api/shopify-app-react-router)
-- [Shopify CLI](https://shopify.dev/docs/apps/tools/cli)
-- [Shopify App Bridge](https://shopify.dev/docs/api/app-bridge-library).
-- [Polaris Web Components](https://shopify.dev/docs/api/app-home/polaris-web-components).
-- [App extensions](https://shopify.dev/docs/apps/app-extensions/list)
-- [Shopify Functions](https://shopify.dev/docs/api/functions)
-
-Internationalization:
-
-- [Internationalizing your app](https://shopify.dev/docs/apps/best-practices/internationalization/getting-started)
-#   c o d - f o r m  
- 
+---
+
+## System Architecture & Page-by-Page Behavior
+
+> This section is maintained page-by-page as each admin module and its backend/storefront flow is audited.
+
+| # | Page / Module | Route(s) | Audit Status |
+| --- | --- | --- | --- |
+| 1 | **COD Form Builder** | `/app/builder`, `/app/templates/:id` | Verified & Hardened |
+| 2 | Home Dashboard | `/app` | Pending |
+| 3 | Smart Offers & Upsells | `/app/offers` | Pending |
+| 4 | Orders & Carrier Sync | `/app/orders`, `/app/orders/:id` | Pending |
+| 5 | Shipping & Delivery | `/app/shipping` | Pending |
+| 6 | Pixels & Tracking (CAPI) | `/app/pixels` | Pending |
+| 7 | Anti-Fraud / Blocked | `/app/blocked` | Pending |
+
+---
+
+## 1. COD Form Builder
+
+### Files Involved
+
+- **Routes:**
+  - `app/routes/app.builder.jsx` — Entry route; authenticates the merchant, ensures a default template exists via `ensureDefaultTemplate(shop)`, and redirects to `/app/templates/:id`.
+  - `app/routes/app.templates.$id.jsx` — Main visual builder page (loader, action, state management, tabs, reset confirmation modal, App Bridge save bar).
+- **UI Components:**
+  - `app/components/builder/PresetsPicker.jsx` — 4 one-click design preset cards.
+  - `app/components/builder/FieldEditorCard.jsx` — Expandable editor card for each built-in and custom form field.
+  - `app/components/builder/LiveFormPreview.jsx` — Sticky live preview of the storefront form (also reused by Smart Offers).
+  - `app/components/PolarisControls.jsx` — React 18 event/property wrappers for Polaris Web Components.
+  - `app/components/ConfirmModal.jsx` — Confirmation dialog used for destructive resets.
+- **Shared Schema & Defaults:**
+  - `app/lib/defaultConfig.js` — Schema v2 defaults, `LANGUAGE_DEFAULTS` (`ar`, `fr`, `en`), `DESIGN_PRESETS`, `CUSTOM_FIELD_TYPES`, `MAX_CUSTOM_FIELDS` (`8`), and helper builders (`buildDefaultConfig`, `buildDefaultElements`, `createCustomField`, `isCustomElement`).
+- **Backend & Persistence:**
+  - `app/models/template.server.js` — `normalizeConfig`, `ensureDefaultTemplate`, `getTemplate`, `listTemplates`, `createTemplate`, `saveTemplate`.
+  - `app/models/publish.server.js` — `publishConfig(admin, config)` writes JSON to the Shopify app installation metafield `app.metafields.cod.config` (`multi_line_text_field`).
+  - `prisma/schema.prisma` — `FormTemplate` (`id`, `shop`, `name`, `isDefault`, `config` JSON string, `updatedAt`).
+- **Storefront & Order Integration:**
+  - `extensions/cod-form-block/blocks/cod_form.liquid` — Reads `app.metafields.cod.config.value` and passes it in `data-config` on `.cod-form-root`.
+  - `extensions/cod-form-block/assets/cod-form.js` & `cod-form.css` — Renders the inline/popup COD form, applies CSS custom properties, validates visible/required fields, handles custom fields (including client-side image resizing to JPEG), submits to `/apps/cod/submit`, and executes post-purchase Thank You behavior.
+  - `app/models/order.server.js` — Reads the shop's default `FormTemplate` (`templateFieldsOf`) so server-side validation of `name`, `phone`, `wilaya`, `commune`, and custom `image` uploads matches the merchant's visibility and required settings.
+
+### Frontend Behavior
+
+The builder uses a two-column layout: **configuration tabs on the left** and a **sticky Live Storefront Preview on the right**.
+
+1. **Dirty-State Tracking & Saving:**
+   - Compares `JSON.stringify(config)` against `savedSnapshot`.
+   - When dirty, displays the App Bridge `<ui-save-bar>` (Save & Publish / Discard), enables the primary **Save & Publish** button, and attaches a `beforeunload` warning.
+   - **Discard** restores `config` from `savedSnapshot`.
+   - **Save & Publish** posts `{ name, config }` via `useFetcher()` (`POST` to `/app/templates/:id`) and displays a success or error toast.
+
+2. **Tab 1 — Presets & Layout:**
+   - **1-Click Design Presets:** *Bold Conversion* (emerald CTA + pulse), *Clean Modern* (slate + dark CTA), *Minimal Luxury* (monochrome sharp card), and *Dark Express* (dark surface + emerald CTA). Clicking a preset merges its `design` properties into `config.design`.
+   - **Display Mode (`appearance`):** `direct` (inline form on product page) or `popup` (Buy trigger button opening a modal dialog).
+   - **Form Language (`language`):** `ar` (RTL), `fr` (LTR), or `en` (LTR). Switching language updates direction and built-in storefront strings without overwriting custom copy; clicking **Apply default copy for [Language]** replaces heading, subtitle, built-in field labels/placeholders, submit button label, trust badges, and confirmation text with `LANGUAGE_DEFAULTS[lang]`.
+   - **Copy fields:** Form heading (`title`), Form subtitle (`subtitle`), and Submit button label (`button.text`).
+
+3. **Tab 2 — Fields (`FieldEditorCard`):**
+   - **Built-in fields:** `name`, `phone`, `wilaya`, `commune`, `delivery`, `variant`, `quantity`, plus an initial hidden custom field (`custom`).
+   - **Controls per field:** Expand/collapse editor, Show/Hide toggle (`visible`), Move Up/Down reordering (`↑`/`↓`), Label editing, Placeholder editing (for carrier core fields and placeholder-capable custom types), and `Require customer answer` (`required`) for carrier core fields (`name`, `phone`, `wilaya`, `commune`) and custom fields.
+   - **Hidden carrier-core notice:** Hiding `name`, `phone`, `wilaya`, or `commune` displays an inline note reminding the merchant that Ecotrack parcel uploads require those details later on the Orders page.
+   - **Custom fields:** Merchants can add up to `MAX_CUSTOM_FIELDS = 8` custom fields (IDs `custom` and `custom_<timestamp>_<rand>`) and delete them. Supported types:
+     - `text` (Short text)
+     - `textarea` (Long text)
+     - `number` (Number — validated via regex on storefront)
+     - `select` (Dropdown list — up to 20 deduplicated options, max 80 chars each)
+     - `radio` (Radio choices)
+     - `checkboxes` (Multiple checkboxes)
+     - `checkbox` (Single Yes/No checkbox)
+     - `image` (Photo upload — JPG/PNG/WEBP, resized client-side up to 1280px JPEG and stored in `Upload` table upon order creation)
+
+4. **Tab 3 — Styling:**
+   - **Color pickers (7):** Card background (`bg`), Field background (`fieldBg`), Text color (`textColor`), Accent color (`accentColor`), Border color (`borderColor`), CTA button color (`buttonColor`), CTA text color (`buttonTextColor`).
+   - **Sliders (4):** Card corner radius (`0–24px`), Field corner radius (`0–20px`), Field height (`40–60px`), Card shadow depth (`0–6`).
+   - **Submit button animation:** `none`, `pulse`, or `shake` (respects `prefers-reduced-motion`).
+
+5. **Tab 4 — Conversion:**
+   - **Order summary card:** Master toggle (`summary.enabled`), product thumbnail/title/variant strip (`summary.showProduct`), and live shipping cost row (`summary.showShipping`).
+   - **Sticky mobile buy bar:** Toggle (`stickyBar.enabled`) + optional custom CTA text (`stickyBar.text`, falls back to main submit button text). On storefront mobile viewports (`< 768px`), pins to bottom and scrolls to the inline form or opens the popup modal.
+   - **Trust badges:** Toggle (`trustBadges.enabled`) + textarea for up to 3 badges (max 48 chars each) rendered beneath the CTA button.
+
+6. **Tab 5 — Thank You (Post-Purchase Behavior):**
+   - `message` — Replaces form with a rich confirmation card displaying the order reference (`#1001`) and `thankYou.text`.
+   - `page` — Waits `600ms` (allowing browser tracking pixels to finish firing) then redirects to `thankYou.pageUrl` (falls back to confirmation card if empty).
+   - `whatsapp` — Waits `600ms` then redirects to `https://wa.me/<digits>?text=<orderName>`.
+
+7. **Scoped Resets (`ConfirmModal`):**
+   - Section-level resets (**Reset fields**, **Reset styling**, **Reset conversion**, **Reset Thank You**) and global **Reset to default** (preserving current language). All resets require modal confirmation and only persist once the merchant clicks **Save & Publish**.
+
+### Backend & Storefront Data Flow
+
+1. **Load (`GET /app/templates/:id`):**
+   - Authenticates admin session and loads `FormTemplate` scoped by `(id, shop)` (returns `404` if missing).
+   - `normalizeConfig()` upgrades legacy v1 configs to `schemaVersion: 2`: drops removed legacy built-ins (`address`, `note`), inserts missing built-ins in default order, preserves up to 8 custom fields with sanitized types/options, maps removed `thankYou.mode === "shopify"` to `"message"`, and merges missing `design`/`summary`/`stickyBar`/`trustBadges`/`thankYou` keys from `defaultConfig`.
+2. **Save & Publish (`POST /app/templates/:id`):**
+   - Parses `name` (max 80 chars) and JSON `config` from form data (rejecting non-object/array payloads).
+   - Validates `thankYou.pageUrl` when `mode === "page"` (must be empty, `https://`, `http://`, or single-slash relative `/path`).
+   - Normalizes via `normalizeConfig(config)` before saving to `FormTemplate` (`saveTemplate`), returning an error if no matching shop template was updated.
+   - If `saved.isDefault` is true, publishes `toPublishedConfig(normalized)` (stripping admin-only `optionsText` and enforcing Shopify's 60 KB metafield byte limit + GraphQL error checks) to `currentAppInstallation` metafield `cod.config` (`multi_line_text_field`). If publishing fails, returns `{ ok: false, error }` while keeping the DB save and leaving the UI dirty so the merchant can retry publishing.
+3. **Storefront Rendering (`cod_form.liquid` + `cod-form.js`):**
+   - Liquid injects `app.metafields.cod.config.value` into `data-config` (escaped) alongside product variants, options, shipping rates, locations, pixels, and smart offers.
+   - `cod-form.js` maps `config.design` onto CSS custom properties (`--cod-*`, including brand-colored focus rings and pulse animations), renders visible fields in configured order interleaved with Smart Offer slots, skips `commune` automatically if `wilaya` is hidden, keeps the sticky mobile CTA bar synced with initial offers/totals (and hidden after checkout completion), validates inputs client-side, posts to `/apps/cod/submit`, emits `cod:form_view`, `cod:checkout_start`, and `cod:order_created` events for `cod-pixels.js`, and safely executes the configured `thankYou` action (falling back to the confirmation card on empty/unsafe redirect URLs or non-numeric WhatsApp inputs).

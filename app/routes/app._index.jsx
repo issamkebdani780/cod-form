@@ -47,7 +47,7 @@ export const loader = async ({ request }) => {
     : "30d";
 
   const [dashboard, shopResponse] = await Promise.all([
-    getDashboardData({ shop: session.shop, range }),
+    getDashboardData({ shop: session.shop, range, admin }),
     admin.graphql(
       `#graphql
       query CodDashboardShop {

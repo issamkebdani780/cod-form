@@ -4,17 +4,30 @@ import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { getTemplate, saveTemplate } from "../models/template.server";
+import {
+  getTemplate,
+  normalizeConfig,
+  publishStatus,
+  saveTemplate,
+  toPublishedConfig,
+} from "../models/template.server";
 import {
   LANGUAGE_DEFAULTS,
   MAX_CUSTOM_FIELDS,
   buildDefaultConfig,
   buildDefaultElements,
+  builderConfigProblem,
   createCustomField,
   defaultConfig,
   isCustomElement,
+  thankYouPageUrlProblem,
+  whatsappNumberProblem,
 } from "../lib/defaultConfig";
-import { publishConfig } from "../models/publish.server";
+import {
+  configTooLarge,
+  publishConfig,
+  readPublishedConfig,
+} from "../models/publish.server";
 import { PresetsPicker } from "../components/builder/PresetsPicker";
 import { FieldEditorCard } from "../components/builder/FieldEditorCard";
 import { LiveFormPreview } from "../components/builder/LiveFormPreview";
@@ -32,15 +45,27 @@ import {
 /* ---------- server: load and save ---------- */
 
 export const loader = async ({ request, params }) => {
-  const { session } = await authenticate.admin(request);
+  const { session, admin } = await authenticate.admin(request);
   const template = await getTemplate(session.shop, params.id);
   if (!template) throw new Response("Template not found", { status: 404 });
+
+  // only the default template is published; "unknown" when Shopify can't be read
+  let status = "live";
+  if (template.isDefault) {
+    try {
+      status = publishStatus(template.config, await readPublishedConfig(admin));
+    } catch {
+      status = "unknown";
+    }
+  }
+
   return {
     template: {
       id: template.id,
       name: template.name,
       config: template.config,
     },
+    publishStatus: status,
   };
 };
 
@@ -55,16 +80,36 @@ export const action = async ({ request, params }) => {
   } catch {
     return { ok: false, error: "Invalid config" };
   }
-  if (!config || typeof config !== "object") {
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
     return { ok: false, error: "Invalid config" };
   }
 
-  await saveTemplate(session.shop, params.id, name, config);
+  const problem = builderConfigProblem(config);
+  if (problem) return { ok: false, error: problem };
 
-  const saved = await getTemplate(session.shop, params.id);
-  if (saved?.isDefault) {
+  const existing = await getTemplate(session.shop, params.id);
+  if (!existing) return { ok: false, error: "Template not found" };
+
+  const normalized = normalizeConfig(config);
+  const published = existing.isDefault ? toPublishedConfig(normalized) : null;
+  // refuse before saving, so the database never holds a form the storefront can't get
+  if (published && configTooLarge(published)) {
+    return {
+      ok: false,
+      error:
+        "The form is too large to publish. Shorten the longest texts (labels, choices, messages) and try again.",
+    };
+  }
+
+  const updated = await saveTemplate(session.shop, params.id, name, normalized);
+  if (!updated || updated.count === 0) {
+    return { ok: false, error: "Template not found" };
+  }
+
+  // if this fails the page reloads as "stale" and offers Save & Publish again
+  if (published) {
     try {
-      await publishConfig(admin, config);
+      await publishConfig(admin, published);
     } catch (error) {
       return {
         ok: false,
@@ -109,7 +154,7 @@ function RangeControl({ label, value, min, max, unit = "", onChange }) {
 /* ---------- main visual builder page ---------- */
 
 export default function TemplateBuilder() {
-  const { template } = useLoaderData();
+  const { template, publishStatus: liveStatus } = useLoaderData();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
 
@@ -117,14 +162,29 @@ export default function TemplateBuilder() {
   const [confirmAction, setConfirmAction] = useState(null); // null | "fields" | "styling" | "conversion" | "thanks" | "all"
   const [lastAddedId, setLastAddedId] = useState(null);
   const [config, setConfig] = useState(template.config);
+  const [trustBadgesText, setTrustBadgesText] = useState(() =>
+    (template.config.trustBadges?.items || []).join("\n"),
+  );
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
     JSON.stringify(template.config),
   );
   const pendingSnapshot = useRef(savedSnapshot);
 
+  useEffect(() => {
+    const snap = JSON.stringify(template.config);
+    setConfig(template.config);
+    setTrustBadgesText((template.config.trustBadges?.items || []).join("\n"));
+    setSavedSnapshot(snap);
+    pendingSnapshot.current = snap;
+  }, [template.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const currentSnapshot = JSON.stringify(config);
   const dirty = currentSnapshot !== savedSnapshot;
   const saving = fetcher.state !== "idle";
+  // the storefront lacks the saved form (never published, or a publish failed):
+  // allow Save & Publish even without edits
+  const needsPublish = liveStatus === "never" || liveStatus === "stale";
+  const canSave = dirty || needsPublish;
   const saveBarId = "template-save-bar";
 
   useEffect(() => {
@@ -144,6 +204,12 @@ export default function TemplateBuilder() {
   }, [dirty, shopify]);
 
   useEffect(() => {
+    return () => {
+      Promise.resolve(shopify.saveBar.hide(saveBarId)).catch(() => {});
+    };
+  }, [shopify]);
+
+  useEffect(() => {
     if (!dirty) return undefined;
     const warn = (e) => {
       e.preventDefault();
@@ -154,6 +220,12 @@ export default function TemplateBuilder() {
   }, [dirty]);
 
   const save = () => {
+    if (saving) return;
+    const problem = builderConfigProblem(config);
+    if (problem) {
+      shopify.toast.show(problem, { isError: true });
+      return;
+    }
     pendingSnapshot.current = currentSnapshot;
     fetcher.submit(
       { name: template.name, config: JSON.stringify(config) },
@@ -162,7 +234,9 @@ export default function TemplateBuilder() {
   };
 
   const discard = () => {
-    setConfig(JSON.parse(savedSnapshot));
+    const restored = JSON.parse(savedSnapshot);
+    setConfig(restored);
+    setTrustBadgesText((restored.trustBadges?.items || []).join("\n"));
   };
 
   const setTop = (key, value) => setConfig((c) => ({ ...c, [key]: value }));
@@ -213,6 +287,7 @@ export default function TemplateBuilder() {
   const applyLanguageDefaults = (lang) => {
     const defaults = LANGUAGE_DEFAULTS[lang];
     if (!defaults) return;
+    setTrustBadgesText(defaults.trustBadges.join("\n"));
     setConfig((c) => ({
       ...c,
       language: lang,
@@ -248,16 +323,18 @@ export default function TemplateBuilder() {
         "Styling reset to default — click Save & Publish to apply",
       );
     } else if (confirmAction === "conversion") {
+      const langDefaults =
+        LANGUAGE_DEFAULTS[config.language] || LANGUAGE_DEFAULTS.ar;
+      setTrustBadgesText(langDefaults.trustBadges.join("\n"));
       setConfig((c) => {
-        const langDefaults =
-          LANGUAGE_DEFAULTS[c.language] || LANGUAGE_DEFAULTS.ar;
+        const ld = LANGUAGE_DEFAULTS[c.language] || LANGUAGE_DEFAULTS.ar;
         return {
           ...c,
           summary: { ...defaultConfig.summary },
           stickyBar: { ...defaultConfig.stickyBar },
           trustBadges: {
             enabled: true,
-            items: [...langDefaults.trustBadges],
+            items: [...ld.trustBadges],
           },
         };
       });
@@ -280,7 +357,9 @@ export default function TemplateBuilder() {
         "Thank You settings reset to default — click Save & Publish to apply",
       );
     } else if (confirmAction === "all") {
-      setConfig((c) => buildDefaultConfig(c.language));
+      const next = buildDefaultConfig(config.language);
+      setTrustBadgesText((next.trustBadges?.items || []).join("\n"));
+      setConfig(next);
       shopify.toast.show(
         "Form reset to default — click Save & Publish to apply",
       );
@@ -300,17 +379,24 @@ export default function TemplateBuilder() {
   return (
     <s-page heading="COD Form Builder" inlineSize="large">
       <ui-save-bar id={saveBarId}>
-        <button variant="primary" onClick={save}>
+        <button
+          variant="primary"
+          loading={saving ? "" : undefined}
+          disabled={saving || undefined}
+          onClick={save}
+        >
           Save &amp; Publish
         </button>
-        <button onClick={discard}>Discard</button>
+        <button disabled={saving || undefined} onClick={discard}>
+          Discard
+        </button>
       </ui-save-bar>
 
       <s-button
         slot="primary-action"
         variant="primary"
         loading={saving || undefined}
-        disabled={saving || !dirty || undefined}
+        disabled={saving || !canSave || undefined}
         onClick={save}
       >
         Save &amp; Publish
@@ -322,6 +408,23 @@ export default function TemplateBuilder() {
       >
         Reset to default
       </s-button>
+
+      {needsPublish && (
+        <s-box paddingBlockEnd="base">
+          <s-banner
+            tone="warning"
+            heading={
+              liveStatus === "never"
+                ? "Your COD form is not live yet"
+                : "Your storefront shows an older version of this form"
+            }
+          >
+            {liveStatus === "never"
+              ? "Customers can't see the form until it is published. Press Save & Publish (you can publish the default form as it is)."
+              : "The last publish didn't reach your storefront. Press Save & Publish to update it."}
+          </s-banner>
+        </s-box>
+      )}
 
       <s-grid
         gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 340px), 1fr))"
@@ -668,17 +771,19 @@ export default function TemplateBuilder() {
                     <PTextArea
                       label="Badges (one per line, up to 3)"
                       rows={3}
-                      value={(config.trustBadges.items || []).join("\n")}
-                      onChange={(val) =>
+                      value={trustBadgesText}
+                      onChange={(val) => {
+                        setTrustBadgesText(val);
                         setGroup(
                           "trustBadges",
                           "items",
                           val
                             .split("\n")
                             .map((s) => s.trim().slice(0, 48))
+                            .filter(Boolean)
                             .slice(0, 3),
-                        )
-                      }
+                        );
+                      }}
                     />
                   )}
                 </s-stack>
@@ -734,6 +839,7 @@ export default function TemplateBuilder() {
                     label="Thank You page URL"
                     value={config.thankYou.pageUrl}
                     placeholder="https://yourstore.com/pages/thank-you"
+                    error={thankYouPageUrlProblem(config.thankYou) || undefined}
                     onChange={(val) => setGroup("thankYou", "pageUrl", val)}
                   />
                 )}
@@ -743,7 +849,8 @@ export default function TemplateBuilder() {
                     label="WhatsApp phone number (with country code)"
                     value={config.thankYou.whatsappNumber}
                     placeholder="+213780392055"
-                    details="Digits only, starting with country code (+213 for Algeria)."
+                    details="International format with country code, e.g. +213780392055 (not 0780…)."
+                    error={whatsappNumberProblem(config.thankYou) || undefined}
                     onChange={(val) =>
                       setGroup("thankYou", "whatsappNumber", val)
                     }

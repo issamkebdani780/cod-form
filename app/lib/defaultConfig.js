@@ -14,9 +14,73 @@ export const CUSTOM_FIELD_TYPES = [
 
 export const MAX_CUSTOM_FIELDS = 8;
 
+// custom field types where the customer picks from the merchant's choices
+export const CHOICE_FIELD_TYPES = ["select", "radio", "checkboxes"];
+
+export function isSafeRedirectUrl(raw) {
+  const val = String(raw || "").trim();
+  if (!val) return true;
+  if (/^https?:\/\/\S+$/i.test(val)) return true;
+  if (/^\/(?!\/)\S*$/.test(val)) return true;
+  return false;
+}
+
+// wa.me only works with the international number: country code first, no
+// leading 0 ("0780…" must be written "+213780…")
+export function isValidWhatsappNumber(raw) {
+  return /^[1-9]\d{7,14}$/.test(String(raw || "").replace(/\D/g, ""));
+}
+
 export function isCustomElement(el) {
   const id = String(el?.id || "");
   return id === "custom" || id.startsWith("custom_");
+}
+
+export function hasChoices(el) {
+  return (
+    Array.isArray(el?.options) &&
+    el.options.some((o) => String(o ?? "").trim() !== "")
+  );
+}
+
+export function thankYouPageUrlProblem(thankYou) {
+  if (thankYou?.mode !== "page") return "";
+  const url = String(thankYou.pageUrl || "").trim();
+  if (!url) return "Enter the Thank You page URL";
+  if (!isSafeRedirectUrl(url)) {
+    return "URL must start with https://, http://, or /";
+  }
+  return "";
+}
+
+export function whatsappNumberProblem(thankYou) {
+  if (thankYou?.mode !== "whatsapp") return "";
+  return isValidWhatsappNumber(thankYou.whatsappNumber)
+    ? ""
+    : "Use the international format with country code, e.g. +213780392055";
+}
+
+// Settings that would break the storefront form. Checked by the builder page
+// before saving and again by the save action. Returns a message, or "".
+export function builderConfigProblem(config) {
+  const urlProblem = thankYouPageUrlProblem(config?.thankYou);
+  if (urlProblem) return `Thank You page: ${urlProblem}`;
+  const waProblem = whatsappNumberProblem(config?.thankYou);
+  if (waProblem) return `WhatsApp number: ${waProblem}`;
+  const elements = Array.isArray(config?.elements) ? config.elements : [];
+  const stuck = elements.find(
+    (el) =>
+      isCustomElement(el) &&
+      el.visible &&
+      el.required &&
+      CHOICE_FIELD_TYPES.includes(el.type) &&
+      !hasChoices(el),
+  );
+  if (stuck) {
+    const label = String(stuck.label || "").trim() || "Custom field";
+    return `"${label}" is required but has no choices. Add choices or untick "Require customer answer".`;
+  }
+  return "";
 }
 
 export function createCustomField(lang = "ar", existingCount = 0) {

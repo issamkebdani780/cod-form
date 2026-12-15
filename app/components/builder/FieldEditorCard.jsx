@@ -1,6 +1,11 @@
 /* eslint-disable react/prop-types */
 import { useState } from "react";
-import { CUSTOM_FIELD_TYPES, isCustomElement } from "../../lib/defaultConfig";
+import {
+  CHOICE_FIELD_TYPES,
+  CUSTOM_FIELD_TYPES,
+  hasChoices,
+  isCustomElement,
+} from "../../lib/defaultConfig";
 import {
   PCheckbox,
   PSelect,
@@ -33,7 +38,6 @@ const CUSTOM_TYPE_LABELS = {
   image: "Photo upload",
 };
 
-const CHOICE_TYPES = ["select", "radio", "checkboxes"];
 const PLACEHOLDER_TYPES = ["text", "textarea", "number", "select"];
 
 function parseOptions(raw) {
@@ -170,18 +174,30 @@ export function FieldEditorCard({
               />
             )}
 
-            {custom && CHOICE_TYPES.includes(el.type) && (
-              <PTextArea
-                label="Choices (one per line)"
-                rows={4}
-                value={el.optionsText ?? (el.options || []).join("\n")}
-                onChange={(raw) => {
-                  onUpdate(el.id, {
-                    optionsText: raw,
-                    options: parseOptions(raw),
-                  });
-                }}
-              />
+            {custom && CHOICE_FIELD_TYPES.includes(el.type) && (
+              <>
+                <PTextArea
+                  label="Choices (one per line)"
+                  rows={4}
+                  value={el.optionsText ?? (el.options || []).join("\n")}
+                  onChange={(raw) => {
+                    onUpdate(el.id, {
+                      optionsText: raw,
+                      options: parseOptions(raw),
+                    });
+                  }}
+                />
+                {!hasChoices(el) && (
+                  <s-text
+                    tone={el.required ? "critical" : "caution"}
+                    fontSize="small"
+                  >
+                    {el.required
+                      ? "Add at least one choice above. A required field with no choices can't be saved: customers could never complete the form."
+                      : "Add at least one choice above. Until then this field is not shown on the storefront."}
+                  </s-text>
+                )}
+              </>
             )}
 
             {canRequire && (

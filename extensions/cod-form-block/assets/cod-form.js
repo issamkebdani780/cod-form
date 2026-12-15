@@ -104,6 +104,14 @@
   var NUMBER_RE = /^-?\d+([.,]\d+)?$/;
   var formCounter = 0;
 
+  function isSafeRedirectUrl(raw) {
+    var val = String(raw || "").trim();
+    if (!val) return false;
+    if (/^https?:\/\/\S+$/i.test(val)) return true;
+    if (/^\/(?!\/)\S*$/.test(val)) return true;
+    return false;
+  }
+
   function toAsciiDigits(raw) {
     return String(raw || "")
       .replace(/[\u0660-\u0669]/g, function (d) {
@@ -410,6 +418,53 @@
 
     var stickyTotalNode = null;
     var stickyBarNode = null;
+    var lastFormattedTotal = null;
+    var orderCompleted = false;
+
+    function calcTierPricing(unitCents, qty) {
+      var grossCents = unitCents * qty;
+      if (!qtyOffers) {
+        return { gross: grossCents, discount: 0, net: grossCents, freeShipping: false };
+      }
+      var matched = null;
+      qtyOffers.tiers.forEach(function (tier) {
+        if (Number(tier.quantity) === qty) matched = tier;
+      });
+      if (!matched) {
+        qtyOffers.tiers.forEach(function (tier) {
+          if (Number(tier.quantity) <= qty) matched = tier;
+        });
+      }
+      if (!matched) {
+        return { gross: grossCents, discount: 0, net: grossCents, freeShipping: false };
+      }
+      var val = Math.max(0, Number(matched.discountValue) || 0);
+      var discCents =
+        matched.discountType === "fixed"
+          ? Math.min(grossCents, Math.round(val * 100))
+          : Math.round((grossCents * Math.min(90, val)) / 100);
+      return {
+        gross: grossCents,
+        discount: discCents,
+        net: Math.max(0, grossCents - discCents),
+        freeShipping: Boolean(matched.freeShipping),
+      };
+    }
+
+    function calcUpsellCents() {
+      if (!upsellCfg) return { original: 0, discount: 0, final: 0 };
+      var origCents = Math.round((Number(upsellCfg.originalPrice) || 0) * 100);
+      var val = Math.max(0, Number(upsellCfg.discountValue) || 0);
+      var discCents =
+        upsellCfg.discountType === "fixed"
+          ? Math.min(origCents, Math.round(val * 100))
+          : Math.round((origCents * Math.min(95, val)) / 100);
+      return {
+        original: origCents,
+        discount: discCents,
+        final: Math.max(0, origCents - discCents),
+      };
+    }
 
     function currentVariant() {
       return (
@@ -455,51 +510,6 @@
       var offersBox = null;
       var promoFeedbackNode = null;
       var startedCheckout = false;
-
-      function calcTierPricing(unitCents, qty) {
-        var grossCents = unitCents * qty;
-        if (!qtyOffers) {
-          return { gross: grossCents, discount: 0, net: grossCents, freeShipping: false };
-        }
-        var matched = null;
-        qtyOffers.tiers.forEach(function (tier) {
-          if (Number(tier.quantity) === qty) matched = tier;
-        });
-        if (!matched) {
-          qtyOffers.tiers.forEach(function (tier) {
-            if (Number(tier.quantity) <= qty) matched = tier;
-          });
-        }
-        if (!matched) {
-          return { gross: grossCents, discount: 0, net: grossCents, freeShipping: false };
-        }
-        var val = Math.max(0, Number(matched.discountValue) || 0);
-        var discCents =
-          matched.discountType === "fixed"
-            ? Math.min(grossCents, Math.round(val * 100))
-            : Math.round((grossCents * Math.min(90, val)) / 100);
-        return {
-          gross: grossCents,
-          discount: discCents,
-          net: Math.max(0, grossCents - discCents),
-          freeShipping: Boolean(matched.freeShipping),
-        };
-      }
-
-      function calcUpsellCents() {
-        if (!upsellCfg) return { original: 0, discount: 0, final: 0 };
-        var origCents = Math.round((Number(upsellCfg.originalPrice) || 0) * 100);
-        var val = Math.max(0, Number(upsellCfg.discountValue) || 0);
-        var discCents =
-          upsellCfg.discountType === "fixed"
-            ? Math.min(origCents, Math.round(val * 100))
-            : Math.round((origCents * Math.min(95, val)) / 100);
-        return {
-          original: origCents,
-          discount: discCents,
-          final: Math.max(0, origCents - discCents),
-        };
-      }
 
       function calcPromo(netCents) {
         var p = state.promoApplied;
@@ -606,6 +616,7 @@
         var effectiveCost = freeByOffer ? 0 : baseCost;
         var totalCents = Math.max(0, tier.net + up.final - promo.discount) + (effectiveCost || 0) * 100;
         var formattedTotal = formatMoney(totalCents, currency);
+        lastFormattedTotal = formattedTotal;
 
         subtotalValue.textContent = formatMoney(tier.gross, currency);
         if (upsellRow) {
@@ -1353,13 +1364,30 @@
 
       function appendField(item) {
         if (item.type === "variant" && variants.length < 2) return;
+        // a choice field without choices can't be answered: leave it out so a
+        // "required" flag on it never blocks the order
+        if (
+          (item.type === "select" ||
+            item.type === "radio" ||
+            item.type === "checkboxes") &&
+          !(item.options || []).some(function (o) {
+            return String(o == null ? "" : o).trim() !== "";
+          })
+        ) {
+          return;
+        }
 
         var wrap = el("div", {
           class:
             "cod-field" + (item.type === "quantity" ? " cod-qty-field" : ""),
         });
         var label = el("label", { class: "cod-label", text: item.label });
-        if (item.required) {
+        if (
+          item.required &&
+          item.type !== "variant" &&
+          item.type !== "quantity" &&
+          item.type !== "delivery"
+        ) {
           label.appendChild(el("span", { class: "cod-star", text: " *" }));
         }
         wrap.appendChild(label);
@@ -1435,6 +1463,7 @@
           control.selectedIndex = 0;
           control.addEventListener("change", fillCommunes);
         } else if (item.type === "commune") {
+          if (!knownElementIds.wilaya) return;
           communePlaceholder = placeholder;
           control = el("select", { disabled: "disabled" }, [
             el("option", { value: "", text: placeholder }),
@@ -1532,10 +1561,12 @@
       form.appendChild(submitBtn);
 
       // Trust badges
-      if (trustCfg.enabled && Array.isArray(trustCfg.items) && trustCfg.items.length) {
+      var trustItems = Array.isArray(trustCfg.items)
+        ? trustCfg.items.filter(Boolean)
+        : [];
+      if (trustCfg.enabled && trustItems.length) {
         var strip = el("div", { class: "cod-trust-strip" });
-        trustCfg.items.forEach(function (badgeText) {
-          if (!badgeText) return;
+        trustItems.forEach(function (badgeText) {
           strip.appendChild(
             el("span", { class: "cod-trust-item" }, [
               el("span", { class: "cod-trust-check", text: "✓" }),
@@ -1564,6 +1595,7 @@
         var ok = true;
         config.elements
           .filter(function (item) {
+            if (item.id === "commune" && !fields.wilaya) return false;
             return item.visible && fields[item.id];
           })
           .forEach(function (item) {
@@ -1587,6 +1619,7 @@
       }
 
       function showThanks(result) {
+        orderCompleted = true;
         if (stickyBarNode) stickyBarNode.classList.remove("is-visible");
         form.innerHTML = "";
         var box = el("div", { class: "cod-thanks" }, [
@@ -1642,20 +1675,22 @@
           }, 600);
         }
 
-        var ty = config.thankYou;
-        if (ty.mode === "page" && ty.pageUrl) {
-          leaveTo(ty.pageUrl);
+        var ty = config.thankYou || {};
+        if (ty.mode === "page" && isSafeRedirectUrl(ty.pageUrl)) {
+          leaveTo(String(ty.pageUrl).trim());
           return;
         }
         if (ty.mode === "whatsapp" && ty.whatsappNumber) {
           var digits = String(ty.whatsappNumber).replace(/\D/g, "");
-          leaveTo(
-            "https://wa.me/" +
-              digits +
-              "?text=" +
-              encodeURIComponent(result.orderName || ""),
-          );
-          return;
+          if (digits) {
+            leaveTo(
+              "https://wa.me/" +
+                digits +
+                "?text=" +
+                encodeURIComponent(result.orderName || ""),
+            );
+            return;
+          }
         }
         showThanks(result);
       }
@@ -1752,8 +1787,14 @@
 
     function mountStickyBar(onAction) {
       if (!stickyCfg.enabled) return;
+      var initialTotal = lastFormattedTotal;
+      if (!initialTotal) {
+        var initTier = calcTierPricing(firstVariant.price, state.quantity);
+        var initUp = state.upsellAccepted ? calcUpsellCents().final : 0;
+        initialTotal = formatMoney(initTier.net + initUp, currency);
+      }
       stickyTotalNode = el("strong", {
-        text: formatMoney(firstVariant.price, currency),
+        text: initialTotal,
       });
       stickyBarNode = el(
         "div",
@@ -1785,7 +1826,9 @@
       var close = function () {
         overlay.hidden = true;
         document.body.classList.remove("cod-lock");
-        if (stickyBarNode) stickyBarNode.classList.add("is-visible");
+        if (stickyBarNode && !orderCompleted) {
+          stickyBarNode.classList.add("is-visible");
+        }
       };
 
       var openPopup = function () {
@@ -1819,7 +1862,7 @@
         el("button", {
           type: "button",
           class: "cod-trigger" + animClass,
-          text: config.button.text,
+          text: (config.button && config.button.text) || "Order",
           onclick: openPopup,
         }),
       );
