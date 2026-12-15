@@ -217,14 +217,20 @@ export const action = async ({ request }) => {
       orderIds: ids.length > 0 ? ids : null,
     });
     if (!res.ok) return { ok: false, error: res.error };
+    const freedText = res.freed
+      ? `${res.freed} parcel(s) deleted at the delivery company: order(s) back to Confirmed`
+      : "";
     return {
       ok: true,
-      refreshDetails: Boolean(id),
+      // the window of a parcel that was just found deleted has nothing to show
+      refreshDetails: Boolean(id) && !res.freed,
+      closed: Boolean(id) && res.freed > 0,
       message:
         res.updated || res.detailsUpdated || res.markedPaid
           ? `Synced: ${res.updated || 0} status change(s), ${res.detailsUpdated || 0} order(s) with new details` +
-            (res.markedPaid ? `, ${res.markedPaid} order(s) marked as paid in Shopify` : "")
-          : res.message || "Delivery statuses are up to date",
+            (res.markedPaid ? `, ${res.markedPaid} order(s) marked as paid in Shopify` : "") +
+            (freedText ? `; ${freedText}` : "")
+          : freedText || res.message || "Delivery statuses are up to date",
     };
   }
 

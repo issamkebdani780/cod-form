@@ -346,6 +346,9 @@ export async function uploadConfirmedOrdersBulk({ shop, orderIds = null }) {
   };
 }
 
+// parcels asked about one by one in a sync (the company limits the requests)
+const MAX_GONE_CHECKS = 10;
+
 export async function syncCarrierOrderStatuses({
   admin,
   shop,
@@ -412,10 +415,37 @@ export async function syncCarrierOrderStatuses({
     infos = {};
   }
 
+  // Deleted on the company's website: the company reports the parcel nowhere.
+  // That alone is no proof (archived parcels are not listed either), so each
+  // one is asked once more, and only "Commande inexistante" frees the order.
+  const freedIds = new Set();
+  const unreported = active
+    .filter(
+      (o) =>
+        sentWithConnectedCompany(o, conn.carrier) &&
+        !res.statuses[o.trackingNumber] &&
+        !parcels[o.trackingNumber] &&
+        !infos[o.trackingNumber],
+    )
+    .slice(0, MAX_GONE_CHECKS);
+  for (const order of unreported) {
+    let check;
+    try {
+      check = await conn.client.getTrackingInfo(order.trackingNumber);
+    } catch {
+      continue;
+    }
+    if (check && !check.ok && check.missing) {
+      await freeOrder(order.id);
+      freedIds.add(order.id);
+    }
+  }
+
   let updated = 0;
   let detailsUpdated = 0;
   let markedPaid = 0;
   for (const order of active) {
+    if (freedIds.has(order.id)) continue;
     const parcelChanges = parcelChangesFor(
       order,
       parcels[order.trackingNumber],
@@ -466,7 +496,7 @@ export async function syncCarrierOrderStatuses({
     }
   }
 
-  return { ok: true, updated, detailsUpdated, markedPaid };
+  return { ok: true, updated, detailsUpdated, markedPaid, freed: freedIds.size };
 }
 
 // /get/orders lists the parcels in process (40 per page, archived ones
@@ -729,6 +759,40 @@ export async function validCarrierOrder({
 // change it on the company's website, or delete the parcel and edit the order
 // before uploading it again.
 
+// The order without its parcel: back to "confirmed" (it was confirmed to be
+// uploaded), ready to be edited and uploaded again. Everything the parcel
+// left on the order goes, so nothing points to a parcel that does not exist.
+export const FREED_ORDER = {
+  status: "confirmed",
+  carrier: "",
+  trackingNumber: "",
+  carrierStatus: "",
+  carrierValidated: false,
+  labelPrinted: false,
+  sentToCarrierAt: null,
+  lastSyncedAt: null,
+  carrierFee: 0,
+  carrierPaid: false,
+  deliveredAt: null,
+  carrierUpdatedAt: null,
+  carrierLastEvent: "",
+  driverName: "",
+  driverPhone: "",
+};
+
+// A parcel sent with another company (the shop changed company since) is
+// unknown to the one connected now: that is no proof it was deleted.
+function sentWithConnectedCompany(order, carrier) {
+  return !order.carrier || order.carrier === carrier?.name;
+}
+
+async function freeOrder(orderId) {
+  await prisma.codOrder.update({ where: { id: orderId }, data: FREED_ORDER });
+}
+
+export const PARCEL_GONE_MESSAGE =
+  "The parcel was deleted at the delivery company: the order is back to Confirmed, ready to be edited and uploaded again.";
+
 export async function deleteCarrierOrder({ shop, orderId }) {
   const ctx = await loadOrderWithClient(shop, orderId);
   if (ctx.error) return { ok: false, error: ctx.error };
@@ -738,24 +802,12 @@ export async function deleteCarrierOrder({ shop, orderId }) {
   // otherwise it would keep a tracking number that leads nowhere
   if (!res.ok && !res.missing) return { ok: false, error: res.error };
 
-  await prisma.codOrder.update({
-    where: { id: ctx.order.id },
-    data: {
-      status: "new",
-      carrier: "",
-      trackingNumber: "",
-      carrierStatus: "",
-      carrierValidated: false,
-      labelPrinted: false,
-      sentToCarrierAt: null,
-      lastSyncedAt: null,
-    },
-  });
+  await freeOrder(ctx.order.id);
   return {
     ok: true,
     message: res.missing
-      ? "The parcel no longer existed at the delivery company: the order is free again."
-      : res.message,
+      ? PARCEL_GONE_MESSAGE
+      : `${res.message || "Parcel deleted"}: the order is back to Confirmed.`,
   };
 }
 
@@ -821,6 +873,11 @@ export async function getCarrierOrderDetails({ shop, orderId }) {
   // nothing about it. An archived parcel is missing from the list too, so the
   // list alone is never enough to say it is gone.
   const missing = Boolean(trackingRes.missing) && !row && !orderInfo;
+  if (missing && sentWithConnectedCompany(ctx.order, ctx.carrier)) {
+    // gone for good: free the order now, no need to press "Delete parcel"
+    await freeOrder(ctx.order.id);
+    return { ok: true, tracking, missing: true, freed: true, message: PARCEL_GONE_MESSAGE };
+  }
   const src = row || orderInfo;
   const parcel = src
     ? {

@@ -58,6 +58,17 @@ export function CarrierDetailsModal({ order, wilayas, onClose, actionPath = "" }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opFetcher.data]);
 
+  // The parcel was deleted at the delivery company: the server has already
+  // put the order back to Confirmed, so there is nothing left to show here.
+  useEffect(() => {
+    const found = detailsFetcher.data?.details;
+    if (found?.freed) {
+      shopify.toast.show(found.message || "The parcel no longer exists.");
+      onClose();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailsFetcher.data]);
+
   const busy = opFetcher.state !== "idle";
   const details = detailsFetcher.data?.details;
 

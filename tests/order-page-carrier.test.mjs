@@ -93,13 +93,17 @@ globalThis.fetch = async (input, init = {}) => {
   const parcel = dhd.parcels[q.tracking];
 
   if (path === "/api/v1/get/orders") {
-    const list = q.tracking ? (parcel ? [parcel] : []) : Object.values(dhd.parcels);
+    // archived parcels are not listed
+    const listed = (p) => p && !p.archived;
+    const list = q.tracking ? (listed(parcel) ? [parcel] : []) : Object.values(dhd.parcels).filter(listed);
     return json({ current_page: 1, data: list.map(parcelRow), per_page: 40, total: list.length });
   }
   if (path === "/api/v1/get/orders/status") {
     const data = {};
     for (const t of String(q.trackings || "").split(",").filter(Boolean)) {
-      if (dhd.parcels[t]) data[t] = { status: dhd.parcels[t].status, order_id: "", activity: [] };
+      if (dhd.parcels[t] && !dhd.parcels[t].archived) {
+        data[t] = { status: dhd.parcels[t].status, order_id: "", activity: [] };
+      }
     }
     return json({ data });
   }
@@ -111,7 +115,7 @@ globalThis.fetch = async (input, init = {}) => {
     const out = {};
     for (const t of new URL(url).searchParams.getAll("trackings[]")) {
       const p = dhd.parcels[t];
-      if (!p) continue;
+      if (!p || p.archived) continue;
       out[t] = {
         OrderInfo: {
           tracking: t, client: p.client, phone: p.phone, phone_2: p.phone_2 ?? null,
@@ -334,30 +338,127 @@ describe("orders page: carrier actions", () => {
     const del = await svc.deleteCarrierOrder({ shop: SHOP, orderId: "o1" });
     assert.equal(del.ok, true, del.error);
     assert.equal(order().trackingNumber, "");
-    assert.equal(order().status, "new");
+    assert.equal(order().status, "confirmed", "ready to be edited and uploaded again");
     assert.equal(order().labelPrinted, false);
   });
 
-  it("handles a parcel deleted on the company's website", async (t) => {
+  it("frees the order when its window finds the parcel deleted there", async (t) => {
     if (!online) return t.skip("no DNS");
+    Object.assign(db.codOrder[0], { labelPrinted: true, carrierLastEvent: "Prête à expédier" });
     dhd.parcels = {}; // deleted there, the app does not know yet
+
     const d = await svc.getCarrierOrderDetails({ shop: SHOP, orderId: "o1" });
     assert.equal(d.ok, true, d.error);
     assert.equal(d.missing, true, "the window says the parcel is gone");
-    assert.equal(d.parcel, null);
+    assert.equal(d.freed, true);
 
-    // the sync must not crash or wipe the order
+    const o = order();
+    assert.equal(o.status, "confirmed");
+    assert.equal(o.trackingNumber, "");
+    assert.equal(o.carrierStatus, "");
+    assert.equal(o.carrier, "");
+    assert.equal(o.labelPrinted, false);
+    assert.equal(o.carrierLastEvent, "");
+    // the customer's order itself is kept
+    assert.equal(o.customerName, "Anouar");
+    assert.equal(o.total, 4500);
+  });
+
+  it("the sync frees orders whose parcel was deleted there", async (t) => {
+    if (!online) return t.skip("no DNS");
+    db.codOrder.push({ ...baseOrder(), id: "o2", orderName: "#1002", trackingNumber: "T2" });
+    dhd.parcels = { T2: { ...baseParcel(), tracking: "T2" } }; // T1 deleted there
+
     const admin = { graphql: async () => ({ json: async () => ({ data: { order: { fulfillments: [] } } }) }) };
-    const sync = await svc.syncCarrierOrderStatuses({ admin, shop: SHOP, orderId: "o1" });
+    const sync = await svc.syncCarrierOrderStatuses({ admin, shop: SHOP });
     assert.equal(sync.ok, true, sync.error);
-    assert.equal(order().carrierStatus, "prete_a_expedier");
+    assert.equal(sync.freed, 1);
 
-    // deleting frees the order even though the company has nothing to delete
+    assert.equal(db.codOrder[0].status, "confirmed");
+    assert.equal(db.codOrder[0].trackingNumber, "");
+    // the parcel that still exists is untouched
+    assert.equal(db.codOrder[1].trackingNumber, "T2");
+    assert.equal(db.codOrder[1].carrierStatus, "prete_a_expedier");
+  });
+
+  it("never frees an archived parcel (missing from the lists, but still known)", async (t) => {
+    if (!online) return t.skip("no DNS");
+    dhd.parcels.T1.archived = true;
+
+    const admin = { graphql: async () => ({ json: async () => ({ data: { order: { fulfillments: [] } } }) }) };
+    const sync = await svc.syncCarrierOrderStatuses({ admin, shop: SHOP });
+    assert.equal(sync.ok, true, sync.error);
+    assert.equal(sync.freed, 0);
+    assert.equal(order().trackingNumber, "T1");
+
+    const d = await svc.getCarrierOrderDetails({ shop: SHOP, orderId: "o1" });
+    assert.equal(d.ok, true, d.error);
+    assert.notEqual(d.freed, true);
+    assert.equal(order().trackingNumber, "T1");
+    assert.equal(order().status, "upload_to_delivery");
+  });
+
+  it("a network error is never taken for a deleted parcel", async (t) => {
+    if (!online) return t.skip("no DNS");
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).includes("/get/tracking/info")) throw new Error("network down");
+      if (String(input).includes("/get/")) return new Response("{}", { status: 503 });
+      return realFetch(input, init);
+    };
+    try {
+      const admin = { graphql: async () => ({ json: async () => ({ data: {} }) }) };
+      await svc.syncCarrierOrderStatuses({ admin, shop: SHOP }).catch(() => null);
+      await svc.getCarrierOrderDetails({ shop: SHOP, orderId: "o1" }).catch(() => null);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.equal(order().trackingNumber, "T1");
+  });
+
+  it("a generic 'not found' answer is never taken for a deleted parcel", async (t) => {
+    if (!online) return t.skip("no DNS");
+    dhd.parcels = {};
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) =>
+      String(input).includes("/get/tracking/info")
+        ? json({ message: "Not Found" }, 404)
+        : realFetch(input, init);
+    try {
+      const admin = { graphql: async () => ({ json: async () => ({ data: {} }) }) };
+      const sync = await svc.syncCarrierOrderStatuses({ admin, shop: SHOP });
+      assert.equal(sync.freed || 0, 0);
+      const d = await svc.getCarrierOrderDetails({ shop: SHOP, orderId: "o1" });
+      assert.notEqual(d.freed, true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.equal(order().trackingNumber, "T1");
+  });
+
+  it("never frees a parcel sent with another company than the one connected now", async (t) => {
+    if (!online) return t.skip("no DNS");
+    order().carrier = "Yalidine"; // the shop changed company since
+    dhd.parcels = {};
+
+    const admin = { graphql: async () => ({ json: async () => ({ data: {} }) }) };
+    const sync = await svc.syncCarrierOrderStatuses({ admin, shop: SHOP });
+    assert.equal(sync.ok, true, sync.error);
+    assert.equal(sync.freed, 0);
+    const d = await svc.getCarrierOrderDetails({ shop: SHOP, orderId: "o1" });
+    assert.notEqual(d.freed, true);
+    assert.equal(order().trackingNumber, "T1");
+    assert.equal(order().status, "upload_to_delivery");
+  });
+
+  it("deleting a parcel already deleted there frees the order too", async (t) => {
+    if (!online) return t.skip("no DNS");
+    dhd.parcels = {};
     const del = await svc.deleteCarrierOrder({ shop: SHOP, orderId: "o1" });
     assert.equal(del.ok, true, del.error);
-    assert.match(del.message, /no longer existed/i);
+    assert.match(del.message, /back to Confirmed/);
     assert.equal(order().trackingNumber, "");
-    assert.equal(order().status, "new");
+    assert.equal(order().status, "confirmed");
   });
 
   it("reports a clear error when the company is not connected", async () => {

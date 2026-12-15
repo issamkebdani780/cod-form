@@ -248,6 +248,14 @@ export function isMissingParcel(data) {
   );
 }
 
+// Stricter: only the company's own "Commande inexistante" answer. Used where
+// the answer frees the order on its own, so a generic "not found" (a wrong
+// address, a page that moved) can never pass for a deleted parcel.
+export function isDeletedParcel(data) {
+  if (!data || typeof data !== "object") return false;
+  return Number(data.error) === 10000 || /inexistante/i.test(String(data.message || ""));
+}
+
 function extractApiError(data, status) {
   if (!data || typeof data !== "object") {
     return `Carrier API returned HTTP ${status}`;
@@ -706,7 +714,7 @@ export function createEcotrackClient({
       return {
         ok: false,
         error: extractApiError(res.data, res.status),
-        missing: isMissingParcel(res.data),
+        missing: isDeletedParcel(res.data),
       };
     },
 
