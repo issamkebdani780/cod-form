@@ -6,6 +6,7 @@ import {
   isCustomElement,
   isSafeRedirectUrl,
 } from "../lib/defaultConfig";
+import { stableStringify } from "../lib/stableJson";
 
 const BUILTIN_IDS = defaultConfig.elements
   .filter((e) => !isCustomElement(e))
@@ -149,18 +150,6 @@ export function toPublishedConfig(config) {
       return copy;
     }),
   };
-}
-
-function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value)
-      .filter((k) => value[k] !== undefined)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 // Compares a saved config with what the storefront uses (the raw metafield

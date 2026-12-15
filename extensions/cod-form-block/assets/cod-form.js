@@ -21,6 +21,8 @@
       upsellLine: "إضافة العرض الخاص",
       upsellAdd: "+ أضف للطلب",
       upsellAdded: "✓ تمت الإضافة",
+      upsellGone:
+        "العرض الإضافي لم يعد متوفراً وتمت إزالته. راجع المجموع ثم أكد الطلب مرة أخرى",
       applyPromo: "تطبيق",
       promoApplied: "تم تطبيق كود التخفيض بنجاح",
       promoInvalid: "كود التخفيض غير صالح",
@@ -53,6 +55,8 @@
       upsellLine: "Offre spéciale ajoutée",
       upsellAdd: "+ Ajouter",
       upsellAdded: "✓ Ajouté",
+      upsellGone:
+        "L'offre ajoutée n'est plus disponible et a été retirée. Vérifiez le total puis confirmez à nouveau.",
       applyPromo: "Appliquer",
       promoApplied: "Code promo appliqué",
       promoInvalid: "Code promo invalide",
@@ -85,6 +89,8 @@
       upsellLine: "Special offer add-on",
       upsellAdd: "+ Add to order",
       upsellAdded: "✓ Added",
+      upsellGone:
+        "The added offer is no longer available and was removed. Check the total and confirm again.",
       applyPromo: "Apply",
       promoApplied: "Promo code applied",
       promoInvalid: "Invalid promo code",
@@ -421,6 +427,47 @@
     var lastFormattedTotal = null;
     var orderCompleted = false;
 
+    // A sold-out or removed upsell must not stay in the form (and in the
+    // total): check its stock with the storefront's product data. The server
+    // refuses an order with an upsell it can't add ("upsell"), which ends here too.
+    var upsellGone = false;
+    var upsellGoneHandlers = [];
+    function markUpsellGone() {
+      upsellGone = true;
+      state.upsellAccepted = false;
+      upsellGoneHandlers.forEach(function (fn) {
+        fn();
+      });
+    }
+    if (upsellCfg && upsellCfg.productHandle && window.fetch) {
+      var routesRoot =
+        (window.Shopify && window.Shopify.routes && window.Shopify.routes.root) ||
+        "/";
+      var wantedVariant = String(upsellCfg.variantId).replace(/\D/g, "");
+      fetch(
+        routesRoot +
+          "products/" +
+          encodeURIComponent(upsellCfg.productHandle) +
+          ".js",
+        { headers: { Accept: "application/json" } },
+      )
+        .then(function (response) {
+          // 404: the product was deleted or is not on the online store
+          if (response.status === 404) return { variants: [] };
+          return response.ok ? response.json() : null;
+        })
+        .then(function (product) {
+          if (!product) return;
+          var match = (product.variants || []).find(function (v) {
+            return String(v.id) === wantedVariant;
+          });
+          if (!match || !match.available) markUpsellGone();
+        })
+        .catch(function () {
+          // offline or blocked: the server still checks when ordering
+        });
+    }
+
     function calcTierPricing(unitCents, qty) {
       var grossCents = unitCents * qty;
       if (!qtyOffers) {
@@ -509,6 +556,7 @@
       var deliveryBox = null;
       var offersBox = null;
       var promoFeedbackNode = null;
+      var upsellNode = null;
       var startedCheckout = false;
 
       function calcPromo(netCents) {
@@ -1127,7 +1175,7 @@
       }
 
       function buildUpsellBlock() {
-        if (!upsellCfg) return null;
+        if (!upsellCfg || upsellGone) return null;
         var upCalc = calcUpsellCents();
         var upBox = el("label", {
           class:
@@ -1211,6 +1259,7 @@
         upBox.appendChild(
           el("div", { class: "cod-upsell-body" }, upBodyChildren),
         );
+        upsellNode = upBox;
         return upBox;
       }
 
@@ -1580,6 +1629,14 @@
       fillCommunes();
       renderDelivery();
 
+      upsellGoneHandlers.push(function () {
+        if (upsellNode && upsellNode.parentNode) {
+          upsellNode.parentNode.removeChild(upsellNode);
+        }
+        upsellNode = null;
+        updateTotal();
+      });
+
       function value(id) {
         if (getters[id]) return getters[id]();
         return fields[id] ? fields[id].value.trim() : "";
@@ -1765,6 +1822,13 @@
             onSuccess(result, payload);
           })
           .catch(function (err) {
+            if (err.message === "upsell") {
+              markUpsellGone();
+              message.textContent = t.upsellGone;
+              submitBtn.disabled = false;
+              updateTotal();
+              return;
+            }
             var known = [
               "phone",
               "blocked",

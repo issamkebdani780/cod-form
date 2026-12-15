@@ -251,6 +251,105 @@ describe("upsell price stays equal to the live Shopify price", () => {
     );
     assert.ok(!calls.some((c) => c.method === "upsert"));
   });
+
+  it("saving also refreshes the product details the storefront needs (handle, titles, image)", async () => {
+    const admin = {
+      graphql: async () => ({
+        json: async () => ({
+          data: {
+            productVariant: {
+              id: "gid://shopify/ProductVariant/77",
+              title: "Red",
+              price: "1890.00",
+              image: null,
+              product: { id: "gid://shopify/Product/7", title: "Socks", handle: "socks", featuredImage: { url: "https://cdn/x.jpg" } },
+            },
+          },
+        }),
+      }),
+    };
+    const { upsell } = await withLiveUpsellPrice(admin, { upsell: { ...savedUpsell, productTitle: "old" } });
+    assert.deepEqual(
+      [upsell.productHandle, upsell.productTitle, upsell.variantTitle, upsell.productId, upsell.imageUrl],
+      ["socks", "Socks", "Red", "gid://shopify/Product/7", "https://cdn/x.jpg"],
+    );
+  });
+
+  it("products/update keeps the stored handle in sync even when the price is unchanged", async () => {
+    overrides.offerSettings = {
+      findUnique: async () => ({
+        quantityOffersJson: "{}",
+        upsellJson: JSON.stringify({ ...savedUpsell, productHandle: "old-handle" }),
+        promoCodesJson: "{}",
+      }),
+    };
+    const updated = await syncUpsellPriceFromProduct("s.myshopify.com", {
+      handle: "new-handle",
+      variants: [{ admin_graphql_api_id: "gid://shopify/ProductVariant/77", price: "1500.00" }],
+    });
+    assert.equal(updated.upsell.productHandle, "new-handle");
+    assert.equal(updated.upsell.originalPrice, 1500);
+  });
+});
+
+describe("createCodOrder: an accepted upsell is never dropped silently", () => {
+  beforeEach(reset);
+
+  const upsellOffers = (upsell) => ({
+    findUnique: async () => ({
+      quantityOffersJson: "{}",
+      promoCodesJson: "{}",
+      upsellJson: JSON.stringify({ variantId: "gid://shopify/ProductVariant/77", originalPrice: 1500, ...upsell }),
+    }),
+  });
+
+  function adminWithUpsell(upsellVariant) {
+    const base = fakeAdmin(() => okOrder);
+    return {
+      created: base.created,
+      graphql: async (query, opts) => {
+        if (query.includes("CodUpsellVariant")) {
+          return { json: async () => ({ data: { productVariant: upsellVariant } }) };
+        }
+        return base.graphql(query, opts);
+      },
+    };
+  }
+
+  it("refuses the order when the upsell variant is sold out", async () => {
+    overrides.offerSettings = upsellOffers({ enabled: true });
+    const admin = adminWithUpsell({ id: "gid://shopify/ProductVariant/77", title: "Default Title", price: "1500.00", availableForSale: false, product: { title: "Socks" } });
+    await assert.rejects(
+      createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true }, ip: null }),
+      (err) => err.code === "upsell",
+    );
+    assert.equal(admin.created.length, 0);
+  });
+
+  it("refuses the order when the upsell product was deleted or the offer turned off", async () => {
+    overrides.offerSettings = upsellOffers({ enabled: true });
+    await assert.rejects(
+      createCodOrder({ admin: adminWithUpsell(null), shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true }, ip: null }),
+      (err) => err.code === "upsell",
+    );
+    overrides.offerSettings = upsellOffers({ enabled: false });
+    await assert.rejects(
+      createCodOrder({ admin: adminWithUpsell(null), shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true }, ip: null }),
+      (err) => err.code === "upsell",
+    );
+  });
+
+  it("adds the upsell line when it is available, and ignores it when not accepted", async () => {
+    overrides.offerSettings = upsellOffers({ enabled: true, discountType: "percent", discountValue: 20 });
+    const live = { id: "gid://shopify/ProductVariant/77", title: "Default Title", price: "1500.00", availableForSale: true, product: { title: "Socks" } };
+    let admin = adminWithUpsell(live);
+    await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true }, ip: null });
+    assert.equal(admin.created[0].lineItems.length, 2);
+    assert.equal(admin.created[0].lineItems[1].priceSet.shopMoney.amount, "1200.00");
+    admin = adminWithUpsell(live);
+    await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, phone: "0550123457" }, ip: null });
+    assert.equal(admin.created[0].lineItems.length, 1);
+  });
 });
 
 describe("listOrders: delivery status filter", () => {

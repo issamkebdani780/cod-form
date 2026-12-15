@@ -95,24 +95,33 @@ export async function publishConfig(admin, config) {
   return setMetafields(admin, [{ key: "config", value: JSON.stringify(config) }]);
 }
 
-// The form config the storefront uses right now (the raw metafield value), or
-// null when nothing has been published yet.
-export async function readPublishedConfig(admin) {
+// What the storefront uses right now for one of our keys (the raw metafield
+// value), or null when nothing is published under it.
+async function readPublished(admin, key) {
   const response = await admin.graphql(
     `#graphql
-    query CodPublishedConfig {
+    query CodPublishedValue($key: String!) {
       currentAppInstallation {
-        metafield(namespace: "cod", key: "config") {
+        metafield(namespace: "cod", key: $key) {
           value
         }
       }
     }`,
+    { variables: { key } },
   );
   const json = await response.json();
   if (Array.isArray(json.errors) && json.errors.length > 0) {
     throw new Error(json.errors[0].message || "Shopify GraphQL error");
   }
   return json.data?.currentAppInstallation?.metafield?.value ?? null;
+}
+
+export function readPublishedConfig(admin) {
+  return readPublished(admin, "config");
+}
+
+export function readPublishedOffers(admin) {
+  return readPublished(admin, "offers");
 }
 
 // shipping: { mode, labels, rates }   locations: [{ code, name, communes, desk }]

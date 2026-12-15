@@ -352,7 +352,13 @@ async function createCodOrderUnlocked({
   let upsellDiscount = 0;
   let upsellNet = 0;
 
-  if (input.upsellAccepted === true && offers.upsell.enabled && offers.upsell.variantId) {
+  // The customer ticked the upsell and saw it in the total: if it can't be
+  // added (sold out, removed, offer turned off) the order is refused so the form
+  // can drop the upsell and show the real total, never shipped without it.
+  if (input.upsellAccepted === true) {
+    if (!offers.upsell.enabled || !offers.upsell.variantId) {
+      throw new OrderError("upsell");
+    }
     const upsellGid = offers.upsell.variantId.startsWith("gid://")
       ? offers.upsell.variantId
       : toGid("ProductVariant", offers.upsell.variantId);
@@ -373,28 +379,28 @@ async function createCodOrderUnlocked({
     );
     const upJson = await upResp.json();
     const upVar = upJson.data?.productVariant;
-    if (upVar && upVar.availableForSale) {
-      const upPricing = computeUpsellPrice({
-        originalPrice: Number(upVar.price) || offers.upsell.originalPrice,
-        discountType: offers.upsell.discountType,
-        discountValue: offers.upsell.discountValue,
-      });
-      upsellDiscount = upPricing.discount;
-      upsellNet = upPricing.finalPrice;
-      const upVarLabel =
-        upVar.title && upVar.title !== "Default Title" ? ` (${upVar.title})` : "";
-      upsellTitle = clean(`${upVar.product?.title || offers.upsell.productTitle}${upVarLabel}`, 180);
-      upsellLineItem = {
-        variantId: upVar.id,
-        quantity: 1,
-        priceSet: {
-          shopMoney: {
-            amount: upPricing.finalPrice.toFixed(2),
-            currencyCode,
-          },
+    if (!upVar || !upVar.availableForSale) throw new OrderError("upsell");
+
+    const upPricing = computeUpsellPrice({
+      originalPrice: Number(upVar.price) || offers.upsell.originalPrice,
+      discountType: offers.upsell.discountType,
+      discountValue: offers.upsell.discountValue,
+    });
+    upsellDiscount = upPricing.discount;
+    upsellNet = upPricing.finalPrice;
+    const upVarLabel =
+      upVar.title && upVar.title !== "Default Title" ? ` (${upVar.title})` : "";
+    upsellTitle = clean(`${upVar.product?.title || offers.upsell.productTitle}${upVarLabel}`, 180);
+    upsellLineItem = {
+      variantId: upVar.id,
+      quantity: 1,
+      priceSet: {
+        shopMoney: {
+          amount: upPricing.finalPrice.toFixed(2),
+          currencyCode,
         },
-      };
-    }
+      },
+    };
   }
 
   const promoResult = evaluatePromoCode({

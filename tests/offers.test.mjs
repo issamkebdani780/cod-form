@@ -10,11 +10,74 @@ import {
   evaluatePromoCode,
   moveOfferBlock,
   normalizePromoCode,
+  offersProblem,
   resetOfferPositions,
   sanitizeOfferOrder,
   sanitizeOfferPosition,
 } from "../app/lib/offers.js";
-import { normalizeOffers, toPublicOffers } from "../app/models/offers.server.js";
+import {
+  normalizeOffers,
+  offersPublishStatus,
+  toPublicOffers,
+} from "../app/models/offers.server.js";
+
+describe("Smart Offers — save validation (offersProblem)", () => {
+  const withTiers = (quantities) => ({
+    quantityOffers: { enabled: true, tiers: quantities.map((quantity, i) => ({ id: `t${i}`, quantity })) },
+    upsell: { enabled: false },
+  });
+
+  it("accepts distinct tier quantities", () => {
+    assert.equal(offersProblem(withTiers([1, 2, 3])), "");
+    assert.equal(offersProblem({}), "");
+  });
+
+  it("refuses two tiers with the same quantity, counted the way they are saved", () => {
+    assert.match(offersProblem(withTiers([1, 2, 2])), /same quantity \(2\)/);
+    assert.match(offersProblem(withTiers(["3", 3])), /same quantity \(3\)/);
+    // both clamp to 50 when saved
+    assert.match(offersProblem(withTiers([60, 50])), /same quantity \(50\)/);
+  });
+
+  it("refuses an enabled upsell without a product", () => {
+    assert.match(offersProblem({ upsell: { enabled: true, variantId: "" } }), /Choose an upsell product/);
+    assert.equal(offersProblem({ upsell: { enabled: false, variantId: "" } }), "");
+  });
+});
+
+describe("Smart Offers — publish status", () => {
+  const saved = normalizeOffers({
+    quantityOffersJson: JSON.stringify({ ...DEFAULT_QUANTITY_OFFERS, enabled: true }),
+    upsellJson: "{}",
+    promoCodesJson: "{}",
+  });
+
+  it("is live when the storefront has the same public offers (any key order)", () => {
+    const value = JSON.stringify(toPublicOffers(saved));
+    assert.equal(offersPublishStatus(saved, value), "live");
+    const reordered = Object.fromEntries(Object.entries(JSON.parse(value)).reverse());
+    assert.equal(offersPublishStatus(saved, JSON.stringify(reordered)), "live");
+  });
+
+  it("is stale when the storefront has nothing, other offers, or junk", () => {
+    assert.equal(offersPublishStatus(saved, null), "stale");
+    assert.equal(offersPublishStatus(saved, "{bad"), "stale");
+    const other = normalizeOffers({ quantityOffersJson: JSON.stringify({ ...DEFAULT_QUANTITY_OFFERS, enabled: true, heading: "x" }) });
+    assert.equal(offersPublishStatus(saved, JSON.stringify(toPublicOffers(other))), "stale");
+  });
+
+  it("nothing enabled and nothing published is live; nothing enabled but something published is stale", () => {
+    const off = normalizeOffers(null);
+    assert.equal(offersPublishStatus(off, null), "live");
+    assert.equal(offersPublishStatus(off, JSON.stringify(toPublicOffers(saved))), "stale");
+  });
+
+  it("keeps the upsell product handle (used by the storefront stock check)", () => {
+    const o = normalizeOffers({ upsellJson: JSON.stringify({ enabled: true, variantId: "gid://shopify/ProductVariant/1", productHandle: "socks" }) });
+    assert.equal(o.upsell.productHandle, "socks");
+    assert.equal(toPublicOffers(o).upsell.productHandle, "socks");
+  });
+});
 
 describe("Smart Offers — Quantity Breaks", () => {
   const enabledOffers = { ...DEFAULT_QUANTITY_OFFERS, enabled: true };

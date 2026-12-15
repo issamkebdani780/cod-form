@@ -141,6 +141,31 @@ export const DEFAULT_PROMOS = {
   codes: [],
 };
 
+// the quantity a tier is saved with (normalizeOffers clamps it the same way)
+export function tierQuantity(raw) {
+  return Math.min(50, Math.max(1, parseInt(raw, 10) || 1));
+}
+
+// Settings that can't be saved as they are. Checked by the offers page before
+// saving and again by the save action. Returns a message, or "".
+export function offersProblem(offers) {
+  const tiers = Array.isArray(offers?.quantityOffers?.tiers)
+    ? offers.quantityOffers.tiers
+    : [];
+  const seen = new Set();
+  for (const tier of tiers) {
+    const qty = tierQuantity(tier?.quantity);
+    if (seen.has(qty)) {
+      return `Two bundle tiers have the same quantity (${qty}). Give each tier a different quantity.`;
+    }
+    seen.add(qty);
+  }
+  if (offers?.upsell?.enabled && !offers?.upsell?.variantId) {
+    return "Choose an upsell product from your store before enabling 1-Click Upsell.";
+  }
+  return "";
+}
+
 export function normalizePromoCode(raw) {
   return String(raw || "")
     .trim()

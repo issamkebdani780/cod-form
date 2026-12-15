@@ -1,16 +1,17 @@
 /* eslint-disable react/prop-types */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import {
   getOfferSettings,
+  offersPublishStatus,
   saveOfferSettings,
   toPublicOffers,
   withLiveUpsellPrice,
 } from "../models/offers.server";
-import { publishOffers } from "../models/publish.server";
+import { publishOffers, readPublishedOffers } from "../models/publish.server";
 import {
   ensureDefaultTemplate,
   normalizeConfig,
@@ -21,6 +22,7 @@ import {
   buildFormLayoutItems,
   moveOfferBlock,
   normalizePromoCode,
+  offersProblem,
   resetOfferPositions,
 } from "../lib/offers";
 import { LiveFormPreview } from "../components/builder/LiveFormPreview";
@@ -74,58 +76,28 @@ function fieldDisplayLabel(field) {
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
-  const [offers, templateRow, catalogResp] = await Promise.all([
+  const [offers, templateRow, shopResp, published] = await Promise.all([
     getOfferSettings(session.shop),
     ensureDefaultTemplate(session.shop),
     admin.graphql(
       `#graphql
-      query CodOfferCatalog {
+      query CodOfferShop {
         shop {
           currencyCode
         }
-        products(first: 50, sortKey: UPDATED_AT, reverse: true) {
-          nodes {
-            id
-            title
-            featuredImage {
-              url(transform: { maxWidth: 160 })
-            }
-            variants(first: 10) {
-              nodes {
-                id
-                title
-                price
-                availableForSale
-              }
-            }
-          }
-        }
       }`,
     ),
+    // undefined: Shopify could not be read
+    readPublishedOffers(admin).catch(() => undefined),
   ]);
 
   const templateConfig = normalizeConfig(JSON.parse(templateRow.config));
-
-  const json = await catalogResp.json();
+  const json = await shopResp.json();
   const currencyCode = json.data?.shop?.currencyCode || "DZD";
-  const products = (json.data?.products?.nodes || []).flatMap((p) =>
-    (p.variants?.nodes || [])
-      .filter((v) => v.availableForSale)
-      .map((v) => ({
-        productId: p.id,
-        variantId: v.id,
-        productTitle: p.title,
-        variantTitle: v.title === "Default Title" ? "" : v.title,
-        label:
-          v.title === "Default Title"
-            ? `${p.title} (${Number(v.price)} ${currencyCode})`
-            : `${p.title} — ${v.title} (${Number(v.price)} ${currencyCode})`,
-        price: Math.round(Number(v.price) || 0),
-        imageUrl: p.featuredImage?.url || "",
-      })),
-  );
+  const publishStatus =
+    published === undefined ? "unknown" : offersPublishStatus(offers, published);
 
-  return { offers, products, currencyCode, templateConfig };
+  return { offers, currencyCode, templateConfig, publishStatus };
 };
 
 export const action = async ({ request }) => {
@@ -137,28 +109,27 @@ export const action = async ({ request }) => {
   } catch {
     return { ok: false, error: "Invalid offers payload." };
   }
-
-  if (payload?.upsell?.enabled && !payload?.upsell?.variantId) {
-    return {
-      ok: false,
-      error: "Choose an upsell product from your store before enabling 1-Click Upsell.",
-    };
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false, error: "Invalid offers payload." };
   }
+
+  const problem = offersProblem(payload);
+  if (problem) return { ok: false, error: problem };
 
   try {
     payload = await withLiveUpsellPrice(admin, payload);
   } catch (error) {
-    console.error("Reading the upsell price failed:", error);
+    console.error("Reading the upsell product failed:", error);
   }
   const saved = await saveOfferSettings(session.shop, payload);
   try {
     await publishOffers(admin, toPublicOffers(saved));
   } catch (error) {
     console.error("Publishing offers failed:", error);
+    // the page reloads as "stale" and offers Save & Publish again
     return {
-      ok: true,
-      saved,
-      warning: `Saved, but publishing to storefront failed: ${error.message}`,
+      ok: false,
+      error: `Saved, but publishing to the storefront failed: ${error.message}`,
     };
   }
   return {
@@ -171,9 +142,9 @@ export const action = async ({ request }) => {
 export default function OffersPage() {
   const {
     offers: initialOffers,
-    products,
     currencyCode,
     templateConfig,
+    publishStatus,
   } = useLoaderData();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
@@ -183,6 +154,8 @@ export default function OffersPage() {
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
     JSON.stringify(initialOffers),
   );
+  // the offers sent by the save in progress
+  const pendingSnapshot = useRef(null);
   const [confirmResetPos, setConfirmResetPos] = useState(false);
 
   const formElements = templateConfig?.elements || [];
@@ -200,23 +173,27 @@ export default function OffersPage() {
   const hasDraftPromo = Boolean(normalizePromoCode(newPromo.code));
   const dirty = current !== savedSnapshot || hasDraftPromo;
   const saving = fetcher.state !== "idle";
+  // the storefront doesn't have the saved offers (e.g. a publish failed):
+  // allow Save & Publish even without edits
+  const needsPublish = publishStatus === "stale";
+  const canSave = dirty || needsPublish;
   const saveBarId = "offers-save-bar";
 
   useEffect(() => {
     const data = fetcher.data;
     if (!data) return;
     if (data.ok) {
-      if (data.saved) {
-        setOffers(data.saved);
-        setSavedSnapshot(JSON.stringify(data.saved));
-      } else {
-        setSavedSnapshot(current);
-      }
+      const savedJson = JSON.stringify(data.saved);
+      // take the server's version (live upsell price, cleaned values) unless
+      // the merchant kept editing while it saved: those edits stay, unsaved
+      setOffers((cur) =>
+        JSON.stringify(cur) === pendingSnapshot.current ? data.saved : cur,
+      );
+      setSavedSnapshot(savedJson);
       shopify.toast.show(data.message || "Offers saved");
     } else if (data.error) {
       shopify.toast.show(data.error, { isError: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data, shopify]);
 
   useEffect(() => {
@@ -227,6 +204,7 @@ export default function OffersPage() {
   }, [dirty, shopify]);
 
   const save = () => {
+    if (saving) return;
     let payloadToSave = offers;
     // If the merchant typed a promo code and hit Save directly without pressing
     // "Add code", include it automatically so it is never lost.
@@ -255,9 +233,17 @@ export default function OffersPage() {
           ],
         },
       };
+    }
+    const problem = offersProblem(payloadToSave);
+    if (problem) {
+      shopify.toast.show(problem, { isError: true });
+      return;
+    }
+    if (payloadToSave !== offers) {
       setOffers(payloadToSave);
       setNewPromo({ code: "", type: "percent", value: "10", minSubtotal: "0" });
     }
+    pendingSnapshot.current = JSON.stringify(payloadToSave);
     fetcher.submit(
       { payload: JSON.stringify(payloadToSave) },
       { method: "POST" },
@@ -319,6 +305,50 @@ export default function OffersPage() {
   const setUpsell = (patch) =>
     setOffers((o) => ({ ...o, upsell: { ...o.upsell, ...patch } }));
 
+  // Shopify's product picker: any product of the store, any variant.
+  // Price, title, handle and image are re-read from Shopify when saving.
+  const pickUpsell = async () => {
+    let selection;
+    try {
+      selection = await shopify.resourcePicker({
+        type: "product",
+        action: "select",
+        multiple: false,
+        filter: { variants: true, draft: false, archived: false },
+        selectionIds: offers.upsell.productId
+          ? [
+              {
+                id: offers.upsell.productId,
+                ...(offers.upsell.variantId
+                  ? { variants: [{ id: offers.upsell.variantId }] }
+                  : {}),
+              },
+            ]
+          : [],
+      });
+    } catch (error) {
+      shopify.toast.show(`Could not open the product picker: ${error.message}`, {
+        isError: true,
+      });
+      return;
+    }
+    if (!selection) return; // cancelled
+    const product = selection[0];
+    const variant = product?.variants?.[0];
+    if (!product?.id || !variant?.id) return;
+    setUpsell({
+      productId: product.id,
+      variantId: variant.id,
+      productHandle: product.handle || "",
+      productTitle: product.title || "",
+      variantTitle:
+        variant.title && variant.title !== "Default Title" ? variant.title : "",
+      imageUrl:
+        variant.image?.originalSrc || product.images?.[0]?.originalSrc || "",
+      originalPrice: Number(variant.price) || 0,
+    });
+  };
+
   const setPromos = (patch) =>
     setOffers((o) => ({ ...o, promos: { ...o.promos, ...patch } }));
 
@@ -369,30 +399,43 @@ export default function OffersPage() {
   return (
     <s-page heading="Smart Offers & Upsells" inlineSize="large">
       <ui-save-bar id={saveBarId}>
-        <button variant="primary" onClick={save}>
+        <button
+          variant="primary"
+          loading={saving ? "" : undefined}
+          disabled={saving || undefined}
+          onClick={save}
+        >
           Save &amp; Publish
         </button>
-        <button onClick={discard}>Discard</button>
+        <button disabled={saving || undefined} onClick={discard}>
+          Discard
+        </button>
       </ui-save-bar>
 
       <s-button
         slot="primary-action"
         variant="primary"
         loading={saving || undefined}
-        disabled={saving || !dirty || undefined}
+        disabled={saving || !canSave || undefined}
         onClick={save}
       >
         Save &amp; Publish
       </s-button>
 
+      {needsPublish && (
+        <s-section>
+          <s-banner
+            tone="warning"
+            heading="Your storefront shows older offers"
+          >
+            The last publish didn&apos;t reach your storefront. Press Save
+            &amp; Publish to update it.
+          </s-banner>
+        </s-section>
+      )}
       {fetcher.data && !fetcher.data.ok && fetcher.data.error && (
         <s-section>
           <s-banner tone="critical">{fetcher.data.error}</s-banner>
-        </s-section>
-      )}
-      {fetcher.data?.warning && (
-        <s-section>
-          <s-banner tone="warning">{fetcher.data.warning}</s-banner>
         </s-section>
       )}
 
@@ -620,39 +663,79 @@ export default function OffersPage() {
                   onChange={(checked) => setUpsell({ enabled: checked })}
                 />
 
-                {products.length === 0 ? (
-                  <s-banner tone="warning">
-                    No active in-stock products found in your Shopify catalog.
-                    Add a product in Shopify first to use it as an upsell.
-                  </s-banner>
-                ) : (
-                  <PSelect
-                    label="Upsell product / variant"
-                    value={offers.upsell.variantId}
-                    onChange={(val) => {
-                      const picked = products.find((p) => p.variantId === val);
-                      if (!picked) {
-                        setUpsell({ variantId: "", productId: "" });
-                        return;
-                      }
-                      setUpsell({
-                        productId: picked.productId,
-                        variantId: picked.variantId,
-                        productTitle: picked.productTitle,
-                        variantTitle: picked.variantTitle,
-                        imageUrl: picked.imageUrl,
-                        originalPrice: picked.price,
-                      });
-                    }}
+                <s-box
+                  padding="small"
+                  border="base"
+                  borderRadius="base"
+                  background="subdued"
+                >
+                  <s-stack
+                    direction="inline"
+                    alignItems="center"
+                    justifyContent="space-between"
+                    gap="small"
                   >
-                    <s-option value="">Choose a product from your store</s-option>
-                    {products.map((p) => (
-                      <s-option key={p.variantId} value={p.variantId}>
-                        {p.label}
-                      </s-option>
-                    ))}
-                  </PSelect>
-                )}
+                    <s-stack direction="inline" alignItems="center" gap="small">
+                      {offers.upsell.variantId && offers.upsell.imageUrl && (
+                        <img
+                          src={offers.upsell.imageUrl}
+                          alt={offers.upsell.productTitle}
+                          style={{
+                            width: 44,
+                            height: 44,
+                            objectFit: "cover",
+                            borderRadius: 8,
+                            border: "1px solid #e3e3e3",
+                          }}
+                        />
+                      )}
+                      <s-stack direction="block" gap="small-500">
+                        <s-text fontWeight="semibold">
+                          {offers.upsell.variantId
+                            ? offers.upsell.productTitle || "Selected product"
+                            : "No upsell product chosen"}
+                        </s-text>
+                        {offers.upsell.variantId && (
+                          <s-text color="subdued">
+                            {[
+                              offers.upsell.variantTitle,
+                              `${offers.upsell.originalPrice} ${currencyCode}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </s-text>
+                        )}
+                      </s-stack>
+                    </s-stack>
+                    <s-stack direction="inline" gap="small-200">
+                      <s-button variant="secondary" onClick={pickUpsell}>
+                        {offers.upsell.variantId
+                          ? "Change product"
+                          : "Choose product"}
+                      </s-button>
+                      {offers.upsell.variantId && (
+                        <s-button
+                          variant="tertiary"
+                          tone="critical"
+                          onClick={() =>
+                            setUpsell({
+                              enabled: false,
+                              productId: "",
+                              variantId: "",
+                              productHandle: "",
+                              productTitle: "",
+                              variantTitle: "",
+                              imageUrl: "",
+                              originalPrice: 0,
+                            })
+                          }
+                        >
+                          Remove
+                        </s-button>
+                      )}
+                    </s-stack>
+                  </s-stack>
+                </s-box>
 
                 <s-grid
                   gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 200px), 1fr))"

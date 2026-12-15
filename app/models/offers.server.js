@@ -7,7 +7,9 @@ import {
   normalizePromoCode,
   sanitizeOfferOrder,
   sanitizeOfferPosition,
+  tierQuantity,
 } from "../lib/offers";
+import { stableStringify } from "../lib/stableJson";
 
 function safeParse(raw, fallback) {
   try {
@@ -26,7 +28,7 @@ function cleanTiers(rawTiers) {
   const list = [];
   for (let i = 0; i < rawTiers.length && list.length < 5; i++) {
     const t = rawTiers[i] || {};
-    const quantity = Math.min(50, Math.max(1, parseInt(t.quantity, 10) || 1));
+    const quantity = tierQuantity(t.quantity);
     if (seen.has(quantity)) continue;
     seen.add(quantity);
     list.push({
@@ -109,6 +111,8 @@ export function normalizeOffers(row) {
     ),
     productId: String(uRaw.productId || "").slice(0, 80),
     variantId: String(uRaw.variantId || "").slice(0, 80),
+    // the storefront checks stock with /products/<handle>.js
+    productHandle: String(uRaw.productHandle || "").slice(0, 255),
     productTitle: String(uRaw.productTitle || "").slice(0, 140),
     variantTitle: String(uRaw.variantTitle || "").slice(0, 100),
     imageUrl: String(uRaw.imageUrl || "").slice(0, 500),
@@ -174,9 +178,10 @@ function sameVariant(a, b) {
 }
 
 /**
- * Reads the upsell variant's live price from Shopify, so the price shown in the
- * form is the one the order will charge (createCodOrder uses the live price).
- * Returns the payload with upsell.originalPrice updated.
+ * Reads the upsell variant from Shopify: its live price (the price the order
+ * charges, see createCodOrder) and the product details shown in the form,
+ * including the handle the storefront uses to check stock.
+ * Returns the payload with those upsell fields updated.
  */
 export async function withLiveUpsellPrice(admin, payload) {
   const variantId = payload?.upsell?.variantId;
@@ -188,17 +193,47 @@ export async function withLiveUpsellPrice(admin, payload) {
     `#graphql
     query CodUpsellPrice($id: ID!) {
       productVariant(id: $id) {
+        id
+        title
         price
+        image {
+          url(transform: { maxWidth: 160 })
+        }
+        product {
+          id
+          title
+          handle
+          featuredImage {
+            url(transform: { maxWidth: 160 })
+          }
+        }
       }
     }`,
     { variables: { id: gid } },
   );
   const json = await response.json();
-  const price = json.data?.productVariant?.price;
-  if (price === undefined || price === null) return payload;
+  const variant = json.data?.productVariant;
+  if (!variant || variant.price === undefined || variant.price === null) {
+    return payload;
+  }
+  const product = variant.product || {};
   return {
     ...payload,
-    upsell: { ...payload.upsell, originalPrice: Number(price) || 0 },
+    upsell: {
+      ...payload.upsell,
+      variantId: variant.id || gid,
+      originalPrice: Number(variant.price) || 0,
+      ...(product.id ? { productId: product.id } : {}),
+      ...(product.handle ? { productHandle: product.handle } : {}),
+      ...(product.title ? { productTitle: product.title } : {}),
+      variantTitle:
+        variant.title && variant.title !== "Default Title" ? variant.title : "",
+      imageUrl:
+        variant.image?.url ||
+        product.featuredImage?.url ||
+        payload.upsell.imageUrl ||
+        "",
+    },
   };
 }
 
@@ -218,13 +253,34 @@ export async function syncUpsellPriceFromProduct(shop, product) {
   if (!variant) return null;
 
   const price = Number(variant.price);
-  if (!Number.isFinite(price) || price === offers.upsell.originalPrice) {
-    return null;
-  }
+  const handle = String(product.handle || "") || offers.upsell.productHandle;
+  const priceChanged =
+    Number.isFinite(price) && price !== offers.upsell.originalPrice;
+  if (!priceChanged && handle === offers.upsell.productHandle) return null;
   return saveOfferSettings(shop, {
     ...offers,
-    upsell: { ...offers.upsell, originalPrice: price },
+    upsell: {
+      ...offers.upsell,
+      originalPrice: priceChanged ? price : offers.upsell.originalPrice,
+      productHandle: handle,
+    },
   });
+}
+
+// Compares saved offers with what the storefront uses (the raw "offers"
+// metafield value, null when absent): "live" or "stale".
+export function offersPublishStatus(offers, publishedValue) {
+  const expected = toPublicOffers(offers);
+  if (!publishedValue) return expected ? "stale" : "live";
+  let published;
+  try {
+    published = JSON.parse(publishedValue);
+  } catch {
+    return "stale";
+  }
+  return expected && stableStringify(expected) === stableStringify(published)
+    ? "live"
+    : "stale";
 }
 
 // Public projection published to app.metafields.cod.offers
