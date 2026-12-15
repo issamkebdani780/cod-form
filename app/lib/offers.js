@@ -115,6 +115,9 @@ export const FR_QUANTITY_OFFERS = {
   ],
 };
 
+// most variants an upsell offers (sizes, colors…)
+export const MAX_UPSELL_VARIANTS = 50;
+
 export const DEFAULT_UPSELL = {
   enabled: false,
   position: DEFAULT_OFFER_POSITIONS.upsell.position,
@@ -124,6 +127,7 @@ export const DEFAULT_UPSELL = {
   description: "أضف هذا المنتج لطلبك الآن بخصم خاص بدون مصاريف توصيل إضافية!",
   productId: "",
   variantId: "",
+  variants: [], // [{ id, title, price, imageUrl }], the first is the default
   productTitle: "",
   variantTitle: "",
   imageUrl: "",

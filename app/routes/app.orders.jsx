@@ -376,6 +376,10 @@ export const action = async ({ request }) => {
         variantTitle: String(form.get("variantTitle") || ""),
         quantity: String(form.get("quantity") || ""),
         originalQuantity: String(form.get("originalQuantity") || ""),
+        upsellVariantId: String(form.get("upsellVariantId") || ""),
+        originalUpsellVariantId: String(form.get("originalUpsellVariantId") || ""),
+        upsellProductTitle: String(form.get("upsellProductTitle") || ""),
+        upsellVariantTitle: String(form.get("upsellVariantTitle") || ""),
         // the total to collect typed by the merchant ("" = keep the prices)
         total: String(form.get("total") || ""),
       },

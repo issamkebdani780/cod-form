@@ -23,6 +23,8 @@
       upsellAdded: "✓ تمت الإضافة",
       upsellGone:
         "العرض الإضافي لم يعد متوفراً وتمت إزالته. راجع المجموع ثم أكد الطلب مرة أخرى",
+      upsellOptionGone:
+        "هذا الخيار من العرض الإضافي نفد. اختر خياراً آخر أو أكد الطلب بدونه",
       applyPromo: "تطبيق",
       promoApplied: "تم تطبيق كود التخفيض بنجاح",
       promoInvalid: "كود التخفيض غير صالح",
@@ -57,6 +59,8 @@
       upsellAdded: "✓ Ajouté",
       upsellGone:
         "L'offre ajoutée n'est plus disponible et a été retirée. Vérifiez le total puis confirmez à nouveau.",
+      upsellOptionGone:
+        "Cette option de l'offre n'est plus disponible. Choisissez-en une autre ou confirmez sans elle.",
       applyPromo: "Appliquer",
       promoApplied: "Code promo appliqué",
       promoInvalid: "Code promo invalide",
@@ -91,6 +95,8 @@
       upsellAdded: "✓ Added",
       upsellGone:
         "The added offer is no longer available and was removed. Check the total and confirm again.",
+      upsellOptionGone:
+        "This option of the special offer is sold out. Choose another one, or confirm without it.",
       applyPromo: "Apply",
       promoApplied: "Promo code applied",
       promoInvalid: "Invalid promo code",
@@ -344,6 +350,30 @@
     var upsellCfg = offers.upsell && offers.upsell.enabled && offers.upsell.variantId
       ? offers.upsell
       : null;
+    // the upsell variants the customer chooses among (sizes, colors…); offers
+    // published before variants were a list have only variantId
+    var upsellChoices = !upsellCfg
+      ? []
+      : (Array.isArray(upsellCfg.variants) && upsellCfg.variants.length
+          ? upsellCfg.variants
+          : [
+              {
+                id: upsellCfg.variantId,
+                title: upsellCfg.variantTitle || "",
+                price: upsellCfg.originalPrice,
+                imageUrl: "",
+              },
+            ]
+        ).map(function (v) {
+          return {
+            id: String(v.id),
+            digits: String(v.id).replace(/\D/g, ""),
+            title: v.title || "",
+            price: Number(v.price) || 0,
+            imageUrl: v.imageUrl || "",
+            soldOut: false,
+          };
+        });
     // codes are checked by the app (/apps/cod/promo), never listed in the page
     var promosCfg = offers.promos && offers.promos.enabled ? offers.promos : null;
     var rates = shipping && shipping.rates ? shipping.rates : {};
@@ -418,6 +448,7 @@
       deliveryType: globalDesk && !globalHome ? "desk" : "home",
       options: optionsUsable ? variantOptions(firstVariant).slice() : [],
       upsellAccepted: Boolean(upsellCfg && upsellCfg.preselected),
+      upsellVariantId: upsellChoices.length ? upsellChoices[0].id : "",
       promoCode: "",
       promoApplied: null,
     };
@@ -428,10 +459,12 @@
     var orderCompleted = false;
 
     // A sold-out or removed upsell must not stay in the form (and in the
-    // total): check its stock with the storefront's product data. The server
+    // total): check its stock with the storefront's product data. A sold-out
+    // variant can't be chosen; with none left the upsell is removed. The server
     // refuses an order with an upsell it can't add ("upsell"), which ends here too.
     var upsellGone = false;
     var upsellGoneHandlers = [];
+    var upsellChoiceHandlers = [];
     function markUpsellGone() {
       upsellGone = true;
       state.upsellAccepted = false;
@@ -439,11 +472,33 @@
         fn();
       });
     }
+    function chosenUpsell() {
+      return (
+        upsellChoices.find(function (c) {
+          return c.id === state.upsellVariantId;
+        }) || upsellChoices[0]
+      );
+    }
+    // after a stock change: keeps a variant that can still be bought chosen.
+    // Returns false when none is left (the upsell is then removed).
+    function refreshUpsellChoices() {
+      var available = upsellChoices.filter(function (c) {
+        return !c.soldOut;
+      });
+      if (!available.length) {
+        markUpsellGone();
+        return false;
+      }
+      if (chosenUpsell().soldOut) state.upsellVariantId = available[0].id;
+      upsellChoiceHandlers.forEach(function (fn) {
+        fn();
+      });
+      return true;
+    }
     if (upsellCfg && upsellCfg.productHandle && window.fetch) {
       var routesRoot =
         (window.Shopify && window.Shopify.routes && window.Shopify.routes.root) ||
         "/";
-      var wantedVariant = String(upsellCfg.variantId).replace(/\D/g, "");
       fetch(
         routesRoot +
           "products/" +
@@ -457,11 +512,14 @@
           return response.ok ? response.json() : null;
         })
         .then(function (product) {
-          if (!product) return;
-          var match = (product.variants || []).find(function (v) {
-            return String(v.id) === wantedVariant;
+          if (!product || upsellGone) return;
+          upsellChoices.forEach(function (choice) {
+            var match = (product.variants || []).find(function (v) {
+              return String(v.id) === choice.digits;
+            });
+            if (!match || !match.available) choice.soldOut = true;
           });
-          if (!match || !match.available) markUpsellGone();
+          refreshUpsellChoices();
         })
         .catch(function () {
           // offline or blocked: the server still checks when ordering
@@ -500,7 +558,7 @@
 
     function calcUpsellCents() {
       if (!upsellCfg) return { original: 0, discount: 0, final: 0 };
-      var origCents = Math.round((Number(upsellCfg.originalPrice) || 0) * 100);
+      var origCents = Math.round((Number(chosenUpsell().price) || 0) * 100);
       var val = Math.max(0, Number(upsellCfg.discountValue) || 0);
       var discCents =
         upsellCfg.discountType === "fixed"
@@ -546,6 +604,7 @@
       var subtotalValue = el("span");
       var upsellRow = null;
       var upsellValue = el("span");
+      var upsellLabel = el("span", { text: t.upsellLine });
       var discountRow = null;
       var discountValue = el("span");
       var shippingValue = el("span");
@@ -670,6 +729,10 @@
         if (upsellRow) {
           upsellRow.style.display = state.upsellAccepted && up.final > 0 ? "flex" : "none";
           upsellValue.textContent = "+" + formatMoney(up.final, currency);
+          upsellLabel.textContent =
+            upsellChoices.length > 1 && chosenUpsell().title
+              ? t.upsellLine + " · " + chosenUpsell().title
+              : t.upsellLine;
         }
         if (discountRow) {
           discountRow.style.display = totalDiscountCents > 0 ? "flex" : "none";
@@ -1176,27 +1239,26 @@
 
       function buildUpsellBlock() {
         if (!upsellCfg || upsellGone) return null;
-        var upCalc = calcUpsellCents();
         var upBox = el("label", {
           class:
             "cod-upsell-card" + (state.upsellAccepted ? " is-selected" : ""),
         });
-        var upPill = el("span", {
-          class: "cod-upsell-pill",
-          text: state.upsellAccepted ? t.upsellAdded : t.upsellAdd,
-        });
+        var upPill = el("span", { class: "cod-upsell-pill" });
         var upCheck = el("input", {
           type: "checkbox",
           checked: state.upsellAccepted ? "checked" : false,
           onchange: function () {
-            state.upsellAccepted = upCheck.checked;
-            upBox.classList.toggle("is-selected", state.upsellAccepted);
-            upPill.textContent = state.upsellAccepted
-              ? t.upsellAdded
-              : t.upsellAdd;
-            updateTotal();
+            setAccepted(upCheck.checked);
           },
         });
+        function setAccepted(accepted) {
+          state.upsellAccepted = accepted;
+          upCheck.checked = accepted;
+          upBox.classList.toggle("is-selected", accepted);
+          upPill.textContent = accepted ? t.upsellAdded : t.upsellAdd;
+          updateTotal();
+        }
+        upPill.textContent = state.upsellAccepted ? t.upsellAdded : t.upsellAdd;
         var upHeadChildren = [
           el("span", { class: "cod-upsell-check" }, [
             upCheck,
@@ -1209,15 +1271,38 @@
           );
         }
         var upBodyChildren = [];
-        if (upsellCfg.imageUrl) {
-          upBodyChildren.push(
-            el("img", {
-              class: "cod-upsell-thumb",
-              src: upsellCfg.imageUrl,
-              alt: upsellCfg.productTitle || "",
-              loading: "lazy",
-            }),
-          );
+        var upThumb = null;
+        if (upsellCfg.imageUrl || chosenUpsell().imageUrl) {
+          upThumb = el("img", {
+            class: "cod-upsell-thumb",
+            src: chosenUpsell().imageUrl || upsellCfg.imageUrl,
+            alt: upsellCfg.productTitle || "",
+            loading: "lazy",
+          });
+          upBodyChildren.push(upThumb);
+        }
+        // the variants to choose from (sizes, colors…): choosing one adds
+        // the upsell to the order
+        var variantBox = null;
+        var variantPills = [];
+        if (upsellChoices.length > 1) {
+          variantBox = el("div", { class: "cod-variants cod-upsell-variants" });
+          upsellChoices.forEach(function (choice) {
+            var pill = el("button", {
+              type: "button",
+              class: "cod-pill",
+              text: choice.title || "—",
+              onclick: function (event) {
+                event.preventDefault();
+                if (choice.soldOut) return;
+                state.upsellVariantId = choice.id;
+                refreshChoice();
+                setAccepted(true);
+              },
+            });
+            variantPills.push({ choice: choice, pill: pill });
+            variantBox.appendChild(pill);
+          });
         }
         upBodyChildren.push(
           el("div", { class: "cod-upsell-info" }, [
@@ -1231,28 +1316,36 @@
                   text: upsellCfg.description,
                 })
               : null,
+            variantBox,
           ]),
         );
-        var upSideChildren = [
-          el("div", {
-            class: "cod-upsell-price",
-            dir: "ltr",
-            text: "+ " + formatMoney(upCalc.final, currency),
-          }),
-        ];
-        if (upCalc.discount > 0) {
-          upSideChildren.push(
-            el("div", {
-              class: "cod-strike",
-              dir: "ltr",
-              text: formatMoney(upCalc.original, currency),
-            }),
-          );
-        }
-        upSideChildren.push(upPill);
+        var upPrice = el("div", { class: "cod-upsell-price", dir: "ltr" });
+        var upStrike = el("div", { class: "cod-strike", dir: "ltr" });
         upBodyChildren.push(
-          el("div", { class: "cod-upsell-side" }, upSideChildren),
+          el("div", { class: "cod-upsell-side" }, [upPrice, upStrike, upPill]),
         );
+        // price, image and pills of the chosen variant
+        function refreshChoice() {
+          var upCalc = calcUpsellCents();
+          upPrice.textContent = "+ " + formatMoney(upCalc.final, currency);
+          upStrike.textContent =
+            upCalc.discount > 0 ? formatMoney(upCalc.original, currency) : "";
+          upStrike.style.display = upCalc.discount > 0 ? "" : "none";
+          var chosen = chosenUpsell();
+          if (upThumb) upThumb.src = chosen.imageUrl || upsellCfg.imageUrl || upThumb.src;
+          variantPills.forEach(function (item) {
+            item.pill.classList.toggle("is-active", item.choice.id === chosen.id);
+            item.pill.disabled = item.choice.soldOut;
+          });
+        }
+        refreshChoice();
+        upsellChoiceHandlers.push(function () {
+          refreshChoice();
+          upCheck.checked = state.upsellAccepted;
+          upBox.classList.toggle("is-selected", state.upsellAccepted);
+          upPill.textContent = state.upsellAccepted ? t.upsellAdded : t.upsellAdd;
+          updateTotal();
+        });
         upBox.appendChild(
           el("div", { class: "cod-upsell-head" }, upHeadChildren),
         );
@@ -1570,7 +1663,7 @@
           ]),
         );
         upsellRow = el("div", { class: "cod-row", style: "display:none" }, [
-          el("span", { text: t.upsellLine }),
+          upsellLabel,
           upsellValue,
         ]);
         summaryBox.appendChild(upsellRow);
@@ -1789,6 +1882,7 @@
           variantId: state.variantId,
           quantity: state.quantity,
           upsellAccepted: state.upsellAccepted,
+          upsellVariantId: state.upsellAccepted ? state.upsellVariantId : "",
           promoCode: state.promoCode || "",
           name: value("name"),
           phone: cleanPhone(value("phone")),
@@ -1823,8 +1917,13 @@
           })
           .catch(function (err) {
             if (err.message === "upsell") {
-              markUpsellGone();
-              message.textContent = t.upsellGone;
+              // the chosen variant sold out: the customer can choose another
+              // one, or the upsell is removed when none is left
+              chosenUpsell().soldOut = true;
+              state.upsellAccepted = false;
+              message.textContent = refreshUpsellChoices()
+                ? t.upsellOptionGone
+                : t.upsellGone;
               submitBtn.disabled = false;
               updateTotal();
               return;

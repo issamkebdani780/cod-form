@@ -44,7 +44,7 @@ const {
 } = await import(
   "../app/models/carrierOrders.server.js"
 );
-const { syncUpsellPriceFromProduct, withLiveUpsellPrice } = await import(
+const { normalizeOffers, syncUpsellPriceFromProduct, toPublicOffers, withLiveUpsellPrice } = await import(
   "../app/models/offers.server.js"
 );
 
@@ -202,8 +202,12 @@ describe("upsell price stays equal to the live Shopify price", () => {
   it("reads the live price when the offers are saved", async () => {
     const admin = {
       graphql: async (_q, { variables }) => {
-        assert.equal(variables.id, "gid://shopify/ProductVariant/77");
-        return { json: async () => ({ data: { productVariant: { price: "1890.00" } } }) };
+        assert.deepEqual(variables.ids, ["gid://shopify/ProductVariant/77"]);
+        return {
+          json: async () => ({
+            data: { nodes: [{ id: "gid://shopify/ProductVariant/77", price: "1890.00" }] },
+          }),
+        };
       },
     };
     const payload = await withLiveUpsellPrice(admin, { upsell: { ...savedUpsell } });
@@ -257,13 +261,15 @@ describe("upsell price stays equal to the live Shopify price", () => {
       graphql: async () => ({
         json: async () => ({
           data: {
-            productVariant: {
-              id: "gid://shopify/ProductVariant/77",
-              title: "Red",
-              price: "1890.00",
-              image: null,
-              product: { id: "gid://shopify/Product/7", title: "Socks", handle: "socks", featuredImage: { url: "https://cdn/x.jpg" } },
-            },
+            nodes: [
+              {
+                id: "gid://shopify/ProductVariant/77",
+                title: "Red",
+                price: "1890.00",
+                image: null,
+                product: { id: "gid://shopify/Product/7", title: "Socks", handle: "socks", featuredImage: { url: "https://cdn/x.jpg" } },
+              },
+            ],
           },
         }),
       }),
@@ -349,6 +355,159 @@ describe("createCodOrder: an accepted upsell is never dropped silently", () => {
     admin = adminWithUpsell(live);
     await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, phone: "0550123457" }, ip: null });
     assert.equal(admin.created[0].lineItems.length, 1);
+  });
+});
+
+describe("upsell with several variants (sizes, colors…)", () => {
+  beforeEach(reset);
+
+  const SIZES = [
+    { id: "gid://shopify/ProductVariant/39", title: "39", price: 4500 },
+    { id: "gid://shopify/ProductVariant/40", title: "40", price: 4500 },
+    { id: "gid://shopify/ProductVariant/41", title: "41", price: 4800 },
+  ];
+  const offersWithSizes = (extra = {}) => ({
+    findUnique: async () => ({
+      quantityOffersJson: "{}",
+      promoCodesJson: "{}",
+      upsellJson: JSON.stringify({
+        enabled: true,
+        variants: SIZES,
+        discountType: "percent",
+        discountValue: 20,
+        ...extra,
+      }),
+    }),
+  });
+  function adminFor(liveVariants) {
+    const base = fakeAdmin(() => okOrder);
+    const asked = [];
+    return {
+      created: base.created,
+      asked,
+      graphql: async (query, opts) => {
+        if (query.includes("CodUpsellVariant")) {
+          asked.push(opts.variables.id);
+          const v = liveVariants[opts.variables.id] || null;
+          return { json: async () => ({ data: { productVariant: v } }) };
+        }
+        return base.graphql(query, opts);
+      },
+    };
+  }
+  const live = (id, title, price, availableForSale = true) => ({
+    id, title, price, availableForSale, product: { title: "Derby" },
+  });
+
+  it("keeps every variant, the first is the default, and publishes them", () => {
+    const offers = normalizeOffers({ upsellJson: JSON.stringify({ enabled: true, variants: SIZES }) });
+    assert.deepEqual(offers.upsell.variants.map((v) => v.title), ["39", "40", "41"]);
+    assert.equal(offers.upsell.variantId, SIZES[0].id);
+    assert.equal(offers.upsell.originalPrice, 4500);
+    assert.equal(toPublicOffers(offers).upsell.variants.length, 3);
+  });
+
+  it("offers saved with a single variantId still work (one variant)", () => {
+    const offers = normalizeOffers({
+      upsellJson: JSON.stringify({ enabled: true, variantId: "gid://shopify/ProductVariant/77", variantTitle: "Red", originalPrice: 1500 }),
+    });
+    assert.deepEqual(offers.upsell.variants, [
+      { id: "gid://shopify/ProductVariant/77", title: "Red", price: 1500, imageUrl: "" },
+    ]);
+  });
+
+  it("removing the product clears every variant", () => {
+    const offers = normalizeOffers({ upsellJson: JSON.stringify({ enabled: false, variants: [], variantId: "" }) });
+    assert.equal(offers.upsell.variants.length, 0);
+    assert.equal(offers.upsell.variantId, "");
+  });
+
+  it("charges the size the customer chose, at its own live price", async () => {
+    overrides.offerSettings = offersWithSizes();
+    const admin = adminFor({ [SIZES[2].id]: live(SIZES[2].id, "41", "4800.00") });
+    await createCodOrder({
+      admin,
+      shop: "s.myshopify.com",
+      input: { ...baseInput, upsellAccepted: true, upsellVariantId: "gid://shopify/ProductVariant/41" },
+      ip: null,
+    });
+    assert.deepEqual(admin.asked, [SIZES[2].id]);
+    const line = admin.created[0].lineItems[1];
+    assert.equal(line.variantId, SIZES[2].id);
+    assert.equal(line.priceSet.shopMoney.amount, "3840.00");
+  });
+
+  it("accepts the numeric id the storefront sends, and the default when none is sent", async () => {
+    overrides.offerSettings = offersWithSizes();
+    let admin = adminFor({ [SIZES[1].id]: live(SIZES[1].id, "40", "4500.00") });
+    await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true, upsellVariantId: "40" }, ip: null });
+    assert.equal(admin.created[0].lineItems[1].variantId, SIZES[1].id);
+    admin = adminFor({ [SIZES[0].id]: live(SIZES[0].id, "39", "4500.00") });
+    await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, phone: "0550123457", upsellAccepted: true }, ip: null });
+    assert.equal(admin.created[0].lineItems[1].variantId, SIZES[0].id);
+  });
+
+  it("refuses a variant that is not part of the offer (never sold at the upsell price)", async () => {
+    overrides.offerSettings = offersWithSizes();
+    const admin = adminFor({ "gid://shopify/ProductVariant/42": live("gid://shopify/ProductVariant/42", "42", "4500.00") });
+    await assert.rejects(
+      createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true, upsellVariantId: "gid://shopify/ProductVariant/42" }, ip: null }),
+      (err) => err.code === "upsell",
+    );
+    assert.equal(admin.asked.length, 0);
+    assert.equal(admin.created.length, 0);
+  });
+
+  it("refuses the order when the chosen size sold out", async () => {
+    overrides.offerSettings = offersWithSizes();
+    const admin = adminFor({ [SIZES[1].id]: live(SIZES[1].id, "40", "4500.00", false) });
+    await assert.rejects(
+      createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true, upsellVariantId: SIZES[1].id }, ip: null }),
+      (err) => err.code === "upsell",
+    );
+  });
+
+  it("saving reads every chosen variant from Shopify and drops deleted ones", async () => {
+    let asked;
+    const admin = {
+      graphql: async (_q, { variables }) => {
+        asked = variables.ids;
+        return {
+          json: async () => ({
+            data: {
+              nodes: [
+                { id: SIZES[0].id, title: "39", price: "4600.00", image: { url: "https://cdn/39.jpg" }, product: { id: "gid://shopify/Product/1", title: "Derby", handle: "derby", featuredImage: { url: "https://cdn/p.jpg" } } },
+                null,
+                { id: SIZES[2].id, title: "41", price: "4900.00", image: null, product: { id: "gid://shopify/Product/1", title: "Derby", handle: "derby", featuredImage: { url: "https://cdn/p.jpg" } } },
+              ],
+            },
+          }),
+        };
+      },
+    };
+    const { upsell } = await withLiveUpsellPrice(admin, { upsell: { enabled: true, variants: SIZES } });
+    assert.deepEqual(asked, SIZES.map((v) => v.id));
+    assert.deepEqual(upsell.variants, [
+      { id: SIZES[0].id, title: "39", price: 4600, imageUrl: "https://cdn/39.jpg" },
+      { id: SIZES[2].id, title: "41", price: 4900, imageUrl: "" },
+    ]);
+    assert.equal(upsell.variantId, SIZES[0].id);
+    assert.equal(upsell.originalPrice, 4600);
+    assert.equal(upsell.productHandle, "derby");
+    assert.equal(upsell.imageUrl, "https://cdn/p.jpg");
+  });
+
+  it("products/update updates the price of each upsell variant", async () => {
+    overrides.offerSettings = offersWithSizes({ productHandle: "derby" });
+    const updated = await syncUpsellPriceFromProduct("s.myshopify.com", {
+      handle: "derby",
+      variants: [
+        { admin_graphql_api_id: SIZES[0].id, price: "4500.00" },
+        { admin_graphql_api_id: SIZES[1].id, price: "4700.00" },
+        { admin_graphql_api_id: SIZES[2].id, price: "4800.00" },
+      ],
+    });
+    assert.deepEqual(updated.upsell.variants.map((v) => v.price), [4500, 4700, 4800]);
   });
 });
 

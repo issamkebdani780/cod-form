@@ -55,3 +55,66 @@ export function totalProblem(total, { full, min }) {
   }
   return "";
 }
+
+const variantName = (title) =>
+  title === "Default Title" || title === "Default" ? "" : String(title || "");
+const sameText = (a, b) =>
+  String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+
+/** An upsell line as named in the order: "Derby (42)" (as createCodOrder does). */
+export function upsellLabel(productTitle, variantTitle) {
+  const v = variantName(variantTitle);
+  return `${productTitle || ""}${v ? ` (${v})` : ""}`.slice(0, 180);
+}
+
+/**
+ * Finds the main product line and the upsell line among an order's lines.
+ *   lines: [{ variantId, productTitle, variantTitle, units, unitPrice, ... }]
+ *          units: the units still in the order (0: removed by an edit)
+ *   order: { productTitle, variantTitle, upsellTitle,
+ *            mainVariantId?, upsellVariantId? } (the ids the merchant saw)
+ * Line ids can't be used: an order edit gives the lines other ids. The upsell
+ * may be the same product (and size) as the main one: it is the line named
+ * like the order's upsell, with 1 unit, at the lower (offer) price.
+ * Returns { main, upsell }: items of `lines`, or null.
+ */
+export function splitOrderLines(lines, order) {
+  const active = (lines || []).filter((l) => l?.variantId && Number(l.units) > 0);
+  const narrow = (list, keep) => {
+    const kept = list.filter(keep);
+    return kept.length ? kept : list;
+  };
+
+  let upsell = null;
+  if (order.upsellTitle) {
+    let named = active.filter((l) =>
+      sameText(upsellLabel(l.productTitle, l.variantTitle), order.upsellTitle),
+    );
+    if (named.length) {
+      if (order.upsellVariantId) {
+        named = narrow(named, (l) => l.variantId === order.upsellVariantId);
+      }
+      named = narrow(named, (l) => Number(l.units) === 1);
+      upsell = named.reduce((low, l) =>
+        Number(l.unitPrice) < Number(low.unitPrice) ? l : low,
+      );
+    }
+  }
+
+  let pool = active.filter((l) => l !== upsell);
+  if (order.mainVariantId) {
+    pool = narrow(pool, (l) => l.variantId === order.mainVariantId);
+  }
+  pool = narrow(pool, (l) => sameText(l.productTitle, order.productTitle));
+  pool = narrow(pool, (l) =>
+    sameText(variantName(l.variantTitle), variantName(order.variantTitle)),
+  );
+  const main = pool[0] || null;
+
+  // an upsell the name no longer finds (product renamed): the one other line
+  if (order.upsellTitle && !upsell) {
+    const others = active.filter((l) => l !== main);
+    if (others.length === 1) upsell = others[0];
+  }
+  return { main, upsell };
+}

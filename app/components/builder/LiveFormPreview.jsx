@@ -124,6 +124,10 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
       };
 
   const upsellEnabled = Boolean(offers?.upsell?.enabled);
+  // the variants the customer chooses among (sizes, colors…)
+  const upsellChoices = Array.isArray(offers?.upsell?.variants)
+    ? offers.upsell.variants
+    : [];
   const upsellPricing = upsellEnabled
     ? computeUpsellPrice({
         originalPrice: offers.upsell.originalPrice || 1500,
@@ -427,6 +431,28 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
                 }}
               >
                 {offers.upsell.description}
+              </div>
+            )}
+            {upsellChoices.length > 1 && (
+              <div
+                style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}
+              >
+                {upsellChoices.map((v, i) => (
+                  <span
+                    key={v.id}
+                    style={{
+                      padding: "2px 9px",
+                      borderRadius: 999,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      border: `1px solid ${i === 0 ? accentColor : d.borderColor || "#d1d5db"}`,
+                      background: i === 0 ? accentColor : fieldBg,
+                      color: i === 0 ? d.buttonTextColor || "#ffffff" : textColor,
+                    }}
+                  >
+                    {v.title || "—"}
+                  </span>
+                ))}
               </div>
             )}
           </div>

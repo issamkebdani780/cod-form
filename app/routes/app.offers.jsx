@@ -19,6 +19,7 @@ import {
 import {
   DEFAULT_QUANTITY_OFFERS,
   FR_QUANTITY_OFFERS,
+  MAX_UPSELL_VARIANTS,
   buildFormLayoutItems,
   moveOfferBlock,
   normalizePromoCode,
@@ -138,6 +139,27 @@ export const action = async ({ request }) => {
     message: "Smart offers & upsells saved & published!",
   };
 };
+
+// "39, 40, 41 · 4500 DZD" (a price range when the variants differ)
+function upsellVariantsSummary(variants, currencyCode) {
+  if (variants.length === 0) return "";
+  const prices = variants.map((v) => v.price);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  const titles = variants.map((v) => v.title).filter(Boolean);
+  const shown = titles.slice(0, 6).join(", ");
+  const more = titles.length > 6 ? ` +${titles.length - 6}` : "";
+  return [
+    titles.length > 1
+      ? `${titles.length} options: ${shown}${more}`
+      : shown,
+    min === max
+      ? `${min} ${currencyCode}`
+      : `${min}–${max} ${currencyCode}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export default function OffersPage() {
   const {
@@ -302,11 +324,14 @@ export default function OffersPage() {
       return { ...o, quantityOffers: { ...o.quantityOffers, tiers } };
     });
 
+  const upsellVariants = offers.upsell.variants || [];
   const setUpsell = (patch) =>
     setOffers((o) => ({ ...o, upsell: { ...o.upsell, ...patch } }));
 
-  // Shopify's product picker: any product of the store, any variant.
-  // Price, title, handle and image are re-read from Shopify when saving.
+  // Shopify's product picker: any product of the store, one or more of its
+  // variants (the customer chooses among them in the form, the first one is
+  // the default). Prices, titles, handle and images are re-read from Shopify
+  // when saving.
   const pickUpsell = async () => {
     let selection;
     try {
@@ -319,8 +344,8 @@ export default function OffersPage() {
           ? [
               {
                 id: offers.upsell.productId,
-                ...(offers.upsell.variantId
-                  ? { variants: [{ id: offers.upsell.variantId }] }
+                ...(upsellVariants.length
+                  ? { variants: upsellVariants.map((v) => ({ id: v.id })) }
                   : {}),
               },
             ]
@@ -334,18 +359,31 @@ export default function OffersPage() {
     }
     if (!selection) return; // cancelled
     const product = selection[0];
-    const variant = product?.variants?.[0];
-    if (!product?.id || !variant?.id) return;
+    const variants = (product?.variants || [])
+      .filter((v) => v?.id)
+      .slice(0, MAX_UPSELL_VARIANTS)
+      .map((v) => ({
+        id: v.id,
+        title: v.title && v.title !== "Default Title" ? v.title : "",
+        price: Number(v.price) || 0,
+        imageUrl: v.image?.originalSrc || "",
+      }));
+    if (!product?.id || variants.length === 0) return;
+    if ((product.variants || []).length > MAX_UPSELL_VARIANTS) {
+      shopify.toast.show(
+        `Only the first ${MAX_UPSELL_VARIANTS} variants are offered.`,
+      );
+    }
     setUpsell({
       productId: product.id,
-      variantId: variant.id,
+      variants,
+      variantId: variants[0].id,
       productHandle: product.handle || "",
       productTitle: product.title || "",
-      variantTitle:
-        variant.title && variant.title !== "Default Title" ? variant.title : "",
+      variantTitle: variants[0].title,
       imageUrl:
-        variant.image?.originalSrc || product.images?.[0]?.originalSrc || "",
-      originalPrice: Number(variant.price) || 0,
+        product.images?.[0]?.originalSrc || variants[0].imageUrl || "",
+      originalPrice: variants[0].price,
     });
   };
 
@@ -697,12 +735,7 @@ export default function OffersPage() {
                         </s-text>
                         {offers.upsell.variantId && (
                           <s-text color="subdued">
-                            {[
-                              offers.upsell.variantTitle,
-                              `${offers.upsell.originalPrice} ${currencyCode}`,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            {upsellVariantsSummary(upsellVariants, currencyCode)}
                           </s-text>
                         )}
                       </s-stack>
@@ -721,6 +754,7 @@ export default function OffersPage() {
                             setUpsell({
                               enabled: false,
                               productId: "",
+                              variants: [],
                               variantId: "",
                               productHandle: "",
                               productTitle: "",

@@ -25,7 +25,11 @@ import {
   parsePrice,
   shippingPriceFor,
 } from "../lib/shippingRules";
-import { SHIPPING_LINE_TITLES } from "../lib/orderEdit";
+import {
+  SHIPPING_LINE_TITLES,
+  splitOrderLines,
+  upsellLabel,
+} from "../lib/orderEdit";
 import { loadShippingContext } from "./shipping.server";
 
 // Algerian mobile numbers: 05 / 06 / 07 + 8 digits (also +213 / 213)
@@ -356,12 +360,18 @@ async function createCodOrderUnlocked({
   // added (sold out, removed, offer turned off) the order is refused so the form
   // can drop the upsell and show the real total, never shipped without it.
   if (input.upsellAccepted === true) {
-    if (!offers.upsell.enabled || !offers.upsell.variantId) {
+    if (!offers.upsell.enabled || offers.upsell.variants.length === 0) {
       throw new OrderError("upsell");
     }
-    const upsellGid = offers.upsell.variantId.startsWith("gid://")
-      ? offers.upsell.variantId
-      : toGid("ProductVariant", offers.upsell.variantId);
+    // the variant (size, color…) the customer chose; older forms send none:
+    // the default one. Only a variant of the offer can be ordered at this price.
+    const digits = (v) => String(v || "").replace(/\D/g, "");
+    const wanted = digits(input.upsellVariantId) || digits(offers.upsell.variantId);
+    const offered = offers.upsell.variants.find((v) => digits(v.id) === wanted);
+    if (!offered) throw new OrderError("upsell");
+    const upsellGid = offered.id.startsWith("gid://")
+      ? offered.id
+      : toGid("ProductVariant", offered.id);
     const upResp = await admin.graphql(
       `#graphql
       query CodUpsellVariant($id: ID!) {
@@ -382,7 +392,7 @@ async function createCodOrderUnlocked({
     if (!upVar || !upVar.availableForSale) throw new OrderError("upsell");
 
     const upPricing = computeUpsellPrice({
-      originalPrice: Number(upVar.price) || offers.upsell.originalPrice,
+      originalPrice: Number(upVar.price) || offered.price,
       discountType: offers.upsell.discountType,
       discountValue: offers.upsell.discountValue,
     });
@@ -875,7 +885,14 @@ const isManualDiscount = (application) =>
 export async function getOrderVariantOptions({ admin, shop, id }) {
   const order = await prisma.codOrder.findFirst({
     where: { id: String(id || ""), shop },
-    select: { id: true, shopifyOrderId: true, quantity: true, productTitle: true },
+    select: {
+      id: true,
+      shopifyOrderId: true,
+      quantity: true,
+      productTitle: true,
+      variantTitle: true,
+      upsellTitle: true,
+    },
   });
   if (!order || !order.shopifyOrderId) {
     return { ok: false, error: "Order not found." };
@@ -898,6 +915,8 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
         lineItems(first: 20) {
           nodes {
             id
+            title
+            variantTitle
             quantity
             currentQuantity
             originalUnitPriceSet {
@@ -945,7 +964,19 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
   const json = await res.json();
   const shopifyOrder = json.data?.order;
   const lines = shopifyOrder?.lineItems?.nodes || [];
-  const lineItem = pickMainLine(lines, order.productTitle);
+  const { main, upsell } = splitOrderLines(
+    lines.map((li) => ({
+      li,
+      variantId: li.variant?.id,
+      // the names at order time, as the order's upsell was named
+      productTitle: li.title || li.variant?.product?.title,
+      variantTitle: li.variantTitle ?? li.variant?.title,
+      units: li.currentQuantity,
+      unitPrice: amountOf(li.discountedUnitPriceAfterAllDiscountsSet) ?? 0,
+    })),
+    order,
+  );
+  const lineItem = main?.li;
   if (!lineItem?.variant?.product) {
     return { ok: false, error: "Could not load product variants from Shopify." };
   }
@@ -974,6 +1005,21 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
       available: Boolean(v.availableForSale),
       price: v.price,
     })),
+    // the upsell line: its size can be changed too, at the price it was sold
+    upsell: upsell?.li?.variant?.product
+      ? {
+          currentVariantId: upsell.li.variant.id,
+          productTitle: upsell.li.variant.product.title,
+          quantity: Number(upsell.units) || 1,
+          unitPrice: Math.round(upsell.unitPrice),
+          variants: upsell.li.variant.product.variants.nodes.map((v) => ({
+            id: v.id,
+            title: v.title === "Default Title" ? "Default" : v.title,
+            available: Boolean(v.availableForSale),
+            price: v.price,
+          })),
+        }
+      : null,
     // what the customer pays now, for the window's price preview
     pricing: {
       mainUnitPrice: amountOf(lineItem.originalUnitPriceSet) ?? 0,
@@ -999,12 +1045,16 @@ const CALCULATED_TOTAL = `calculatedOrder {
 /**
  * Changes a Shopify order in one order-edit session, then commits it:
  *   plan.line      { variantId, quantity }: the main product (variant / units)
+ *   plan.upsell    { variantId }: the upsell's new variant, at the price the
+ *                  customer pays for it now (never more)
  *   plan.shipping  { price, title }: the delivery line
  *   plan.targetTotal  the total to collect; the difference with the full price
  *                     is taken off the main product (lowering only)
- *   plan.originalVariantId / plan.productTitle: to find the main product line
+ *   plan.originalVariantId / originalUpsellVariantId / productTitle /
+ *   variantTitle / upsellTitle: to find the main product and upsell lines
  * Nothing is committed unless Shopify's new total is the one asked for.
- * Returns { ok, changed, total } or { ok: false, error }.
+ * Returns { ok, changed, total, upsell } or { ok: false, error }; upsell:
+ * { title, variantTitle } of the new upsell line when it was changed.
  */
 async function editShopifyOrder(admin, orderId, plan) {
   try {
@@ -1050,9 +1100,17 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
           lineItems(first: 20) {
             nodes {
               id
+              title
+              variantTitle
               quantity
+              discountedUnitPriceSet {
+                shopMoney {
+                  amount
+                }
+              }
               variant {
                 id
+                title
                 product {
                   title
                 }
@@ -1111,17 +1169,31 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
     return json.data?.[key] || {};
   };
 
+  // the new upsell line, when its variant is changed
+  let newUpsell = null;
   try {
     // the line the merchant saw in the edit form; lines removed by an earlier
     // edit are still listed, with quantity 0, and must never be picked
     const calcLines = calc.lineItems?.nodes || [];
-    const currentItem =
-      calcLines.find(
-        (li) =>
-          plan.originalVariantId &&
-          li.variant?.id === plan.originalVariantId &&
-          li.quantity > 0,
-      ) || pickMainLine(calcLines, plan.productTitle, (li) => li.quantity);
+    const found = splitOrderLines(
+      calcLines.map((li) => ({
+        li,
+        variantId: li.variant?.id,
+        productTitle: li.title || li.variant?.product?.title,
+        variantTitle: li.variantTitle ?? li.variant?.title,
+        units: li.quantity,
+        unitPrice: amountOf(li.discountedUnitPriceSet) ?? 0,
+      })),
+      {
+        productTitle: plan.productTitle,
+        variantTitle: plan.variantTitle,
+        upsellTitle: plan.upsellTitle,
+        mainVariantId: plan.originalVariantId,
+        upsellVariantId: plan.originalUpsellVariantId,
+      },
+    );
+    const currentItem = found.main?.li || null;
+    const upsellItem = found.upsell?.li || null;
     let mainLineId = currentItem?.id || null;
     let mainQuantity = currentItem?.quantity || 0;
     let lineReplaced = false;
@@ -1153,7 +1225,7 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
               id: $id
               variantId: $variantId
               quantity: $quantity
-              allowDuplicates: false
+              allowDuplicates: true
             ) {
               calculatedLineItem {
                 id
@@ -1185,6 +1257,104 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
         );
         mainQuantity = quantity;
       }
+    }
+
+    if (plan.upsell && upsellItem?.variant?.id !== plan.upsell.variantId) {
+      if (!upsellItem) {
+        return { ok: false, error: "The upsell line was not found in Shopify." };
+      }
+      // the new variant is added at its own price, then brought down to the
+      // offer price the customer pays now (a cheaper variant keeps its price)
+      const units = upsellItem.quantity;
+      const paid = amountOf(upsellItem.discountedUnitPriceSet);
+      await stage(
+        "orderEditSetQuantity",
+        `#graphql
+        mutation CodOrderEditRemove($id: ID!, $lineItemId: ID!) {
+          orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: 0) {
+            ${CALCULATED_TOTAL}
+            userErrors {
+              message
+            }
+          }
+        }`,
+        { lineItemId: upsellItem.id },
+      );
+      const before = total;
+      const added = await stage(
+        "orderEditAddVariant",
+        `#graphql
+        mutation CodOrderEditAdd($id: ID!, $variantId: ID!, $quantity: Int!) {
+          orderEditAddVariant(
+            id: $id
+            variantId: $variantId
+            quantity: $quantity
+            allowDuplicates: true
+          ) {
+            calculatedLineItem {
+              id
+              title
+              variantTitle
+            }
+            ${CALCULATED_TOTAL}
+            userErrors {
+              message
+            }
+          }
+        }`,
+        { variantId: plan.upsell.variantId, quantity: units },
+      );
+      const lineId = added.calculatedLineItem?.id;
+      const listUnit = (total - before) / units;
+      const keptUnit = paid === null ? listUnit : Math.min(listUnit, paid);
+      const cutUnit = Math.round((listUnit - keptUnit) * 100) / 100;
+      if (cutUnit >= 0.01) {
+        if (!lineId) {
+          return { ok: false, error: "The new upsell line was not found in Shopify." };
+        }
+        await stage(
+          "orderEditAddLineItemDiscount",
+          `#graphql
+          mutation CodOrderEditCut(
+            $id: ID!
+            $lineItemId: ID!
+            $discount: OrderEditAppliedDiscountInput!
+          ) {
+            orderEditAddLineItemDiscount(
+              id: $id
+              lineItemId: $lineItemId
+              discount: $discount
+            ) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          {
+            lineItemId: lineId,
+            discount: {
+              description: "Upsell offer price (COD Form)",
+              fixedValue: {
+                amount: (perUnit ? cutUnit : cutUnit * units).toFixed(2),
+                currencyCode,
+              },
+            },
+          },
+        );
+      }
+      const expected = before + keptUnit * units;
+      if (Math.abs(total - expected) >= 1) {
+        if (!perUnit && units > 1) return { ok: false, retryPerUnit: true };
+        return {
+          ok: false,
+          error: `Shopify could not keep the upsell price (total ${Math.round(total)} instead of ${Math.round(expected)}). Nothing was changed.`,
+        };
+      }
+      newUpsell = {
+        title: added.calculatedLineItem?.title || "",
+        variantTitle: added.calculatedLineItem?.variantTitle || "",
+      };
     }
 
     if (plan.shipping) {
@@ -1382,6 +1552,7 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
     ok: true,
     changed: true,
     total: newTotal !== null ? Math.round(newTotal) : null,
+    upsell: newUpsell,
   };
 }
 
@@ -1434,6 +1605,14 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
   const lineNeedsEdit =
     Boolean(newVariantId) &&
     (newVariantId !== originalVariantId || newQuantity !== originalQuantity);
+  // the upsell's variant (e.g. the customer chose the wrong size)
+  const newUpsellVariantId = clean(input.upsellVariantId, 120);
+  const originalUpsellVariantId = clean(input.originalUpsellVariantId, 120);
+  const upsellNeedsEdit =
+    Boolean(order.upsellTitle) &&
+    Boolean(newUpsellVariantId) &&
+    Boolean(originalUpsellVariantId) &&
+    newUpsellVariantId !== originalUpsellVariantId;
 
   // A new wilaya, commune or delivery method: the delivery price is
   // recalculated by the merchant's rules, like for a new order. Free delivery
@@ -1472,23 +1651,35 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
   const targetTotal = parsePrice(input.total);
 
   let lineEdited = false;
+  // the order's new upsell name, when its variant was changed
+  let newUpsellTitle = null;
   if (
     order.shopifyOrderId &&
-    (lineNeedsEdit || shippingPlan || targetTotal !== null)
+    (lineNeedsEdit || upsellNeedsEdit || shippingPlan || targetTotal !== null)
   ) {
     const editRes = await editShopifyOrder(admin, order.shopifyOrderId, {
       line: lineNeedsEdit
         ? { variantId: newVariantId, quantity: newQuantity }
         : null,
+      upsell: upsellNeedsEdit ? { variantId: newUpsellVariantId } : null,
       shipping: shippingPlan,
       targetTotal,
       originalVariantId,
+      originalUpsellVariantId,
       productTitle: order.productTitle,
+      variantTitle: order.variantTitle,
+      upsellTitle: order.upsellTitle,
     });
     if (!editRes.ok) {
       return { ok: false, error: editRes.error };
     }
     lineEdited = lineNeedsEdit && editRes.changed;
+    if (upsellNeedsEdit && editRes.changed) {
+      newUpsellTitle = upsellLabel(
+        editRes.upsell?.title || clean(input.upsellProductTitle, 140),
+        editRes.upsell?.variantTitle || clean(input.upsellVariantTitle, 120),
+      );
+    }
     if (editRes.changed) {
       // saved at once: the Shopify order has changed, even if the address
       // update below fails
@@ -1503,6 +1694,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
                 quantity: newQuantity,
               }
             : {}),
+          ...(newUpsellTitle ? { upsellTitle: newUpsellTitle } : {}),
         },
       });
     }
@@ -1620,6 +1812,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
             quantity: newQuantity,
           }
         : {}),
+      ...(newUpsellTitle ? { upsellTitle: newUpsellTitle } : {}),
       ...(shopifyTotal !== null ? { total: shopifyTotal } : {}),
     },
   });

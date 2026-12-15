@@ -902,6 +902,16 @@ body.cod-lock {
   margin-top: 3px;
 }
 
+.cod-upsell-variants {
+  margin-top: 8px;
+  gap: 6px;
+}
+
+.cod-upsell-variants .cod-pill {
+  padding: 4px 11px;
+  font-size: 0.8rem;
+}
+
 .cod-upsell-side {
   display: flex;
   flex-direction: column;

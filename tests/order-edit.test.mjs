@@ -44,7 +44,7 @@ const { getOrderVariantOptions, pickMainLine, updateShopifyAndCodOrder } =
   await import("../app/models/order.server.js");
 const { shippingPriceFor, SHIPPING_ERROR_MESSAGES, compileShipping } =
   await import("../app/lib/shippingRules.js");
-const { estimateEditedTotal, totalProblem } = await import("../app/lib/orderEdit.js");
+const { estimateEditedTotal, splitOrderLines, totalProblem } = await import("../app/lib/orderEdit.js");
 
 /* ------------------------------------------------------- fake Shopify API */
 const VARIANTS = {
@@ -52,7 +52,17 @@ const VARIANTS = {
   "gid://shopify/ProductVariant/2": { title: "Noir / 42", price: 9000, product: "Loro Piana" },
   "gid://shopify/ProductVariant/3": { title: "Blanc / 43", price: 9500, product: "Loro Piana" },
   "gid://shopify/ProductVariant/9": { title: "Default Title", price: 1500, product: "Chaussettes" },
+  // sizes of the upsell product
+  "gid://shopify/ProductVariant/42": { title: "42", price: 4500, product: "Derby" },
+  "gid://shopify/ProductVariant/44": { title: "44", price: 4500, product: "Derby" },
+  "gid://shopify/ProductVariant/45": { title: "45", price: 4800, product: "Derby" },
+  "gid://shopify/ProductVariant/46": { title: "46", price: 3000, product: "Derby" },
 };
+// the names a line keeps from the order (LineItem / CalculatedLineItem)
+const lineNames = (variantId) => ({
+  title: VARIANTS[variantId].product,
+  variantTitle: VARIANTS[variantId].title === "Default Title" ? null : VARIANTS[variantId].title,
+});
 
 let shop; // the Shopify order
 let seq;
@@ -67,10 +77,12 @@ function resetShop(
   shop = {
     id: "gid://shopify/Order/500",
     cutMode, // how a fixed price cut is counted: "line" or "unit"
-    lines: lines.map(([variantId, qty]) => ({
+    // [variantId, quantity, unit price (default: the variant's; an upsell is
+    // created at its offer price)]
+    lines: lines.map(([variantId, qty, unitPrice]) => ({
       id: newId("LineItem"),
       variantId,
-      unitPrice: VARIANTS[variantId].price,
+      unitPrice: unitPrice ?? VARIANTS[variantId].price,
       quantity: qty,
       currentQuantity: qty,
       cuts: [], // price cuts: { id, amount } (amount for the whole line)
@@ -99,6 +111,9 @@ const totalBeforeRemovals = (state) =>
 const money = (n, currencyCode) => ({
   shopMoney: { amount: Number(n).toFixed(2), ...(currencyCode ? { currencyCode } : {}) },
 });
+// a line of the edit by its calculated id
+const draftLine = (draft, id) =>
+  draft.lines.find((l) => l.id === id || l.id.replace("/LineItem/", "/CalculatedLineItem/") === id);
 const calculatedOrder = () => ({ totalPriceSet: money(currentTotal(shop.draft)) });
 
 const variantNode = (variantId) => ({
@@ -131,6 +146,7 @@ const admin = {
             lineItems: {
               nodes: shop.lines.map((l) => ({
                 id: l.id,
+                ...lineNames(l.variantId),
                 quantity: l.quantity,
                 currentQuantity: l.currentQuantity,
                 originalUnitPriceSet: money(l.unitPrice),
@@ -156,9 +172,18 @@ const admin = {
               totalPriceSet: money(currentTotal(shop.draft), "DZD"),
               lineItems: {
                 nodes: shop.draft.lines.map((l) => ({
-                  id: l.id,
+                  // an edit gives the lines other ids than the order's
+                  id: l.id.replace("/LineItem/", "/CalculatedLineItem/"),
+                  ...lineNames(l.variantId),
                   quantity: l.currentQuantity,
-                  variant: { id: l.variantId, product: { title: VARIANTS[l.variantId].product } },
+                  discountedUnitPriceSet: money(
+                    l.currentQuantity > 0 ? lineAmount(l, l.currentQuantity) / l.currentQuantity : l.unitPrice,
+                  ),
+                  variant: {
+                    id: l.variantId,
+                    title: VARIANTS[l.variantId].title,
+                    product: { title: VARIANTS[l.variantId].product },
+                  },
                   calculatedDiscountAllocations: l.cuts.map((c) => ({
                     discountApplication: { __typename: "CalculatedManualDiscountApplication", id: c.id },
                   })),
@@ -175,7 +200,7 @@ const admin = {
 
       case "CodOrderEditRemove":
       case "CodOrderEditQty": {
-        const line = draft.lines.find((l) => l.id === variables.lineItemId);
+        const line = draftLine(draft, variables.lineItemId);
         const q = op === "CodOrderEditRemove" ? 0 : variables.quantity;
         if (q > line.quantity) line.quantity = q;
         line.currentQuantity = q;
@@ -195,7 +220,7 @@ const admin = {
         draft.lines.push(line);
         return reply({
           orderEditAddVariant: {
-            calculatedLineItem: { id: line.id },
+            calculatedLineItem: { id: line.id, ...lineNames(line.variantId) },
             calculatedOrder: calculatedOrder(),
             userErrors: [],
           },
@@ -243,7 +268,7 @@ const admin = {
       }
 
       case "CodOrderEditCut": {
-        const line = draft.lines.find((l) => l.id === variables.lineItemId);
+        const line = draftLine(draft, variables.lineItemId);
         const value = Number(variables.discount.fixedValue.amount);
         const amount = shop.cutMode === "unit" ? value * line.currentQuantity : value;
         if (amount > lineAmount(line, line.currentQuantity)) {
@@ -334,6 +359,10 @@ async function editOrder(changes = {}, { expectError = false } = {}) {
       variantTitle: VARIANTS[variantId].title,
       quantity: String(changes.quantity ?? opts.currentQuantity),
       originalQuantity: String(opts.currentQuantity),
+      upsellVariantId: changes.upsellVariantId || opts.upsell?.currentVariantId || "",
+      originalUpsellVariantId: opts.upsell?.currentVariantId || "",
+      upsellProductTitle: opts.upsell?.productTitle || "",
+      upsellVariantTitle: changes.upsellVariantId ? VARIANTS[changes.upsellVariantId].title : "",
       total: changes.total === undefined ? "" : String(changes.total),
     },
   });
@@ -425,6 +454,130 @@ describe("editing an order's variant", () => {
 
     assert.equal(saved().total, 9000 + 900);
     assert.equal(shop.commits, 0, "nothing to change in Shopify");
+  });
+});
+
+/* ------------------------------------------------------ upsell variant */
+describe("changing the upsell's variant (the customer chose the wrong size)", () => {
+  const V = (n) => `gid://shopify/ProductVariant/${n}`;
+  // main product 10 400 + upsell "Derby (42)" sold at its offer price 3 600
+  beforeEach(() => {
+    resetShop([
+      [V(1), 1],
+      [V(42), 1, 3600],
+    ]);
+    addOrder({ total: 10400 + 3600 + 900, upsellTitle: "Derby (42)" });
+  });
+
+  it("the Edit window offers the upsell's sizes and its price", async () => {
+    const opts = await getOrderVariantOptions({ admin, shop: SHOP, id: "o1" });
+    assert.equal(opts.currentVariantId, V(1));
+    assert.equal(opts.upsell.currentVariantId, V(42));
+    assert.equal(opts.upsell.unitPrice, 3600);
+    assert.equal(opts.upsell.productTitle, "Derby");
+    assert.deepEqual(opts.upsell.variants.map((v) => v.title), ["42", "44", "45", "46"]);
+  });
+
+  it("42 -> 44: the new size at the same offer price, the main product untouched", async () => {
+    await editOrder({ upsellVariantId: V(44) });
+    assert.deepEqual(activeLines(), [[V(1), 1], [V(44), 1]]);
+    assert.equal(saved().total, 10400 + 3600 + 900);
+    assert.equal(saved().upsellTitle, "Derby (44)");
+    assert.equal(saved().variantTitle, "Marron kaki / 41");
+    // a second change finds the upsell by its new name
+    const opts = await editOrder({ upsellVariantId: V(42) });
+    assert.equal(opts.upsell.currentVariantId, V(44));
+    assert.deepEqual(activeLines(), [[V(1), 1], [V(42), 1]]);
+    assert.equal(saved().total, 10400 + 3600 + 900);
+  });
+
+  it("a pricier size keeps the offer price; a cheaper one costs its own price", async () => {
+    await editOrder({ upsellVariantId: V(45) });
+    assert.equal(saved().total, 10400 + 3600 + 900);
+    await editOrder({ upsellVariantId: V(46) });
+    assert.equal(saved().total, 10400 + 3000 + 900);
+    assert.equal(saved().upsellTitle, "Derby (46)");
+  });
+
+  it("the main product and the upsell changed in one save", async () => {
+    await editOrder({ variantId: V(2), upsellVariantId: V(44) });
+    assert.deepEqual(activeLines(), [[V(2), 1], [V(44), 1]]);
+    assert.equal(saved().total, 9000 + 3600 + 900);
+    assert.equal(saved().variantTitle, "Noir / 42");
+    assert.equal(saved().upsellTitle, "Derby (44)");
+  });
+
+  it("with a typed total, the discount still goes on the main product", async () => {
+    await editOrder({ upsellVariantId: V(44), total: 13000 });
+    assert.equal(saved().total, 13000);
+    const upsellLine = shop.lines.find((l) => l.variantId === V(44) && l.currentQuantity > 0);
+    assert.equal(lineAmount(upsellLine, 1), 3600);
+  });
+
+  it("an upsell of the same product and size as the main one: each edit changes the right line", async () => {
+    resetShop([
+      [V(42), 1],
+      [V(42), 1, 3600],
+    ]);
+    addOrder({
+      productTitle: "Derby",
+      variantTitle: "42",
+      total: 4500 + 3600 + 900,
+      upsellTitle: "Derby (42)",
+    });
+    const opts = await editOrder({ upsellVariantId: V(44) });
+    assert.equal(opts.upsell.unitPrice, 3600, "the cheaper line is the upsell");
+    assert.deepEqual(activeLines(), [[V(42), 1], [V(44), 1]]);
+    assert.equal(saved().total, 4500 + 3600 + 900);
+    // now the main product: 42 -> 45; the upsell stays 44 at its price
+    const opts2 = await editOrder({ variantId: V(45) });
+    assert.equal(opts2.currentVariantId, V(42));
+    assert.equal(opts2.upsell.currentVariantId, V(44));
+    assert.deepEqual(activeLines(), [[V(44), 1], [V(45), 1]]);
+    assert.equal(saved().total, 4800 + 3600 + 900);
+    // and the main product to the upsell's size: two separate lines
+    await editOrder({ variantId: V(44) });
+    assert.deepEqual(activeLines(), [[V(44), 1], [V(44), 1]]);
+    assert.equal(saved().total, 4500 + 3600 + 900);
+  });
+
+  it("an order without an upsell has no upsell choice", async () => {
+    resetShop([[V(1), 1]]);
+    addOrder();
+    const opts = await getOrderVariantOptions({ admin, shop: SHOP, id: "o1" });
+    assert.equal(opts.upsell, null);
+  });
+});
+
+describe("splitOrderLines", () => {
+  const l = (variantId, productTitle, variantTitle, units, unitPrice) => ({
+    variantId, productTitle, variantTitle, units, unitPrice,
+  });
+
+  it("finds the upsell by name, and the main product among the rest", () => {
+    const lines = [l("a", "Loro", "41", 0, 10400), l("b", "Derby", "42", 1, 3600), l("c", "Loro", "42", 1, 9000)];
+    const { main, upsell } = splitOrderLines(lines, { productTitle: "Loro", variantTitle: "42", upsellTitle: "Derby (42)" });
+    assert.equal(main.variantId, "c");
+    assert.equal(upsell.variantId, "b");
+  });
+
+  it("same product and size: the upsell is the 1-unit line at the lower price", () => {
+    const lines = [l("x", "Derby", "42", 1, 3600), l("x", "Derby", "42", 1, 4500)];
+    const { main, upsell } = splitOrderLines(lines, { productTitle: "Derby", variantTitle: "42", upsellTitle: "Derby (42)" });
+    assert.equal(upsell.unitPrice, 3600);
+    assert.equal(main.unitPrice, 4500);
+  });
+
+  it("a renamed upsell product: the one other line", () => {
+    const lines = [l("a", "Loro", "41", 1, 10400), l("b", "Derby NEW", "42", 1, 3600)];
+    const { main, upsell } = splitOrderLines(lines, { productTitle: "Loro", variantTitle: "41", upsellTitle: "Derby (42)" });
+    assert.equal(main.variantId, "a");
+    assert.equal(upsell.variantId, "b");
+  });
+
+  it("no upsell in the order: none", () => {
+    const { upsell } = splitOrderLines([l("a", "Loro", "41", 1, 1)], { productTitle: "Loro" });
+    assert.equal(upsell, null);
   });
 });
 

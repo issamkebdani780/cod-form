@@ -58,6 +58,9 @@ export function EditOrderModal({
     variantId: "",
     variantTitle: order.variantTitle,
     quantity: String(order.quantity || 1),
+    // the upsell line's variant (when the order has one)
+    upsellVariantId: "",
+    upsellVariantTitle: "",
   });
   // the total typed by the merchant; null: follow the calculated total
   const [totalText, setTotalText] = useState(null);
@@ -77,6 +80,10 @@ export function EditOrderModal({
         ...f,
         variantId: opts.currentVariantId || "",
         quantity: String(opts.currentQuantity || f.quantity || 1),
+        upsellVariantId: opts.upsell?.currentVariantId || "",
+        upsellVariantTitle:
+          opts.upsell?.variants?.find((v) => v.id === opts.upsell.currentVariantId)
+            ?.title || "",
       }));
     }
   }, [optionsFetcher.data]);
@@ -137,10 +144,32 @@ export function EditOrderModal({
     Boolean(opts?.currentVariantId) && form.variantId !== opts.currentVariantId;
   const pickedVariant = variants.find((v) => v.id === form.variantId);
   const quantity = Math.min(99, Math.max(1, parseInt(form.quantity, 10) || 1));
+
+  // The upsell: another variant keeps the price the customer pays for it now
+  // (a cheaper variant costs its own price)
+  const upsell = opts?.ok ? opts.upsell : null;
+  const upsellChanged =
+    Boolean(upsell) &&
+    Boolean(form.upsellVariantId) &&
+    form.upsellVariantId !== upsell.currentVariantId;
+  const pickedUpsell = upsell?.variants.find((v) => v.id === form.upsellVariantId);
+  const upsellUnit = upsellChanged
+    ? Math.min(upsell.unitPrice, Math.round(Number(pickedUpsell?.price ?? upsell.unitPrice)))
+    : upsell?.unitPrice ?? 0;
+  const linePricing =
+    pricing && upsellChanged
+      ? {
+          ...pricing,
+          otherLinesTotal:
+            pricing.otherLinesTotal -
+            (upsell.unitPrice - upsellUnit) * upsell.quantity,
+        }
+      : pricing;
+
   const estimate =
     pricing && !quote.error
       ? estimateEditedTotal({
-          pricing,
+          pricing: linePricing,
           unitPrice: variantChanged
             ? Number(pickedVariant?.price || 0)
             : pricing.mainUnitPrice,
@@ -167,6 +196,8 @@ export function EditOrderModal({
         wilayaName: selectedWilaya?.name || order.wilayaName,
         originalVariantId: opts?.currentVariantId || "",
         originalQuantity: String(opts?.currentQuantity || order.quantity || 1),
+        originalUpsellVariantId: upsell?.currentVariantId || "",
+        upsellProductTitle: upsell?.productTitle || "",
         // only a total the merchant typed; otherwise Shopify's prices stay
         total: totalChanged && !totalError ? String(typedTotal) : "",
       },
@@ -327,6 +358,29 @@ export function EditOrderModal({
                   max={99}
                   onChange={(val) => setForm({ ...form, quantity: val })}
                 />
+
+                {upsell && upsell.variants.length > 1 && (
+                  <PSelect
+                    label={`Upsell variant (${upsell.productTitle})`}
+                    value={form.upsellVariantId}
+                    details={`Offer price kept: ${money(upsellUnit)}`}
+                    onChange={(val) => {
+                      const picked = upsell.variants.find((v) => v.id === val);
+                      setForm({
+                        ...form,
+                        upsellVariantId: val,
+                        upsellVariantTitle: picked?.title || "",
+                      });
+                    }}
+                  >
+                    {upsell.variants.map((v) => (
+                      <s-option key={v.id} value={v.id}>
+                        {v.title}
+                        {v.available ? "" : " (sold out)"}
+                      </s-option>
+                    ))}
+                  </PSelect>
+                )}
               </s-grid>
 
               <s-box
@@ -339,7 +393,7 @@ export function EditOrderModal({
                   <PriceRow label="Products">
                     <s-text>
                       {estimate
-                        ? money(estimate.products + pricing.otherLinesTotal)
+                        ? money(estimate.products + linePricing.otherLinesTotal)
                         : "…"}
                     </s-text>
                   </PriceRow>
