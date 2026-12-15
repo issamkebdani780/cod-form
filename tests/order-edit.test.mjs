@@ -59,7 +59,10 @@ let seq;
 const newId = (type) => `gid://shopify/${type}/${seq++}`;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-function resetShop(lines, { shipping = 900, cutMode = "line" } = {}) {
+function resetShop(
+  lines,
+  { shipping = 900, cutMode = "line", listsRemovedShippingLines = false } = {},
+) {
   seq = 100;
   shop = {
     id: "gid://shopify/Order/500",
@@ -73,6 +76,10 @@ function resetShop(lines, { shipping = 900, cutMode = "line" } = {}) {
       cuts: [], // price cuts: { id, amount } (amount for the whole line)
     })),
     shippingLines: [{ id: newId("ShippingLine"), title: "Home delivery", price: shipping }],
+    removedShippingLines: [], // removed by earlier edits
+    // if true, an edit also lists the shipping lines removed by earlier edits
+    // (and refuses to remove them again)
+    listsRemovedShippingLines,
     draft: null,
     commits: 0,
   };
@@ -157,7 +164,10 @@ const admin = {
                   })),
                 })),
               },
-              shippingLines: shop.draft.shippingLines.map((l) => ({ id: l.id, stagedStatus: "NONE" })),
+              shippingLines: [
+                ...shop.draft.shippingLines,
+                ...(shop.listsRemovedShippingLines ? shop.removedShippingLines : []),
+              ].map((l) => ({ id: l.id, stagedStatus: "NONE", price: money(l.price) })),
             },
             userErrors: [],
           },
@@ -193,10 +203,27 @@ const admin = {
       }
 
       case "CodOrderEditShipping": {
+        // the real API only updates a line added in this same edit
         const line = draft.shippingLines.find((l) => l.id === variables.shippingLineId);
+        if (!line?.added) {
+          return fail(
+            "orderEditUpdateShippingLine",
+            "The shipping line can't be updated because it doesn't exist or wasn't added during this edit.",
+          );
+        }
         line.price = Number(variables.shippingLine.price.amount);
         line.title = variables.shippingLine.title;
         return reply({ orderEditUpdateShippingLine: { calculatedOrder: calculatedOrder(), userErrors: [] } });
+      }
+
+      case "CodOrderEditRemoveShipping": {
+        const line = draft.shippingLines.find((l) => l.id === variables.shippingLineId);
+        if (!line || line.added) {
+          return fail("orderEditRemoveShippingLine", "Shipping line not found");
+        }
+        draft.shippingLines = draft.shippingLines.filter((l) => l !== line);
+        draft.removedShippingLines = [...(draft.removedShippingLines || []), line];
+        return reply({ orderEditRemoveShippingLine: { calculatedOrder: calculatedOrder(), userErrors: [] } });
       }
 
       case "CodOrderEditAddShipping":
@@ -204,6 +231,7 @@ const admin = {
           id: newId("ShippingLine"),
           title: variables.shippingLine.title,
           price: Number(variables.shippingLine.price.amount),
+          added: true,
         });
         return reply({ orderEditAddShippingLine: { calculatedOrder: calculatedOrder(), userErrors: [] } });
 
@@ -227,7 +255,8 @@ const admin = {
 
       case "CodOrderEditCommit":
         shop.lines = draft.lines;
-        shop.shippingLines = draft.shippingLines;
+        shop.shippingLines = draft.shippingLines.map(({ added, ...l }) => l);
+        shop.removedShippingLines.push(...(draft.removedShippingLines || []));
         shop.draft = null;
         shop.commits += 1;
         return reply({
@@ -413,6 +442,30 @@ describe("editing the delivery address recalculates the delivery price", () => {
     assert.equal(saved().shipping, 600);
     assert.equal(saved().total, 10400 + 600);
     assert.equal(saved().deliveryType, "desk");
+  });
+
+  it("replaces the order's own shipping line (Shopify can't update it)", async () => {
+    const original = shop.shippingLines[0].id;
+    await editOrder({ commune: "Laghouat", deliveryType: "desk" });
+
+    assert.equal(shop.shippingLines.length, 1);
+    assert.notEqual(shop.shippingLines[0].id, original);
+    assert.deepEqual(shop.removedShippingLines.map((l) => l.id), [original]);
+
+    // a second change replaces the new line in turn
+    await editOrder({ wilayaCode: 6, wilayaName: "Béjaïa", commune: "Kherrata", deliveryType: "desk" });
+    assert.deepEqual(shop.shippingLines.map((l) => [l.title, l.price]), [["Stop desk", 600]]);
+    assert.equal(saved().total, 10400 + 600);
+  });
+
+  it("works when Shopify also lists lines removed by an earlier edit", async () => {
+    resetShop([["gid://shopify/ProductVariant/1", 1]], { listsRemovedShippingLines: true });
+    addOrder();
+    await editOrder({ commune: "Laghouat", deliveryType: "desk" });
+    await editOrder({ wilayaCode: 6, wilayaName: "Béjaïa", commune: "Kherrata", deliveryType: "home" });
+
+    assert.deepEqual(shop.shippingLines.map((l) => [l.title, l.price]), [["Home delivery", 800]]);
+    assert.equal(saved().total, 10400 + 800);
   });
 
   it("same wilaya, other method: the method's price", async () => {

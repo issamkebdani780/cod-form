@@ -1062,6 +1062,11 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
           shippingLines {
             id
             stagedStatus
+            price {
+              shopMoney {
+                amount
+              }
+            }
           }
         }
         userErrors {
@@ -1177,52 +1182,62 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
     }
 
     if (plan.shipping) {
-      const shippingLine = {
-        title: plan.shipping.title,
-        price: { amount: String(plan.shipping.price), currencyCode },
-      };
-      const existing = (calc.shippingLines || []).find(
-        (l) => l.stagedStatus !== "REMOVED",
+      // Shopify cannot change the price of the order's own shipping line
+      // ("orderEditUpdateShippingLine" only works on a line added in the same
+      // edit): the old line is removed and a new one is added.
+      const before = total;
+      let removedAmount = 0;
+      for (const line of calc.shippingLines || []) {
+        if (line.stagedStatus !== "NONE") continue;
+        try {
+          await stage(
+            "orderEditRemoveShippingLine",
+            `#graphql
+            mutation CodOrderEditRemoveShipping($id: ID!, $shippingLineId: ID!) {
+              orderEditRemoveShippingLine(id: $id, shippingLineId: $shippingLineId) {
+                ${CALCULATED_TOTAL}
+                userErrors {
+                  message
+                }
+              }
+            }`,
+            { shippingLineId: line.id },
+          );
+          removedAmount += amountOf(line.price) ?? 0;
+        } catch (error) {
+          if (!(error instanceof OrderEditStepError)) throw error;
+          // a line Shopify will not remove (e.g. removed by an earlier edit):
+          // the total check below tells whether it still counts
+        }
+      }
+      // the line is always there, even at 0 (like a new order)
+      await stage(
+        "orderEditAddShippingLine",
+        `#graphql
+        mutation CodOrderEditAddShipping(
+          $id: ID!
+          $shippingLine: OrderEditAddShippingLineInput!
+        ) {
+          orderEditAddShippingLine(id: $id, shippingLine: $shippingLine) {
+            ${CALCULATED_TOTAL}
+            userErrors {
+              message
+            }
+          }
+        }`,
+        {
+          shippingLine: {
+            title: plan.shipping.title,
+            price: { amount: String(plan.shipping.price), currencyCode },
+          },
+        },
       );
-      if (existing) {
-        await stage(
-          "orderEditUpdateShippingLine",
-          `#graphql
-          mutation CodOrderEditShipping(
-            $id: ID!
-            $shippingLineId: ID!
-            $shippingLine: OrderEditUpdateShippingLineInput!
-          ) {
-            orderEditUpdateShippingLine(
-              id: $id
-              shippingLineId: $shippingLineId
-              shippingLine: $shippingLine
-            ) {
-              ${CALCULATED_TOTAL}
-              userErrors {
-                message
-              }
-            }
-          }`,
-          { shippingLineId: existing.id, shippingLine },
-        );
-      } else if (plan.shipping.price > 0) {
-        await stage(
-          "orderEditAddShippingLine",
-          `#graphql
-          mutation CodOrderEditAddShipping(
-            $id: ID!
-            $shippingLine: OrderEditAddShippingLineInput!
-          ) {
-            orderEditAddShippingLine(id: $id, shippingLine: $shippingLine) {
-              ${CALCULATED_TOTAL}
-              userErrors {
-                message
-              }
-            }
-          }`,
-          { shippingLine },
-        );
+      const expected = before - removedAmount + plan.shipping.price;
+      if (Math.abs(total - expected) >= 1) {
+        return {
+          ok: false,
+          error: `Shopify did not change the delivery price as expected (total ${Math.round(total)} instead of ${Math.round(expected)}). Nothing was changed.`,
+        };
       }
     }
 
