@@ -89,6 +89,13 @@ export const loader = async ({ request, params }) => {
   };
 };
 
+// The background sync started on opening the order reloads it only when it
+// really asked the delivery company (not when it was skipped).
+export const shouldRevalidate = ({ formData, actionResult, defaultShouldRevalidate }) => {
+  if (formData?.get("intent") === "auto_sync") return Boolean(actionResult?.synced);
+  return defaultShouldRevalidate;
+};
+
 function CallButton({ phone, label }) {
   const href = telHrefFor(phone);
   if (!href) return null;
@@ -197,6 +204,23 @@ function OrderDetails({
   const revalidator = useRevalidator();
   const [modal, setModal] = useState(null); // "edit" | "parcel"
   const [confirm, setConfirm] = useState(null); // "block" | "delete"
+
+  // On opening the order, ask the delivery company for the real status of
+  // its parcel, in the background: the page refreshes by itself when done.
+  const syncFetcher = useFetcher();
+  const hasParcel = Boolean(order.trackingNumber);
+  useEffect(() => {
+    if (!carrierConnected || !hasParcel) return;
+    syncFetcher.submit(
+      { intent: "auto_sync", id: order.id },
+      { method: "POST", action: ORDERS_ACTION },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.id, carrierConnected, hasParcel]);
+  useEffect(() => {
+    if (syncFetcher.data?.message) shopify.toast.show(syncFetcher.data.message);
+  }, [syncFetcher.data, shopify]);
+  const syncing = syncFetcher.state !== "idle";
 
   useEffect(() => {
     const data = fetcher.data;
@@ -411,6 +435,12 @@ function OrderDetails({
         <s-section heading={carrierName || "Delivery company"}>
           <s-stack direction="block" gap="base">
             <s-stack direction="block" gap="small-200">
+              {syncing && (
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  <s-spinner size="base" accessibilityLabel="Syncing" />
+                  <s-text color="subdued">Getting the latest status…</s-text>
+                </s-stack>
+              )}
               <InfoRow label="Tracking">
                 <s-text fontWeight="semibold">{order.trackingNumber}</s-text>
               </InfoRow>

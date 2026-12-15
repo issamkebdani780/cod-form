@@ -27,7 +27,8 @@ import {
   deleteCarrierOrder,
   getCarrierOrderDetails,
   syncCarrierOrderStatuses,
-  syncCarrierStatusesIfStale,
+  autoSyncCarrierStatuses,
+  PARCEL_GONE_MESSAGE,
   uploadConfirmedOrdersBulk,
   uploadOrderToCarrier,
   validCarrierOrder,
@@ -74,12 +75,6 @@ export const loader = async ({ request }) => {
   const page = Math.max(
     1,
     parseInt(url.searchParams.get("page") || "1", 10) || 1,
-  );
-
-  // Best-effort throttled auto-sync (at most once every 15 min) so active
-  // shipments stay fresh without exceeding Ecotrack rate limits.
-  await syncCarrierStatusesIfStale({ admin, shop: session.shop }).catch(
-    () => { },
   );
 
   const [listResult, shippingContext, carrierSummary, shopResponse] =
@@ -130,6 +125,26 @@ export const loader = async ({ request }) => {
     carrierConnected: Boolean(carrierSummary),
     filters: { q, status, wilaya, delivery, carrier },
   };
+};
+
+// What a sync changed, in one sentence ("" when nothing changed).
+function syncMessage(res) {
+  const freedText = res.freed
+    ? `${res.freed} parcel(s) deleted at the delivery company: order(s) back to Confirmed`
+    : "";
+  if (!res.updated && !res.detailsUpdated && !res.markedPaid) return freedText;
+  return (
+    `Synced: ${res.updated || 0} status change(s), ${res.detailsUpdated || 0} order(s) with new details` +
+    (res.markedPaid ? `, ${res.markedPaid} order(s) marked as paid in Shopify` : "") +
+    (freedText ? `; ${freedText}` : "")
+  );
+}
+
+// The background sync started on opening the page reloads the orders only
+// when it really asked the delivery company (not when it was skipped).
+export const shouldRevalidate = ({ formData, actionResult, defaultShouldRevalidate }) => {
+  if (formData?.get("intent") === "auto_sync") return Boolean(actionResult?.synced);
+  return defaultShouldRevalidate;
 };
 
 export const action = async ({ request }) => {
@@ -217,20 +232,35 @@ export const action = async ({ request }) => {
       orderIds: ids.length > 0 ? ids : null,
     });
     if (!res.ok) return { ok: false, error: res.error };
-    const freedText = res.freed
-      ? `${res.freed} parcel(s) deleted at the delivery company: order(s) back to Confirmed`
-      : "";
     return {
       ok: true,
       // the window of a parcel that was just found deleted has nothing to show
       refreshDetails: Boolean(id) && !res.freed,
       closed: Boolean(id) && res.freed > 0,
-      message:
-        res.updated || res.detailsUpdated || res.markedPaid
-          ? `Synced: ${res.updated || 0} status change(s), ${res.detailsUpdated || 0} order(s) with new details` +
-            (res.markedPaid ? `, ${res.markedPaid} order(s) marked as paid in Shopify` : "") +
-            (freedText ? `; ${freedText}` : "")
-          : freedText || res.message || "Delivery statuses are up to date",
+      message: syncMessage(res) || res.message || "Delivery statuses are up to date",
+    };
+  }
+
+  // Started by the page itself on opening: quiet, a message only when
+  // something changed (the "Sync" button reports everything).
+  if (intent === "auto_sync") {
+    let res;
+    try {
+      res = await autoSyncCarrierStatuses({
+        admin,
+        shop: session.shop,
+        orderId: id || null,
+      });
+    } catch (error) {
+      res = { ok: false, error: error?.message || "Sync failed" };
+    }
+    if (!res.ok) return { auto: true, synced: false, syncError: res.error };
+    return {
+      auto: true,
+      synced: !res.skipped,
+      freed: res.freed || 0,
+      // one order: say plainly what happened to it
+      message: id && res.freed ? PARCEL_GONE_MESSAGE : syncMessage(res),
     };
   }
 
@@ -381,7 +411,29 @@ export default function OrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const bulkFetcher = useFetcher();
   const rowFetcher = useFetcher();
+  const syncFetcher = useFetcher();
   const shopify = useAppBridge();
+
+  // On opening the page, and on coming back to it, ask the delivery company
+  // for the real status of every parcel, in the background: the list
+  // refreshes by itself when it is done (the server spaces the syncs out).
+  useEffect(() => {
+    if (!carrierConnected) return undefined;
+    const sync = () => {
+      if (document.visibilityState !== "visible") return;
+      syncFetcher.submit({ intent: "auto_sync" }, { method: "POST" });
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carrierConnected]);
+
+  useEffect(() => {
+    if (syncFetcher.data?.message) shopify.toast.show(syncFetcher.data.message);
+  }, [syncFetcher.data, shopify]);
+  const autoSyncing = syncFetcher.state !== "idle";
+  const autoSyncError = autoSyncing ? "" : syncFetcher.data?.syncError || "";
 
   const [searchInput, setSearchInput] = useState(filters.q);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -487,7 +539,7 @@ export default function OrdersPage() {
       </s-button>
       <s-button
         slot="secondary-actions"
-        disabled={!carrierConnected || bulkBusy || undefined}
+        disabled={!carrierConnected || bulkBusy || autoSyncing || undefined}
         onClick={() =>
           bulkFetcher.submit({ intent: "sync_carrier" }, { method: "POST" })
         }
@@ -508,6 +560,29 @@ export default function OrdersPage() {
       )}
 
       <s-section>
+        {carrierConnected && (autoSyncing || autoSyncError) && (
+          <s-stack
+            direction="inline"
+            gap="small-200"
+            alignItems="center"
+            paddingBlockEnd="small"
+          >
+            {autoSyncing ? (
+              <>
+                <s-spinner size="base" accessibilityLabel="Syncing" />
+                <s-text color="subdued">
+                  Getting the latest delivery statuses from{" "}
+                  {carrierName || "the delivery company"}…
+                </s-text>
+              </>
+            ) : (
+              <s-text tone="critical">
+                Could not get the latest delivery statuses: {autoSyncError}
+              </s-text>
+            )}
+          </s-stack>
+        )}
+
         {/* Status tabs */}
         <s-stack
           direction="inline"

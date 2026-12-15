@@ -14,9 +14,6 @@ import { normalizePhone } from "./order.server";
 // (Ecotrack allows 50 requests per minute)
 const MAX_BULK_PARCELS = 30;
 
-const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
-const lastAutoSyncByShop = new Map();
-
 const NOT_SHIPPED = new Set([
   "en_preparation",
   "en_preparation_stock",
@@ -951,28 +948,36 @@ export async function getCarrierOrderDetails({ shop, orderId }) {
   };
 }
 
-// Lightweight auto-sync when viewing the orders table: refreshes active carrier
-// shipments at most once every 15 minutes per shop so Ecotrack rate limits are respected.
-export async function syncCarrierStatusesIfStale({ admin, shop }) {
+// Sync started on its own when the orders page (or one order) is opened, so
+// it always shows the real delivery status. Pages are opened often and the
+// company allows 50 requests a minute: a shop is synced at most once a minute
+// (one order: every 20 s), and a sync already running is shared, never
+// started twice.
+const SHOP_AUTO_SYNC_GAP_MS = 60 * 1000;
+const ORDER_AUTO_SYNC_GAP_MS = 20 * 1000;
+const lastAutoSync = new Map();
+const runningAutoSync = new Map();
+
+export async function autoSyncCarrierStatuses({ admin, shop, orderId = null }) {
+  const key = orderId ? `${shop}#${orderId}` : shop;
+  const running = runningAutoSync.get(key);
+  if (running) return running;
+
   const now = Date.now();
-  const last = lastAutoSyncByShop.get(shop) || 0;
-  if (now - last < AUTO_SYNC_COOLDOWN_MS) return { skipped: true };
+  const gap = orderId ? ORDER_AUTO_SYNC_GAP_MS : SHOP_AUTO_SYNC_GAP_MS;
+  const recent = (k, ms) => now - (lastAutoSync.get(k) || 0) < ms;
+  // the whole shop was just synced: the order is fresh too
+  if (recent(key, gap) || (orderId && recent(shop, ORDER_AUTO_SYNC_GAP_MS))) {
+    return { ok: true, skipped: true };
+  }
 
-  const staleThreshold = new Date(now - AUTO_SYNC_COOLDOWN_MS);
-  const hasStale = await prisma.codOrder.findFirst({
-    where: {
-      shop,
-      trackingNumber: { not: "" },
-      carrierStatus: { notIn: FINAL_CARRIER_STATUSES },
-      OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: staleThreshold } }],
-    },
-    select: { id: true },
-  });
-
-  lastAutoSyncByShop.set(shop, now);
-  if (!hasStale) return { skipped: true };
-
-  return syncCarrierOrderStatuses({ admin, shop });
+  if (lastAutoSync.size > 5000) lastAutoSync.clear();
+  lastAutoSync.set(key, now);
+  const run = syncCarrierOrderStatuses({ admin, shop, orderId }).finally(() =>
+    runningAutoSync.delete(key),
+  );
+  runningAutoSync.set(key, run);
+  return run;
 }
 
 // Fetches PDF labels for up to 30 selected orders and marks successfully

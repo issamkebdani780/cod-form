@@ -451,6 +451,36 @@ describe("orders page: carrier actions", () => {
     assert.equal(order().status, "upload_to_delivery");
   });
 
+  it("syncs on its own when the page opens, spaced out for the company's limit", async (t) => {
+    if (!online) return t.skip("no DNS");
+    const shop = "auto-sync.myshopify.com"; // its own shop: the spacing is per shop
+    db.carrier.push({ ...db.carrier[0], shop });
+    db.codOrder = [{ ...baseOrder(), shop }];
+    dhd.parcels = {}; // deleted there
+    const admin = { graphql: async () => ({ json: async () => ({ data: {} }) }) };
+    const statusCalls = () =>
+      dhd.requests.filter((r) => r.path === "/api/v1/get/orders/status").length;
+
+    // the page opened twice at once: one sync, shared
+    const [a, b] = await Promise.all([
+      svc.autoSyncCarrierStatuses({ admin, shop }),
+      svc.autoSyncCarrierStatuses({ admin, shop }),
+    ]);
+    assert.equal(a.ok, true, a.error);
+    assert.equal(a.freed, 1);
+    assert.deepEqual(b, a);
+    assert.equal(statusCalls(), 1);
+    assert.equal(order().status, "confirmed");
+    assert.equal(order().trackingNumber, "");
+
+    // opened again right after: nothing asked to the company
+    const again = await svc.autoSyncCarrierStatuses({ admin, shop });
+    assert.equal(again.skipped, true);
+    const one = await svc.autoSyncCarrierStatuses({ admin, shop, orderId: "o1" });
+    assert.equal(one.skipped, true, "the whole shop was just synced");
+    assert.equal(statusCalls(), 1);
+  });
+
   it("deleting a parcel already deleted there frees the order too", async (t) => {
     if (!online) return t.skip("no DNS");
     dhd.parcels = {};
