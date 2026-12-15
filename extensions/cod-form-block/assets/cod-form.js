@@ -730,7 +730,7 @@
           upsellRow.style.display = state.upsellAccepted && up.final > 0 ? "flex" : "none";
           upsellValue.textContent = "+" + formatMoney(up.final, currency);
           upsellLabel.textContent =
-            upsellChoices.length > 1 && chosenUpsell().title
+            chosenUpsell() && chosenUpsell().title
               ? t.upsellLine + " · " + chosenUpsell().title
               : t.upsellLine;
         }
@@ -1282,10 +1282,11 @@
           upBodyChildren.push(upThumb);
         }
         // the variants to choose from (sizes, colors…): choosing one adds
-        // the upsell to the order
+        // the upsell to the order. A single named variant is shown too, so
+        // the customer knows which size or color it is.
         var variantBox = null;
         var variantPills = [];
-        if (upsellChoices.length > 1) {
+        if (upsellChoices.length > 1 || (upsellChoices[0] && upsellChoices[0].title)) {
           variantBox = el("div", { class: "cod-variants cod-upsell-variants" });
           upsellChoices.forEach(function (choice) {
             var pill = el("button", {

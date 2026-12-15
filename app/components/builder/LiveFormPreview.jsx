@@ -433,7 +433,7 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
                 {offers.upsell.description}
               </div>
             )}
-            {upsellChoices.length > 1 && (
+            {(upsellChoices.length > 1 || upsellChoices[0]?.title) && (
               <div
                 style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}
               >
