@@ -33,6 +33,8 @@
       free: "مجاني",
       homeLabel: "التوصيل إلى المنزل",
       deskLabel: "التوصيل إلى مكتب شركة التوصيل (Stop desk)",
+      onlyDesk: "التوصيل متوفر فقط إلى مكتب شركة التوصيل (Stop desk)",
+      onlyHome: "التوصيل متوفر فقط إلى المنزل",
       deskUnavailable: "غير متوفر",
       total: "المجموع الكلي",
       orderRef: "رقم الطلب",
@@ -69,6 +71,8 @@
       free: "Gratuit",
       homeLabel: "Livraison à domicile",
       deskLabel: "Retrait en point relais (Stop desk)",
+      onlyDesk: "Livraison disponible uniquement en point relais (Stop desk)",
+      onlyHome: "Livraison disponible uniquement à domicile",
       deskUnavailable: "Indisponible",
       total: "Total à payer",
       orderRef: "Commande",
@@ -105,6 +109,8 @@
       free: "Free",
       homeLabel: "Home delivery",
       deskLabel: "Pick up at a stop desk",
+      onlyDesk: "Delivery is only available to a stop desk",
+      onlyHome: "Delivery is only available to your home",
       deskUnavailable: "Not available",
       total: "Total",
       orderRef: "Order",
@@ -858,16 +864,39 @@
             });
           }
           if (showDesk) {
+            // stop desk is the only method and the wilaya or commune is not
+            // chosen yet: shown as the method (with its price), not "unavailable"
+            var wilayaForDesk = selectedWilaya();
+            var deskPending =
+              !showHome &&
+              (!wilayaForDesk ||
+                (Boolean(fields.commune) &&
+                  !fields.commune.value &&
+                  (wilayaForDesk.desk || []).length > 0));
             options.push({
               type: "desk",
               label: deskText,
               price: rate ? rate.desk : null,
-              enabled: deskAvailable(),
+              enabled: deskAvailable() || deskPending,
             });
           }
 
+          // a single method (the merchant offers only one, or only one in
+          // this wilaya): say so, the customer has nothing to choose
+          if (options.length === 1) {
+            deliveryBox.appendChild(
+              el("div", {
+                class: "cod-delivery-note",
+                text: options[0].type === "desk" ? t.onlyDesk : t.onlyHome,
+              }),
+            );
+          }
+
           options.forEach(function (option) {
-            var isSelected = method === option.type && option.enabled;
+            // the only method is the one used
+            var isSelected =
+              option.enabled &&
+              (method === option.type || options.length === 1);
             var input = el("input", {
               type: "radio",
               name: "cod-delivery-" + formUid,
@@ -1613,7 +1642,8 @@
           ]);
           control.addEventListener("change", renderDelivery);
         } else if (item.type === "delivery") {
-          if (!hasRates || !(globalHome && globalDesk)) return;
+          // shown with one method too, so the customer knows which one it is
+          if (!hasRates || !(globalHome || globalDesk)) return;
           deliveryBox = el("div", { class: "cod-delivery" });
           wrap.appendChild(deliveryBox);
           form.appendChild(wrap);

@@ -4,6 +4,7 @@ import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { getSettings as getShippingSettings } from "../models/shipping.server";
 import {
   getOfferSettings,
   offersPublishStatus,
@@ -77,7 +78,7 @@ function fieldDisplayLabel(field) {
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
-  const [offers, templateRow, shopResp, published] = await Promise.all([
+  const [offers, templateRow, shopResp, published, delivery] = await Promise.all([
     getOfferSettings(session.shop),
     ensureDefaultTemplate(session.shop),
     admin.graphql(
@@ -90,6 +91,7 @@ export const loader = async ({ request }) => {
     ),
     // undefined: Shopify could not be read
     readPublishedOffers(admin).catch(() => undefined),
+    getShippingSettings(session.shop),
   ]);
 
   const templateConfig = normalizeConfig(JSON.parse(templateRow.config));
@@ -98,7 +100,14 @@ export const loader = async ({ request }) => {
   const publishStatus =
     published === undefined ? "unknown" : offersPublishStatus(offers, published);
 
-  return { offers, currencyCode, templateConfig, publishStatus };
+  return {
+    offers,
+    currencyCode,
+    templateConfig,
+    publishStatus,
+    // the delivery methods offered, for the preview (null: not set up yet)
+    deliveryMethods: delivery.exists ? delivery : null,
+  };
 };
 
 export const action = async ({ request }) => {
@@ -167,6 +176,7 @@ export default function OffersPage() {
     currencyCode,
     templateConfig,
     publishStatus,
+    deliveryMethods,
   } = useLoaderData();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
@@ -1167,6 +1177,7 @@ export default function OffersPage() {
             config={templateConfig}
             offers={offers}
             currencyCode={currencyCode}
+            deliveryMethods={deliveryMethods}
           />
         </div>
       </s-grid>

@@ -232,6 +232,19 @@
   cursor: not-allowed;
 }
 
+/* Only one delivery method is offered */
+.cod-delivery-note {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--cod-text, #111827);
+  background: var(--cod-field-bg, #f9fafb);
+  border: 1px dashed var(--cod-accent, var(--cod-button-bg, #059669));
+  border-radius: 10px;
+}
+
 /* Quantity stepper */
 .cod-qty-field {
   display: flex;

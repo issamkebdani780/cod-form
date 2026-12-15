@@ -31,6 +31,8 @@ const LABELS = {
     total: "المجموع الكلي",
     home: "التوصيل للمنزل",
     desk: "مكتب شركة التوصيل (Stop Desk)",
+    onlyDesk: "التوصيل متوفر فقط إلى مكتب شركة التوصيل (Stop desk)",
+    onlyHome: "التوصيل متوفر فقط إلى المنزل",
     currency: "د.ج",
     free: "مجاني",
     discount: "التخفيض",
@@ -48,6 +50,8 @@ const LABELS = {
     total: "Total à payer",
     home: "Livraison à domicile",
     desk: "Point relais (Stop Desk)",
+    onlyDesk: "Livraison disponible uniquement en point relais (Stop desk)",
+    onlyHome: "Livraison disponible uniquement à domicile",
     currency: "DA",
     free: "Gratuit",
     discount: "Réduction",
@@ -65,6 +69,8 @@ const LABELS = {
     total: "Total",
     home: "Home delivery",
     desk: "Stop desk pickup",
+    onlyDesk: "Delivery is only available to a stop desk",
+    onlyHome: "Delivery is only available to your home",
     currency: "DZD",
     free: "Free",
     discount: "Discount",
@@ -78,8 +84,19 @@ const LABELS = {
 
 const EMPTY_TIERS = [];
 
-export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
-  const [delivery, setDelivery] = useState("home");
+// deliveryMethods: the merchant's delivery settings ({ homeEnabled,
+// deskEnabled, homeLabel, deskLabel }); null shows both methods
+export function LiveFormPreview({
+  config,
+  offers = null,
+  currencyCode = "",
+  deliveryMethods = null,
+}) {
+  const [pickedDelivery, setDelivery] = useState("home");
+  const homeOn = deliveryMethods ? Boolean(deliveryMethods.homeEnabled) : true;
+  const deskOn = deliveryMethods ? Boolean(deliveryMethods.deskEnabled) : true;
+  // with one method, that one is used
+  const delivery = homeOn && deskOn ? pickedDelivery : deskOn ? "desk" : "home";
 
   const qtyOffersEnabled = Boolean(offers?.quantityOffers?.enabled);
   const tiers = offers?.quantityOffers?.tiers || EMPTY_TIERS;
@@ -137,7 +154,8 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
     : { originalPrice: 0, discount: 0, finalPrice: 0 };
   const upsellCharge = upsellEnabled && bumpOn ? upsellPricing.finalPrice : 0;
 
-  const baseShippingFee = delivery === "desk" ? 400 : 600;
+  const baseShippingFee =
+    !homeOn && !deskOn ? 0 : delivery === "desk" ? 400 : 600;
   const shippingFee = tierCalc.freeShipping ? 0 : baseShippingFee;
   const total = tierCalc.net + upsellCharge + shippingFee;
 
@@ -535,6 +553,20 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
   const renderField = (el) => {
     if (!el) return null;
     if (el.type === "delivery") {
+      const methods = [
+        homeOn && {
+          id: "home",
+          label: deliveryMethods?.homeLabel || t.home,
+          price: 600,
+        },
+        deskOn && {
+          id: "desk",
+          label: deliveryMethods?.deskLabel || t.desk,
+          price: 400,
+        },
+      ].filter(Boolean);
+      // the storefront hides the field when no method is offered
+      if (methods.length === 0) return null;
       return (
         <div key={el.id} style={{ marginBottom: 12 }}>
           <div
@@ -554,10 +586,22 @@ export function LiveFormPreview({ config, offers = null, currencyCode = "" }) {
               gap: 8,
             }}
           >
-            {[
-              { id: "home", label: t.home, price: 600 },
-              { id: "desk", label: t.desk, price: 400 },
-            ].map((opt) => {
+            {methods.length === 1 && (
+              <div
+                style={{
+                  padding: "8px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: textColor,
+                  background: fieldBg,
+                  border: `1px dashed ${accentColor}`,
+                  borderRadius: 10,
+                }}
+              >
+                {methods[0].id === "desk" ? t.onlyDesk : t.onlyHome}
+              </div>
+            )}
+            {methods.map((opt) => {
               const active = delivery === opt.id;
               return (
                 <div

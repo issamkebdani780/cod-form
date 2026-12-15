@@ -4,6 +4,7 @@ import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { getSettings as getShippingSettings } from "../models/shipping.server";
 import {
   getTemplate,
   normalizeConfig,
@@ -59,6 +60,8 @@ export const loader = async ({ request, params }) => {
     }
   }
 
+  const delivery = await getShippingSettings(session.shop);
+
   return {
     template: {
       id: template.id,
@@ -66,6 +69,8 @@ export const loader = async ({ request, params }) => {
       config: template.config,
     },
     publishStatus: status,
+    // the delivery methods offered, for the preview (null: not set up yet)
+    deliveryMethods: delivery.exists ? delivery : null,
   };
 };
 
@@ -154,7 +159,11 @@ function RangeControl({ label, value, min, max, unit = "", onChange }) {
 /* ---------- main visual builder page ---------- */
 
 export default function TemplateBuilder() {
-  const { template, publishStatus: liveStatus } = useLoaderData();
+  const {
+    template,
+    publishStatus: liveStatus,
+    deliveryMethods,
+  } = useLoaderData();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
 
@@ -863,7 +872,7 @@ export default function TemplateBuilder() {
 
         {/* Right column: Sticky live preview */}
         <div style={{ position: "sticky", top: 16 }}>
-          <LiveFormPreview config={config} />
+          <LiveFormPreview config={config} deliveryMethods={deliveryMethods} />
         </div>
       </s-grid>
 
