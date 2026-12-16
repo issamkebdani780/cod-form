@@ -5,6 +5,8 @@ import defaultAlgeria from "../data/default-algeria.json";
 import {
   DEFAULT_SETTINGS,
   NOT_OFFERED,
+  applyDeskChoices,
+  cleanDeskOff,
   compileShipping,
   parsePrice,
 } from "../lib/shippingRules";
@@ -25,6 +27,7 @@ export function getDefaultShippingSource() {
       name: w.name,
       communes: w.communes.length,
       desks: w.desk.length,
+      deskNames: w.desk,
     })),
   };
 }
@@ -73,17 +76,19 @@ function ratesFromRows(rows) {
     rates[row.wilayaCode] = {
       home: row.homePrice < 0 ? null : row.homePrice,
       desk: row.deskPrice < 0 ? null : row.deskPrice,
+      deskOff: cleanDeskOff(safeParse(row.deskOff || "[]", [])),
     };
   }
   return rates;
 }
 
-// { "16": { home: 450, desk: 300 | null } }  (null = not offered)
+// { "16": { home: 450, desk: 300 | null, deskOff: ["Kouba"] } }
+//   null = not offered; deskOff = the stop desks switched off
 export async function getRates(shop) {
   return ratesFromRows(await prisma.shippingRate.findMany({ where: { shop } }));
 }
 
-// rows: { "16": { home: "450", desk: "" } }   blank = not offered
+// rows: { "16": { home: "450", desk: "", deskOff: ["Kouba"] } }   blank = not offered
 export async function saveRates(shop, rows) {
   const operations = [];
   for (const [codeText, row] of Object.entries(rows)) {
@@ -91,11 +96,13 @@ export async function saveRates(shop, rows) {
     if (!Number.isInteger(wilayaCode) || wilayaCode <= 0) continue;
     const homePrice = parsePrice(row?.home) ?? NOT_OFFERED;
     const deskPrice = parsePrice(row?.desk) ?? NOT_OFFERED;
+    const off = cleanDeskOff(row?.deskOff);
+    const deskOff = off.length ? JSON.stringify(off) : "";
     operations.push(
       prisma.shippingRate.upsert({
         where: { shop_wilayaCode: { shop, wilayaCode } },
-        update: { homePrice, deskPrice },
-        create: { shop, wilayaCode, homePrice, deskPrice },
+        update: { homePrice, deskPrice, deskOff },
+        create: { shop, wilayaCode, homePrice, deskPrice, deskOff },
       }),
     );
   }
@@ -110,6 +117,10 @@ export async function loadShippingContext(shop) {
     prisma.carrierData.findUnique({ where: { shop } }),
   ]);
   const hasCarrierData = Boolean(dataRow);
+  const rates = ratesFromRows(rateRows);
+  const allLocations = dataRow
+    ? safeParse(dataRow.locations, [])
+    : defaultAlgeria.locations;
   return {
     // nothing saved at all: the app has not been set up yet
     configured: Boolean(settingsRow || dataRow || rateRows.length),
@@ -117,10 +128,10 @@ export async function loadShippingContext(shop) {
     settings: settingsRow
       ? pickSettings(settingsRow)
       : { ...DEFAULT_SETTINGS },
-    rates: ratesFromRows(rateRows),
-    locations: dataRow
-      ? safeParse(dataRow.locations, [])
-      : defaultAlgeria.locations,
+    rates,
+    // only the stop desks the merchant kept: the form, the order checks and
+    // the order editor all use this list
+    locations: applyDeskChoices(allLocations, rates),
   };
 }
 
@@ -139,8 +150,8 @@ export async function publishShippingData(admin, shop) {
 
 // what goes to the storefront's "shipping" metafield
 function publicShipping(context) {
-  const { mode, labels, rates } = compileShipping(context);
-  return { mode, labels, rates };
+  const { mode, labels, rates, desks } = compileShipping(context);
+  return { mode, labels, rates, desks };
 }
 
 // Compares the saved delivery settings with what the storefront uses (the raw

@@ -35,6 +35,8 @@
       deskLabel: "التوصيل إلى مكتب شركة التوصيل (Stop desk)",
       onlyDesk: "التوصيل متوفر فقط إلى مكتب شركة التوصيل (Stop desk)",
       onlyHome: "التوصيل متوفر فقط إلى المنزل",
+      deskPick: "مكتب التوصيل (Stop desk)",
+      deskPickPlaceholder: "اختر مكتب التوصيل",
       deskUnavailable: "غير متوفر",
       total: "المجموع الكلي",
       orderRef: "رقم الطلب",
@@ -73,6 +75,8 @@
       deskLabel: "Retrait en point relais (Stop desk)",
       onlyDesk: "Livraison disponible uniquement en point relais (Stop desk)",
       onlyHome: "Livraison disponible uniquement à domicile",
+      deskPick: "Point relais (Stop desk)",
+      deskPickPlaceholder: "Choisissez le point relais",
       deskUnavailable: "Indisponible",
       total: "Total à payer",
       orderRef: "Commande",
@@ -111,6 +115,8 @@
       deskLabel: "Pick up at a stop desk",
       onlyDesk: "Delivery is only available to a stop desk",
       onlyHome: "Delivery is only available to your home",
+      deskPick: "Stop desk",
+      deskPickPlaceholder: "Choose the stop desk",
       deskUnavailable: "Not available",
       total: "Total",
       orderRef: "Order",
@@ -383,6 +389,17 @@
     // codes are checked by the app (/apps/cod/promo), never listed in the page
     var promosCfg = offers.promos && offers.promos.enabled ? offers.promos : null;
     var rates = shipping && shipping.rates ? shipping.rates : {};
+    // the stop desks the merchant kept in each wilaya (older published data
+    // has none: then every stop desk of the wilaya)
+    var deskLists =
+      shipping && shipping.desks && typeof shipping.desks === "object"
+        ? shipping.desks
+        : null;
+    function wilayaDesks(w) {
+      if (!w) return [];
+      if (deskLists) return deskLists[w.code] || [];
+      return w.desk || [];
+    }
     var hasRates = Object.keys(rates).length > 0;
     var globalHome = false;
     var globalDesk = false;
@@ -607,6 +624,8 @@
       var pickedImages = {};
       var formUid = ++formCounter;
       var communePlaceholder = "";
+      var communeLabel = null;
+      var communeLabelText = "";
       var subtotalValue = el("span");
       var upsellRow = null;
       var upsellValue = el("span");
@@ -664,18 +683,15 @@
         return wilaya && rates[wilaya.code] ? rates[wilaya.code] : null;
       }
 
+      // stop desk is offered in the wilaya: the customer then picks one of
+      // its stop desks (the commune list becomes the list of stop desks)
       function deskAvailable() {
         var wilaya = selectedWilaya();
         var rate = currentRate();
         if (!wilaya || !rate || rate.desk === null || rate.desk === undefined) {
           return false;
         }
-        // If the merchant hid the commune dropdown, allow stop desk whenever the wilaya has desks
-        if (!fields.commune) {
-          return (wilaya.desk || []).length > 0;
-        }
-        var commune = fields.commune.value || "";
-        return !!(commune && (wilaya.desk || []).indexOf(commune) !== -1);
+        return wilayaDesks(wilaya).length > 0;
       }
 
       function homeOffered() {
@@ -864,15 +880,9 @@
             });
           }
           if (showDesk) {
-            // stop desk is the only method and the wilaya or commune is not
-            // chosen yet: shown as the method (with its price), not "unavailable"
-            var wilayaForDesk = selectedWilaya();
-            var deskPending =
-              !showHome &&
-              (!wilayaForDesk ||
-                (Boolean(fields.commune) &&
-                  !fields.commune.value &&
-                  (wilayaForDesk.desk || []).length > 0));
+            // stop desk is the only method and the wilaya is not chosen yet:
+            // shown as the method (with its price), not "unavailable"
+            var deskPending = !showHome && !selectedWilaya();
             options.push({
               type: "desk",
               label: deskText,
@@ -905,7 +915,8 @@
               disabled: option.enabled ? false : "disabled",
               onchange: function () {
                 state.deliveryType = option.type;
-                renderDelivery();
+                // home: the communes; stop desk: the wilaya's stop desks
+                refreshCommuneList();
               },
             });
             var children = [
@@ -944,33 +955,46 @@
         updateTotal();
       }
 
-      function fillCommunes() {
+      // The commune list follows the wilaya and the delivery method: with
+      // stop desk it lists the wilaya's stop desks (the customer picks the
+      // desk), otherwise all its communes. A choice still in the new list stays.
+      var communeListKey = "";
+      function refreshCommuneList() {
         var communeSelect = fields.commune;
         if (!communeSelect) {
           renderDelivery();
           return;
         }
-        var code = fields.wilaya ? fields.wilaya.value : "";
-        var wilaya = locations.find(function (w) {
-          return String(w.code) === code;
-        });
-        communeSelect.innerHTML = "";
-        communeSelect.appendChild(
-          el("option", { value: "", text: communePlaceholder }),
-        );
-        var list = wilaya ? wilaya.communes : [];
-        if (wilaya && hasRates && rates[wilaya.code]) {
-          var wilayaRate = rates[wilaya.code];
-          if (wilayaRate.home === null || wilayaRate.home === undefined) {
-            list = wilaya.desk || [];
+        var wilaya = selectedWilaya();
+        var deskMode = Boolean(wilaya) && selectedMethod() === "desk";
+        var key = (wilaya ? wilaya.code : "") + ":" + (deskMode ? "desk" : "commune");
+        if (key !== communeListKey) {
+          communeListKey = key;
+          var kept = communeSelect.value;
+          var list = !wilaya ? [] : deskMode ? wilayaDesks(wilaya) : wilaya.communes;
+          communeSelect.innerHTML = "";
+          communeSelect.appendChild(
+            el("option", {
+              value: "",
+              text: deskMode ? t.deskPickPlaceholder : communePlaceholder,
+            }),
+          );
+          list.forEach(function (c) {
+            communeSelect.appendChild(el("option", { value: c, text: c }));
+          });
+          if (kept && list.indexOf(kept) !== -1) communeSelect.value = kept;
+          else communeSelect.selectedIndex = 0;
+          communeSelect.disabled = !wilaya;
+          if (communeLabel && communeLabel.firstChild) {
+            communeLabel.firstChild.nodeValue = deskMode
+              ? t.deskPick
+              : communeLabelText;
           }
         }
-        list.forEach(function (c) {
-          communeSelect.appendChild(el("option", { value: c, text: c }));
-        });
-        communeSelect.selectedIndex = 0;
-        communeSelect.disabled = !wilaya;
         renderDelivery();
+      }
+      function fillCommunes() {
+        refreshCommuneList();
       }
 
       function buildOptionRows(showNames) {
@@ -1621,7 +1645,7 @@
               return (
                 r.desk !== null &&
                 r.desk !== undefined &&
-                (w.desk || []).length > 0
+                wilayaDesks(w).length > 0
               );
             })
             .forEach(function (w) {
@@ -1637,6 +1661,8 @@
         } else if (item.type === "commune") {
           if (!knownElementIds.wilaya) return;
           communePlaceholder = placeholder;
+          communeLabel = label;
+          communeLabelText = item.label;
           control = el("select", { disabled: "disabled" }, [
             el("option", { value: "", text: placeholder }),
           ]);
@@ -1782,7 +1808,10 @@
           .forEach(function (item) {
             var v = value(item.id);
             var problem = "";
-            if (item.required && !v) {
+            // with stop desk the customer must pick the stop desk
+            var deskToPick =
+              item.id === "commune" && selectedMethod() === "desk";
+            if ((item.required || deskToPick) && !v) {
               problem = t.required;
             } else if (
               item.type === "phone" &&

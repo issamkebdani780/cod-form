@@ -24,6 +24,95 @@ function inputStyle(enabled, value) {
   };
 }
 
+/** @type {import("react").CSSProperties} */
+const linkStyle = {
+  background: "none",
+  border: "none",
+  padding: 0,
+  color: "#005bd3",
+  cursor: "pointer",
+  fontSize: 12,
+  textAlign: "start",
+};
+
+// The stop desks of one wilaya: the merchant keeps the ones their delivery
+// company really has; customers choose among those in the form.
+function DeskChoices({
+  wilaya,
+  off,
+  open,
+  disabled,
+  onOpen,
+  onSetDeskOn,
+  onSetAllDesks,
+}) {
+  const names = wilaya.deskNames || [];
+  const kept = names.filter((c) => !off.includes(c)).length;
+  return (
+    <div style={{ marginTop: 4 }}>
+      <button
+        type="button"
+        style={{
+          ...linkStyle,
+          color: kept === 0 ? "#d72c0d" : linkStyle.color,
+        }}
+        aria-expanded={open}
+        onClick={onOpen}
+      >
+        {kept}/{names.length} stop desks {open ? "▴" : "▾"}
+      </button>
+      {open && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            marginTop: 6,
+          }}
+        >
+          <div style={{ display: "flex", gap: 10 }}>
+            <button
+              type="button"
+              style={linkStyle}
+              disabled={disabled}
+              onClick={() => onSetAllDesks(wilaya.code, true)}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              style={linkStyle}
+              disabled={disabled}
+              onClick={() => onSetAllDesks(wilaya.code, false)}
+            >
+              None
+            </button>
+          </div>
+          {names.map((c) => (
+            <label
+              key={c}
+              style={{
+                display: "flex",
+                gap: 6,
+                alignItems: "center",
+                fontSize: 13,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={!off.includes(c)}
+                disabled={disabled}
+                onChange={(e) => onSetDeskOn(wilaya.code, c, e.target.checked)}
+              />
+              {c}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WilayaRatesTable({
   source,
   form,
@@ -31,8 +120,19 @@ export function WilayaRatesTable({
   onUseCompanyPrices,
   onApplyBulk,
   onAddMargin,
+  onSetDeskOn,
+  onSetAllDesks,
 }) {
   const [search, setSearch] = useState("");
+  // wilayas whose list of stop desks is open
+  const [openDesks, setOpenDesks] = useState(() => new Set());
+  const toggleDesks = (code) =>
+    setOpenDesks((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
   const [bulkHome, setBulkHome] = useState("");
   const [bulkDesk, setBulkDesk] = useState("");
   const [margin, setMargin] = useState("100");
@@ -54,7 +154,9 @@ export function WilayaRatesTable({
       <s-stack direction="block" gap="base">
         <s-text color="subdued" fontSize="small">
           Leave a field empty to disable that method in a wilaya. Enter{" "}
-          <strong>0</strong> to offer free delivery for that wilaya.
+          <strong>0</strong> to offer free delivery for that wilaya. Under each
+          stop desk price, keep only the stop desks your delivery company really
+          has: customers choose one of them in the form.
         </s-text>
 
         <s-box
@@ -80,7 +182,9 @@ export function WilayaRatesTable({
                     : "Copy carrier rates"}
                 </s-button>
 
-                <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
+                <div
+                  style={{ display: "flex", alignItems: "flex-end", gap: 6 }}
+                >
                   <PNumberField
                     label="Margin over carrier (DZD)"
                     value={margin}
@@ -115,7 +219,9 @@ export function WilayaRatesTable({
                 />
                 <s-button
                   variant="secondary"
-                  onClick={() => onApplyBulk({ home: bulkHome, desk: bulkDesk })}
+                  onClick={() =>
+                    onApplyBulk({ home: bulkHome, desk: bulkDesk })
+                  }
                 >
                   Apply flat
                 </s-button>
@@ -185,21 +291,32 @@ export function WilayaRatesTable({
                     </s-table-cell>
                     <s-table-cell>
                       {w.desks > 0 ? (
-                        <input
-                          style={inputStyle(form.deskEnabled, row.desk)}
-                          type="text"
-                          inputMode="numeric"
-                          aria-label={`Stop desk price, ${w.name}`}
-                          aria-invalid={
-                            form.deskEnabled && priceProblem(row.desk) !== ""
-                          }
-                          placeholder="Off"
-                          disabled={!form.deskEnabled}
-                          value={row.desk}
-                          onChange={(e) =>
-                            onSetRow(w.code, { desk: e.target.value })
-                          }
-                        />
+                        <>
+                          <input
+                            style={inputStyle(form.deskEnabled, row.desk)}
+                            type="text"
+                            inputMode="numeric"
+                            aria-label={`Stop desk price, ${w.name}`}
+                            aria-invalid={
+                              form.deskEnabled && priceProblem(row.desk) !== ""
+                            }
+                            placeholder="Off"
+                            disabled={!form.deskEnabled}
+                            value={row.desk}
+                            onChange={(e) =>
+                              onSetRow(w.code, { desk: e.target.value })
+                            }
+                          />
+                          <DeskChoices
+                            wilaya={w}
+                            off={row.deskOff || []}
+                            open={openDesks.has(w.code)}
+                            disabled={!form.deskEnabled}
+                            onOpen={() => toggleDesks(w.code)}
+                            onSetDeskOn={onSetDeskOn}
+                            onSetAllDesks={onSetAllDesks}
+                          />
+                        </>
                       ) : (
                         <s-badge tone="neutral">No stop desk</s-badge>
                       )}

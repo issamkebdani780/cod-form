@@ -57,7 +57,9 @@ export function CarrierCard({ carrier, knownCarriers, firstTime, locked }) {
         <s-box paddingBlockEnd="base">
           <s-banner tone="info" heading="Step 1: Connect your delivery company">
             Paste your Ecotrack API token to automatically load all active
-            wilayas, communes, stop desks, and official delivery fees.
+            wilayas, communes, stop desks, and official delivery fees. No
+            token? Use the default DHD prices and stop desks: you can change
+            the prices and choose the stop desks of each wilaya below.
           </s-banner>
         </s-box>
       )}
@@ -145,12 +147,27 @@ export function CarrierCard({ carrier, knownCarriers, firstTime, locked }) {
                 <s-button
                   variant="secondary"
                   disabled={off}
+                  onClick={() => run("use_default")}
+                >
+                  Use default rates (no token)
+                </s-button>
+              )}
+              {firstTime && (
+                <s-button
+                  variant="tertiary"
+                  disabled={off}
                   onClick={() => run("skip")}
                 >
                   Skip for now (free delivery)
                 </s-button>
               )}
             </s-stack>
+            {!firstTime && (
+              <s-text color="subdued" fontSize="small">
+                No token connected: your form uses the default DHD wilayas,
+                communes and stop desks, with the prices below.
+              </s-text>
+            )}
           </s-stack>
         </form>
       ) : (

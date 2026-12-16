@@ -57,6 +57,8 @@ model ShippingRate {
   wilayaCode Int
   homePrice  Int
   deskPrice  Int
+  // JSON list of the stop desk communes the merchant switched off ("" = none)
+  deskOff    String @default("")
   @@unique([shop, wilayaCode])
 }
 

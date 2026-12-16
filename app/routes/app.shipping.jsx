@@ -27,6 +27,7 @@ import {
 } from "../models/shipping.server";
 import {
   DEFAULT_SETTINGS,
+  deskChoiceProblem,
   parsePrice,
   ratesProblem,
 } from "../lib/shippingRules";
@@ -148,6 +149,22 @@ export const action = async ({ request }) => {
       };
     }
 
+    // no token: the built-in DHD prices and stop desks, priced by wilaya
+    if (intent === "use_default") {
+      const source = getDefaultShippingSource();
+      await saveSettings(shop, DEFAULT_SETTINGS);
+      if (Object.keys(await getRates(shop)).length === 0) {
+        await saveRates(shop, startingRows(source.wilayas, {}, source.fees));
+      }
+      const failed = await publish();
+      if (failed) return { ok: false, saved: true, intent, error: failed };
+      return {
+        ok: true,
+        intent,
+        message: "Default delivery prices and stop desks are now used.",
+      };
+    }
+
     if (intent === "skip") {
       await saveSettings(shop, { ...DEFAULT_SETTINGS, mode: "free" });
       await publish();
@@ -182,6 +199,10 @@ export const action = async ({ request }) => {
       }
       const badPrice = ratesProblem(settings, rows, await wilayaNames(shop));
       if (badPrice) return { ok: false, intent, error: badPrice };
+      const carrierNow = await getCarrierSummary(shop);
+      const allDesks = (carrierNow || getDefaultShippingSource()).wilayas;
+      const badDesks = deskChoiceProblem(settings, rows, allDesks);
+      if (badDesks) return { ok: false, intent, error: badDesks };
       if (settings.mode === "province") {
         const anyPrice = Object.values(rows).some(
           (r) =>
@@ -230,11 +251,13 @@ function startingRows(wilayas, rates, defaultFees) {
       rows[w.code] = {
         home: rate && rate.home !== null ? String(rate.home) : "",
         desk: rate && rate.desk !== null ? String(rate.desk) : "",
+        deskOff: rate?.deskOff || [],
       };
     } else {
       rows[w.code] = {
         home: fee && fee.home > 0 ? String(fee.home) : "",
         desk: fee && fee.desk > 0 && w.desks > 0 ? String(fee.desk) : "",
+        deskOff: [],
       };
     }
   }
@@ -271,7 +294,9 @@ function DeliveryOptions({
   // the storefront doesn't have the saved settings (e.g. a publish failed):
   // allow Save even without edits
   const needsPublish = publishStatus === "stale";
-  const canSave = dirty || needsPublish;
+  // never saved: the prices shown are only a proposal (the form delivers for
+  // free until they are saved), so Save is available without edits
+  const canSave = dirty || needsPublish || !settings.exists;
   // set on the click itself: a second click before the page re-renders
   // must not send a second save
   const inFlight = useRef(false);
@@ -317,7 +342,9 @@ function DeliveryOptions({
 
   const save = () => {
     if (saving || inFlight.current) return;
-    const problem = ratesProblem(form, form.rows, wilayaName);
+    const problem =
+      ratesProblem(form, form.rows, wilayaName) ||
+      deskChoiceProblem(form, form.rows, source.wilayas);
     setCheckError(problem);
     if (problem) {
       shopify.toast.show(problem, { isError: true });
@@ -346,6 +373,7 @@ function DeliveryOptions({
       for (const w of source.wilayas) {
         const fee = source.fees[w.code];
         rows[w.code] = {
+          ...f.rows[w.code],
           home: fee && fee.home > 0 ? String(fee.home) : "",
           desk: fee && fee.desk > 0 && w.desks > 0 ? String(fee.desk) : "",
         };
@@ -359,6 +387,7 @@ function DeliveryOptions({
       for (const w of source.wilayas) {
         const fee = source.fees[w.code];
         rows[w.code] = {
+          ...f.rows[w.code],
           home:
             fee && fee.home > 0 ? String(Math.max(0, fee.home + delta)) : "",
           desk:
@@ -368,6 +397,27 @@ function DeliveryOptions({
         };
       }
       return { ...f, rows };
+    });
+
+  // the stop desks offered in one wilaya (deskOff lists those switched off)
+  const setDeskOn = (code, commune, on) =>
+    setForm((f) => {
+      const row = f.rows[code] || { home: "", desk: "", deskOff: [] };
+      const off = (row.deskOff || []).filter((c) => c !== commune);
+      if (!on) off.push(commune);
+      const names = source.wilayas.find((w) => w.code === code)?.deskNames || [];
+      // in the list's order, so the same choice always gives the same data
+      const ordered = names.filter((c) => off.includes(c));
+      return { ...f, rows: { ...f.rows, [code]: { ...row, deskOff: ordered } } };
+    });
+  const setAllDesks = (code, on) =>
+    setForm((f) => {
+      const row = f.rows[code] || { home: "", desk: "", deskOff: [] };
+      const names = source.wilayas.find((w) => w.code === code)?.deskNames || [];
+      return {
+        ...f,
+        rows: { ...f.rows, [code]: { ...row, deskOff: on ? [] : [...names] } },
+      };
     });
 
   const applyBulk = ({ home, desk }) =>
@@ -498,6 +548,8 @@ function DeliveryOptions({
           onUseCompanyPrices={useCompanyPrices}
           onApplyBulk={applyBulk}
           onAddMargin={applyMargin}
+          onSetDeskOn={setDeskOn}
+          onSetAllDesks={setAllDesks}
         />
       )}
     </>

@@ -64,11 +64,56 @@ export function ratesProblem(settings, rows, wilayaName = () => "") {
   return "";
 }
 
+// The stop desk communes the merchant switched off in one wilaya, cleaned
+// (strings, trimmed, no duplicates, bounded).
+export function cleanDeskOff(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const item of value) {
+    const name = String(item ?? "").trim().slice(0, 80);
+    if (name && !out.includes(name)) out.push(name);
+    if (out.length >= 300) break;
+  }
+  return out;
+}
+
+// The locations with only the stop desks the merchant kept
+// (rates[code].deskOff lists the desk communes switched off).
+export function applyDeskChoices(locations, rates) {
+  return locations.map((w) => {
+    const off = rates?.[w.code]?.deskOff;
+    if (!Array.isArray(off) || off.length === 0) return w;
+    return { ...w, desk: (w.desk || []).filter((c) => !off.includes(c)) };
+  });
+}
+
+// A stop desk price in a wilaya where the merchant switched every desk off:
+// customers could never pick one, so it is refused ("" when fine).
+//   wilayas: [{ code, name, deskNames: [...] }] (all the desks, before the choice)
+export function deskChoiceProblem(settings, rows, wilayas) {
+  if (!settings || settings.mode !== "province" || !settings.deskEnabled) {
+    return "";
+  }
+  for (const w of wilayas || []) {
+    const row = rows?.[w.code];
+    const names = w.deskNames || [];
+    if (!row || names.length === 0) continue;
+    if (String(row.desk ?? "").trim() === "") continue;
+    const off = cleanDeskOff(row.deskOff);
+    if (names.every((c) => off.includes(c))) {
+      return `Wilaya ${String(w.code).padStart(2, "0")} ${w.name}: every stop desk is switched off. Switch one on, or leave the stop desk price empty.`;
+    }
+  }
+  return "";
+}
+
 // What the storefront and the order logic use.
 //   settings:  { mode, homeEnabled, deskEnabled, homeLabel, deskLabel }
 //   rates:     { "16": { home: 450, desk: 300 | null } }  (the merchant's prices)
 //   locations: [{ code, name, communes: [...], desk: [...] }]  (from the company)
-// Result: { mode, labels, rates: { "16": { home: number|null, desk: number|null } }, open, knownDesks }
+// Result: { mode, labels, rates: { "16": { home: number|null, desk: number|null } }, desks, open, knownDesks }
+//   - desks: { "16": ["Bab Ezzouar", ...] } the stop desks customers can pick
+//     where stop desk is offered
 //   - null means "not offered"
 //   - open: no restriction at all (free delivery and no company data)
 export function compileShipping({ settings, rates, locations }) {
@@ -88,9 +133,10 @@ export function compileShipping({ settings, rates, locations }) {
         if (home !== null || desk !== null) out[code] = { home, desk };
       }
     }
-    return { mode: settings.mode, labels, rates: out, open: free, knownDesks: false };
+    return { mode: settings.mode, labels, rates: out, desks: {}, open: free, knownDesks: false };
   }
 
+  const desks = {};
   for (const wilaya of locations) {
     const row = rates[wilaya.code];
     const hasDeskCommune = (wilaya.desk || []).length > 0;
@@ -105,8 +151,9 @@ export function compileShipping({ settings, rates, locations }) {
         settings.deskEnabled && hasDeskCommune ? (row.desk ?? null) : null;
     }
     if (home !== null || desk !== null) out[wilaya.code] = { home, desk };
+    if (desk !== null) desks[wilaya.code] = [...wilaya.desk];
   }
-  return { mode: settings.mode, labels, rates: out, open: false, knownDesks: true };
+  return { mode: settings.mode, labels, rates: out, desks, open: false, knownDesks: true };
 }
 
 export function findWilaya(locations, code) {
