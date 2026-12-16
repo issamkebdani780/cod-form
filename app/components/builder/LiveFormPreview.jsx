@@ -23,6 +23,189 @@ function hexToRgba(hex, opacity) {
   })`;
 }
 
+// Sample choices for the preview's dropdowns (the storefront loads the real
+// wilayas and communes).
+const PREVIEW_CHOICES = {
+  wilaya: {
+    ar: ["01 أدرار", "02 الشلف", "09 البليدة", "16 الجزائر", "19 سطيف", "25 قسنطينة", "31 وهران", "35 بومرداس"],
+    fr: ["01 Adrar", "02 Chlef", "09 Blida", "16 Alger", "19 Sétif", "25 Constantine", "31 Oran", "35 Boumerdès"],
+    en: ["01 Adrar", "02 Chlef", "09 Blida", "16 Algiers", "19 Setif", "25 Constantine", "31 Oran", "35 Boumerdes"],
+  },
+  commune: {
+    ar: ["الجزائر الوسطى", "باب الوادي", "بئر مراد رايس", "حيدرة", "القبة"],
+    fr: ["Alger Centre", "Bab El Oued", "Bir Mourad Raïs", "Hydra", "Kouba"],
+    en: ["Algiers Centre", "Bab El Oued", "Bir Mourad Rais", "Hydra", "Kouba"],
+  },
+};
+const PREVIEW_SEARCH = { ar: "بحث", fr: "Rechercher", en: "Search" };
+
+function PreviewChevron({ color, open }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      width="16"
+      height="16"
+      aria-hidden="true"
+      style={{
+        flexShrink: 0,
+        color,
+        transform: open ? "rotate(180deg)" : "none",
+        transition: "transform 0.15s ease",
+      }}
+    >
+      <path
+        d="m5 7.5 5 5 5-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+// The preview's dropdown, drawn like the storefront's: a field that opens a
+// list under it, with a search box for long lists. Picking only changes the
+// preview.
+function PreviewSelect({ el, language, fieldStyle, design, colors }) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState("");
+  const lang = PREVIEW_SEARCH[language] ? language : "ar";
+  const sample = PREVIEW_CHOICES[el.type];
+  const choices = sample
+    ? sample[lang]
+    : el.options && el.options.length
+      ? el.options
+      : ["Option 1", "Option 2"];
+  const searchable = el.type === "wilaya";
+  const radius = design.fieldRadius ?? 10;
+  const border = design.borderColor || "#e5e7eb";
+
+  return (
+    <div style={{ position: "relative" }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        style={{
+          ...fieldStyle,
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          textAlign: "start",
+          cursor: "pointer",
+          font: "inherit",
+          fontSize: fieldStyle.fontSize,
+          borderColor: open ? colors.accent : undefined,
+          boxShadow: open ? `0 0 0 3px ${hexToRgba(colors.accent, 18)}` : "none",
+        }}
+      >
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            color: picked ? colors.text : colors.muted,
+          }}
+        >
+          {picked || el.placeholder || el.label}
+        </span>
+        <PreviewChevron color={colors.muted} open={open} />
+      </button>
+      {open && (
+        <div
+          style={{
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            insetInline: 0,
+            zIndex: 5,
+            background: colors.bg,
+            color: colors.text,
+            border: `1px solid ${border}`,
+            borderRadius: Math.max(10, radius),
+            boxShadow: "0 12px 32px rgba(15, 23, 42, 0.14)",
+            overflow: "hidden",
+          }}
+        >
+          {searchable && (
+            <div style={{ padding: 8, borderBottom: `1px solid ${border}` }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  height: 38,
+                  padding: "0 10px",
+                  borderRadius: Math.max(8, radius - 2),
+                  border: `1px solid ${border}`,
+                  background: colors.field,
+                  color: colors.muted,
+                  fontSize: 14,
+                }}
+              >
+                <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+                  <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" />
+                  <path d="M13.2 13.2 17 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+                {PREVIEW_SEARCH[lang]}
+              </div>
+            </div>
+          )}
+          <div style={{ padding: 6, maxHeight: 220, overflowY: "auto" }}>
+            {choices.map((choice) => {
+              const selected = choice === picked;
+              return (
+                <button
+                  key={choice}
+                  type="button"
+                  onClick={() => {
+                    setPicked(choice);
+                    setOpen(false);
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    width: "100%",
+                    minHeight: 40,
+                    padding: "8px 12px",
+                    border: 0,
+                    borderRadius: Math.max(6, radius - 4),
+                    background: selected ? hexToRgba(colors.text, 6) : "transparent",
+                    color: selected ? colors.accent : colors.text,
+                    fontWeight: selected ? 600 : 400,
+                    font: "inherit",
+                    fontSize: 15,
+                    textAlign: "start",
+                    cursor: "pointer",
+                  }}
+                >
+                  <span style={{ flex: 1 }}>{choice}</span>
+                  {selected && (
+                    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                      <path
+                        d="m5 10.5 3.2 3.2L15 7"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const LABELS = {
   ar: {
     sampleProduct: "حذاء رياضي كلاسيكي",
@@ -861,9 +1044,20 @@ export function LiveFormPreview({
         ) : el.type === "wilaya" ||
           el.type === "commune" ||
           el.type === "select" ? (
-          <select disabled style={fieldStyle}>
-            <option>{el.placeholder || el.label}</option>
-          </select>
+          <PreviewSelect
+            key={`${el.id}-${config.language}`}
+            el={el}
+            language={config.language}
+            fieldStyle={fieldStyle}
+            design={d}
+            colors={{
+              text: textColor,
+              muted: mutedColor,
+              accent: accentColor,
+              field: fieldBg,
+              bg: d.bg || "#ffffff",
+            }}
+          />
         ) : (
           <input
             readOnly

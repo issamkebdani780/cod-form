@@ -126,9 +126,18 @@ export function Dropdown({
     const r = el.getBoundingClientRect();
     const below = window.innerHeight - r.bottom;
     const up = below < Math.min(PANEL_MAX_HEIGHT, 240) && r.top > below;
+    // the list stays inside the screen: at least the trigger's width (220px
+    // for small triggers), lined up with the trigger's right edge when it
+    // would run past the screen's edge
+    const gap = 8;
+    const room = window.innerWidth - gap * 2;
+    const width = Math.min(Math.max(r.width, 220), room);
+    let left = r.left;
+    if (left + width > window.innerWidth - gap) left = r.right - width;
+    left = Math.min(Math.max(left, gap), window.innerWidth - gap - width);
     setPlace({
-      left: r.left,
-      width: r.width,
+      left,
+      width,
       up,
       top: up ? undefined : r.bottom + 6,
       bottom: up ? window.innerHeight - r.top + 6 : undefined,
@@ -245,7 +254,7 @@ export function Dropdown({
             className={`ct-dd__panel${place.up ? " is-up" : ""}`}
             style={{
               left: place.left,
-              width: Math.max(place.width, 220),
+              width: place.width,
               top: place.top,
               bottom: place.bottom,
               maxHeight: place.maxHeight,
