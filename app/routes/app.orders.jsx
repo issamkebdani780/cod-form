@@ -449,8 +449,14 @@ export default function OrdersPage() {
   useEffect(() => {
     if (syncFetcher.data?.message) shopify.toast.show(syncFetcher.data.message);
   }, [syncFetcher.data, shopify]);
+  // the background sync is not shown on the page; a failure is only logged
+  // (the "Sync with delivery company" button shows its errors)
+  useEffect(() => {
+    if (syncFetcher.data?.syncError) {
+      console.warn("Delivery status sync failed:", syncFetcher.data.syncError);
+    }
+  }, [syncFetcher.data]);
   const autoSyncing = syncFetcher.state !== "idle";
-  const autoSyncError = autoSyncing ? "" : syncFetcher.data?.syncError || "";
 
   const [searchInput, setSearchInput] = useState(filters.q);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -577,29 +583,6 @@ export default function OrdersPage() {
       )}
 
       <s-section>
-        {carrierConnected && (autoSyncing || autoSyncError) && (
-          <s-stack
-            direction="inline"
-            gap="small-200"
-            alignItems="center"
-            paddingBlockEnd="small"
-          >
-            {autoSyncing ? (
-              <>
-                <s-spinner size="base" accessibilityLabel="Syncing" />
-                <s-text color="subdued">
-                  Getting the latest delivery statuses from{" "}
-                  {carrierName || "the delivery company"}…
-                </s-text>
-              </>
-            ) : (
-              <s-text tone="critical">
-                Could not get the latest delivery statuses: {autoSyncError}
-              </s-text>
-            )}
-          </s-stack>
-        )}
-
         {/* Status tabs */}
         <s-stack
           direction="inline"
