@@ -137,6 +137,64 @@ export function cleanColumns(raw, kind = "placed") {
     .map((k) => (isKnownField(k) ? String(k).slice(0, 80) : "empty"));
 }
 
+// Other names a merchant (or another app) gives these columns: en / fr / ar.
+const FIELD_ALIASES = {
+  date: ["date", "date time", "datetime", "date et heure", "created at", "order date", "time", "التاريخ"],
+  order_number: ["order", "order number", "order no", "order name", "order id", "commande", "numero de commande", "n commande", "رقم الطلب"],
+  status: ["status", "order status", "statut", "etat", "الحالة"],
+  full_name: ["name", "full name", "customer", "customer name", "client", "nom", "nom complet", "nom et prenom", "الاسم", "الاسم الكامل"],
+  first_name: ["first name", "prenom"],
+  last_name: ["last name", "nom de famille"],
+  phone: ["phone", "phone number", "telephone", "tel", "mobile", "numero", "numero de telephone", "الهاتف", "رقم الهاتف"],
+  wilaya: ["wilaya", "province", "state", "region", "الولاية"],
+  commune: ["commune", "city", "ville", "البلدية"],
+  address: ["address", "adresse", "العنوان"],
+  delivery_type: ["delivery", "delivery method", "delivery type", "shipping method", "livraison", "type de livraison", "mode de livraison", "التوصيل"],
+  tracking: ["tracking", "tracking number", "tracking code", "suivi"],
+  product: ["product", "product title", "product name", "produit", "nom du produit", "المنتج"],
+  variant: ["variant", "variant title", "variante", "option"],
+  quantity: ["quantity", "qty", "quantite", "qte", "الكمية"],
+  shipping: ["shipping", "shipping price", "shipping fee", "shipping cost", "delivery price", "delivery fee", "frais de livraison", "سعر التوصيل"],
+  discount: ["discount", "remise", "reduction", "التخفيض"],
+  total: ["total", "total price", "total amount", "amount", "price", "prix", "prix total", "montant", "المجموع", "السعر"],
+  products_total: ["subtotal", "sous total"],
+  promo_code: ["promo code", "coupon", "discount code", "code promo"],
+  offer: ["offer", "bundle", "offre"],
+};
+
+// "Téléphone :" -> "telephone"
+const headerKey = (text) =>
+  String(text || "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/**
+ * Matches the names in row 1 of an existing tab to our fields. A name we
+ * don't know is an empty column (left to the merchant). Each field once.
+ * `formFields` = the labels of the merchant's own form fields.
+ */
+export function guessColumns(headers, formFields = []) {
+  const names = new Map();
+  const add = (name, key) => {
+    const k = headerKey(name);
+    if (k && !names.has(k)) names.set(k, key);
+  };
+  SHEET_FIELDS.forEach((f) => f.key !== "empty" && add(f.label, f.key));
+  formFields.forEach((label) => add(label, formFieldKey(label)));
+  Object.entries(FIELD_ALIASES).forEach(([key, list]) => FIELD_MAP[key] && list.forEach((n) => add(n, key)));
+
+  const used = new Set();
+  return (Array.isArray(headers) ? headers : []).slice(0, MAX_SHEET_COLUMNS).map((name) => {
+    const key = names.get(headerKey(name));
+    if (!key || used.has(key)) return "empty";
+    used.add(key);
+    return key;
+  });
+}
+
 function parseAttribution(raw) {
   try {
     return typeof raw === "string" ? JSON.parse(raw || "{}") : raw || {};

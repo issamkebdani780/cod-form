@@ -19,9 +19,11 @@ import {
   getSheetsState,
   googleAuthUrl,
   googleSetup,
+  listTabs,
   pickerUrl,
   saveColumns,
   unlinkSheet,
+  chooseTab,
 } from "../models/googleSheets.server";
 import { isCustomElement } from "../lib/defaultConfig";
 import {
@@ -98,6 +100,18 @@ export const action = async ({ request }) => {
       return {
         ok: true,
         message: "Columns saved: the column names and the orders already in the sheet are being updated",
+      };
+    }
+    if (intent === "list_tabs") {
+      return { ok: true, ...(await listTabs(shop, kind)) };
+    }
+    if (intent === "use_tab") {
+      const target = await chooseTab(shop, kind, Number(form.get("sheetId")), await formFieldsOf(shop));
+      return {
+        ok: true,
+        message: target.adopted
+          ? `Orders now go to "${target.tab}": check the matched columns`
+          : `Orders now go to "${target.tab}"`,
       };
     }
     if (intent === "disconnect") {
@@ -402,6 +416,118 @@ function ColumnsEditor({ kind, sheet, formFields, fetcher }) {
   );
 }
 
+/* ------------------------------------------------------------- tab choice */
+function TabChooser({ kind, sheet, fetcher, onClose }) {
+  const tabsFetcher = useFetcher();
+  const [choice, setChoice] = useState(sheet.sheetId);
+  useEffect(() => {
+    tabsFetcher.submit({ intent: "list_tabs", kind }, { method: "POST" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const tabs = tabsFetcher.data?.tabs || [];
+  const loading = tabsFetcher.state !== "idle" || !tabsFetcher.data;
+  const picked = tabs.find((t) => t.sheetId === choice);
+  const busy = fetcher.state !== "idle";
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        style={{ position: "absolute", inset: 0, border: 0, background: "rgba(15,23,42,.52)", cursor: "default" }}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tab the orders go to"
+        style={{ position: "relative", background: "#fff", borderRadius: 14, width: "min(520px, 100%)", maxHeight: "86vh", display: "flex", flexDirection: "column", boxShadow: "0 20px 50px rgba(15,23,42,.25)" }}
+      >
+        <div style={{ display: "flex", alignItems: "center", padding: "14px 18px", borderBottom: "1px solid #e3e3e3" }}>
+          <strong style={{ fontSize: 15, flex: 1 }}>Which tab do the {kind === "abandoned" ? "abandoned orders" : "orders"} go to?</strong>
+          <button type="button" aria-label="Close" onClick={onClose} style={{ border: 0, background: "none", fontSize: 20, cursor: "pointer", color: "#616161" }}>×</button>
+        </div>
+        <div style={{ overflowY: "auto", padding: "12px 18px" }}>
+          {loading ? (
+            <s-stack direction="inline" gap="small-200" alignItems="center">
+              <s-spinner size="base" accessibilityLabel="Loading the tabs" />
+              <s-text color="subdued">Loading the tabs…</s-text>
+            </s-stack>
+          ) : tabsFetcher.data?.error ? (
+            <s-banner tone="critical">{tabsFetcher.data.error}</s-banner>
+          ) : (
+            <div role="radiogroup" aria-label="Tabs" style={{ display: "grid", gap: 6 }}>
+              {tabs.map((t) => (
+                <label
+                  key={t.sheetId}
+                  style={{
+                    display: "flex",
+                    gap: 10,
+                    alignItems: "flex-start",
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    cursor: "pointer",
+                    border: `1px solid ${choice === t.sheetId ? "#303030" : "#e3e3e3"}`,
+                    background: choice === t.sheetId ? "#f6f6f7" : "#fff",
+                  }}
+                >
+                  <input type="radio" name="sheet-tab" checked={choice === t.sheetId} onChange={() => setChoice(t.sheetId)} style={{ marginTop: 3 }} />
+                  <span style={{ fontWeight: 600 }}>
+                    {t.title}
+                    <span style={{ display: "block", fontSize: 12, fontWeight: 400, color: "#8a8a8a" }}>
+                      {t.app
+                        ? t.sheetId < 0
+                          ? "CODTrack's own tab (added to the spreadsheet)"
+                          : "CODTrack's own tab"
+                        : "Your tab: its row 1 is read to match the columns"}
+                      {t.sheetId === sheet.sheetId ? " · now" : ""}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          {picked && !picked.app && (
+            <s-box paddingBlockStart="base">
+              <s-banner tone="info">
+                New orders are added at the top of &quot;{picked.title}&quot;, under
+                row 1. Its column names stay as they are; check the columns
+                CODTrack matched below, then save them. The rows already in the
+                tab are not changed. If another app also writes to this tab, its
+                rows and CODTrack&apos;s will be mixed.
+              </s-banner>
+            </s-box>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", padding: "12px 18px", borderTop: "1px solid #e3e3e3" }}>
+          <s-button variant="secondary" onClick={onClose}>
+            Cancel
+          </s-button>
+          <s-button
+            variant="primary"
+            disabled={!picked || (choice === sheet.sheetId && picked.sheetId >= 0) || busy || undefined}
+            loading={busy || undefined}
+            onClick={() => {
+              fetcher.submit({ intent: "use_tab", kind, sheetId: String(choice) }, { method: "POST" });
+              onClose();
+            }}
+          >
+            Use this tab
+          </s-button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ----------------------------------------------------------- sheet choice */
 function ChooseSheet({ kind, pickerUrl, pickerReady, fetcher }) {
   const [mode, setMode] = useState("new");
@@ -473,6 +599,7 @@ export default function GoogleSheetsPage() {
   const revalidator = useRevalidator();
   const [kind, setKind] = useState("placed");
   const [confirm, setConfirm] = useState(null); // "disconnect" | "unlink"
+  const [choosingTab, setChoosingTab] = useState(false);
 
   useEffect(() => {
     const res = fetcher.data;
@@ -594,9 +721,15 @@ export default function GoogleSheetsPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <s-text fontWeight="semibold">{sheet.title || "Spreadsheet"}</s-text>
                   <div>
-                    <s-text color="subdued">Tab: {sheet.tab}</s-text>
+                    <s-text color="subdued">
+                      Tab: {sheet.tab}
+                      {sheet.adopted ? " (your tab)" : ""}
+                    </s-text>
                   </div>
                 </div>
+                <s-button variant="tertiary" disabled={busy || undefined} onClick={() => setChoosingTab(true)}>
+                  Change tab
+                </s-button>
                 <s-button
                   variant="secondary"
                   href={`https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheet.spreadsheetId)}/edit#gid=${sheet.sheetId}`}
@@ -608,7 +741,10 @@ export default function GoogleSheetsPage() {
                   Unlink
                 </s-button>
               </div>
-              <ColumnsEditor key={`${kind}:${sheet.spreadsheetId}`} kind={kind} sheet={sheet} formFields={data.formFields} fetcher={fetcher} />
+              <ColumnsEditor key={`${kind}:${sheet.spreadsheetId}:${sheet.sheetId}`} kind={kind} sheet={sheet} formFields={data.formFields} fetcher={fetcher} />
+              {choosingTab && (
+                <TabChooser key={kind} kind={kind} sheet={sheet} fetcher={fetcher} onClose={() => setChoosingTab(false)} />
+              )}
             </s-stack>
           ) : (
             <ChooseSheet key={kind} kind={kind} pickerUrl={data.pickerUrls?.[kind]} pickerReady={data.pickerReady} fetcher={fetcher} />
@@ -619,13 +755,14 @@ export default function GoogleSheetsPage() {
       {data.connected && (
         <s-section heading="How it works">
           <s-unordered-list>
-            <s-list-item>A new order is added at the bottom of the Placed orders sheet as soon as it is placed.</s-list-item>
+            <s-list-item>A new order is added at the top of the Placed orders sheet (under row 1) as soon as it is placed, and its row is updated when its status changes.</s-list-item>
             <s-list-item>
               An abandoned order gets one row, updated while the customer keeps
               filling the form. When they order, it also appears in the Placed
               orders sheet.
             </s-list-item>
-            <s-list-item>Saving the columns rewrites row 1 only: the rows already there are not moved.</s-list-item>
+            <s-list-item>Saving the columns also rewrites the orders already in the sheet. Empty columns are yours: CODTrack never writes in them.</s-list-item>
+            <s-list-item>With &quot;Change tab&quot; the orders can go to one of your own tabs: CODTrack reads its row 1 and keeps your column names.</s-list-item>
           </s-unordered-list>
         </s-section>
       )}

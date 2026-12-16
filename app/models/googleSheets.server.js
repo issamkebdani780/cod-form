@@ -19,6 +19,7 @@ import {
   DEFAULT_SHEET_COLUMNS,
   SHEET_KINDS,
   cleanColumns,
+  guessColumns,
   headerRow,
   sheetRowFor,
 } from "../lib/sheetFields";
@@ -144,6 +145,8 @@ function parseTarget(raw, kind) {
       tab: String(t.tab || TAB_TITLES[kind]),
       sheetId: Number(t.sheetId) || 0,
       columns: cleanColumns(t.columns, kind),
+      // one of the merchant's own tabs (its row 1 is theirs: names kept)
+      adopted: Boolean(t.adopted),
     };
   } catch {
     return null;
@@ -337,8 +340,19 @@ const quoteTab = (tab) => `'${String(tab).replace(/'/g, "''")}'`;
 const valuesUrl = (id, range, suffix = "") =>
   `${SHEETS_URL}/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}${suffix}`;
 
-// Row 1 holds the column names (in bold, frozen).
-async function writeHeader(shop, target) {
+// Row 1 holds the column names (in bold, frozen). In one of the merchant's
+// own tabs only the names of our fields are written: the other cells of
+// row 1 are theirs (`previous` = the columns before, to clear a moved name).
+async function writeHeader(shop, target, previous = target.columns) {
+  if (target.adopted) {
+    await google(
+      shop,
+      "PUT",
+      valuesUrl(target.spreadsheetId, `${quoteTab(target.tab)}!A1`, "?valueInputOption=RAW"),
+      { values: [cellsForUpdate(target.columns, headerRow(target.columns), previous)] },
+    );
+    return;
+  }
   await google(shop, "POST", valuesUrl(target.spreadsheetId, `${quoteTab(target.tab)}!1:1`, ":clear"), {});
   await google(
     shop,
@@ -369,8 +383,10 @@ async function writeHeader(shop, target) {
   }
 }
 
+// the columns chosen before (not the ones matched to a merchant's own tab)
 function previousColumns(state, kind) {
-  return state?.[targetField(kind)] ? parseTarget(state[targetField(kind)], kind)?.columns : null;
+  const before = parseTarget(state?.[targetField(kind)], kind);
+  return before && !before.adopted ? before.columns : null;
 }
 
 /** Creates a new spreadsheet for this kind of orders and links it. */
@@ -408,11 +424,7 @@ export async function linkSheet(shop, kind, spreadsheetId) {
   const row = await prisma.googleSheets.findUnique({ where: { shop } });
   let meta;
   try {
-    meta = await google(
-      shop,
-      "GET",
-      `${SHEETS_URL}/${encodeURIComponent(id)}?fields=spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(sheetId,title)`,
-    );
+    meta = await readMeta(shop, id);
   } catch (error) {
     // the file exists (it was just picked): Google did not share it with the app
     if (error instanceof SheetsError && (error.status === 404 || error.status === 403)) {
@@ -426,25 +438,111 @@ export async function linkSheet(shop, kind, spreadsheetId) {
     }
     throw error;
   }
-  const tabTitle = LINKED_TAB_TITLES[kind];
-  let tab = (meta.sheets || []).map((s) => s.properties).find((p) => p?.title === tabTitle);
-  if (!tab) {
-    const added = await google(shop, "POST", `${SHEETS_URL}/${encodeURIComponent(id)}:batchUpdate`, {
-      requests: [{ addSheet: { properties: { title: tabTitle } } }],
-    });
-    tab = added.replies?.[0]?.addSheet?.properties || { title: tabTitle, sheetId: 0 };
-  }
+  const tab = await appTab(shop, id, kind, meta);
   const target = {
     spreadsheetId: meta.spreadsheetId || id,
     title: meta.properties?.title || "",
     url: meta.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${id}/edit`,
     tab: tab.title,
-    sheetId: Number(tab.sheetId) || 0,
+    sheetId: tab.sheetId,
     columns: previousColumns(row, kind) || [...DEFAULT_SHEET_COLUMNS[kind]],
+    adopted: false,
   };
   await writeHeader(shop, target);
   await saveTarget(shop, kind, target);
   return target;
+}
+
+const readMeta = (shop, id) =>
+  google(
+    shop,
+    "GET",
+    `${SHEETS_URL}/${encodeURIComponent(id)}?fields=spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(sheetId,title)`,
+  );
+
+const tabsOf = (meta) =>
+  (meta?.sheets || [])
+    .map((s) => s.properties)
+    .filter((p) => p && p.title)
+    .map((p) => ({ sheetId: Number(p.sheetId) || 0, title: String(p.title) }));
+
+// The app's own tab in a spreadsheet the merchant picked (added if missing).
+async function appTab(shop, id, kind, meta) {
+  const title = LINKED_TAB_TITLES[kind];
+  const found = tabsOf(meta).find((t) => t.title === title);
+  if (found) return found;
+  const added = await google(shop, "POST", `${SHEETS_URL}/${encodeURIComponent(id)}:batchUpdate`, {
+    requests: [{ addSheet: { properties: { title } } }],
+  });
+  const p = added.replies?.[0]?.addSheet?.properties;
+  return { title: p?.title || title, sheetId: Number(p?.sheetId) || 0 };
+}
+
+async function currentTarget(shop, kind) {
+  checkKind(kind);
+  const target = (await getSheetsState(shop)).sheets[kind];
+  if (!target) throw new SheetsError("Choose a spreadsheet first.");
+  return target;
+}
+
+// the tab the app wrote to before the merchant chose one of theirs
+const isAppTab = (target, tab, kind) =>
+  tab.title === LINKED_TAB_TITLES[kind] || (!target.adopted && tab.sheetId === target.sheetId);
+
+/** The tabs of the linked spreadsheet, to choose the one the orders go to. */
+export async function listTabs(shop, kind) {
+  const target = await currentTarget(shop, kind);
+  const tabs = tabsOf(await readMeta(shop, target.spreadsheetId)).map((t) => ({
+    ...t,
+    app: isAppTab(target, t, kind),
+  }));
+  // the app's tab can be (re)added
+  if (!tabs.some((t) => t.app)) tabs.push({ sheetId: -1, title: LINKED_TAB_TITLES[kind], app: true });
+  return { current: target.sheetId, tabs };
+}
+
+/**
+ * The orders now go to this tab. In one of the merchant's tabs, row 1 is
+ * read and its names matched to our fields (their names are kept); new
+ * orders go under it, and the rows already there are not touched.
+ * sheetId -1 = the app's own tab (added again if it was deleted).
+ */
+export async function chooseTab(shop, kind, sheetId, formFields = []) {
+  const target = await currentTarget(shop, kind);
+  const meta = await readMeta(shop, target.spreadsheetId);
+  const wanted = Number(sheetId);
+  const tab = tabsOf(meta).find((t) => wanted >= 0 && t.sheetId === wanted);
+  if (wanted >= 0 && !tab) throw new SheetsError("This tab is no longer in the spreadsheet.");
+
+  if (!tab || isAppTab(target, tab, kind)) {
+    const own = tab || (await appTab(shop, target.spreadsheetId, kind, meta));
+    const next = {
+      ...target,
+      tab: own.title,
+      sheetId: own.sheetId,
+      columns: target.adopted ? [...DEFAULT_SHEET_COLUMNS[kind]] : target.columns,
+      adopted: false,
+    };
+    await writeHeader(shop, next);
+    await saveTarget(shop, kind, next);
+    return next;
+  }
+
+  const res = await google(shop, "GET", valuesUrl(target.spreadsheetId, `${quoteTab(tab.title)}!1:1`));
+  const names = (res.values?.[0] || []).map((v) => String(v ?? ""));
+  const guessed = guessColumns(names, formFields);
+  const matched = guessed.some((k) => k !== "empty");
+  const next = {
+    ...target,
+    tab: tab.title,
+    sheetId: tab.sheetId,
+    // nothing recognised (or row 1 is blank): our columns go after theirs
+    columns: cleanColumns(matched ? guessed : [...guessed, ...DEFAULT_SHEET_COLUMNS[kind]], kind),
+    adopted: true,
+  };
+  if (!matched) await writeHeader(shop, next, guessed);
+  await saveTarget(shop, kind, next);
+  return next;
 }
 
 /** Stops writing to this spreadsheet (it stays in the merchant's Drive). */
@@ -464,7 +562,7 @@ export async function saveColumns(shop, kind, columns) {
   const target = state.sheets[kind];
   if (!target) throw new SheetsError("Choose a spreadsheet first.");
   const next = { ...target, columns: cleanColumns(columns, kind) };
-  await writeHeader(shop, next);
+  await writeHeader(shop, next, target.columns);
   await saveTarget(shop, kind, next);
   if (JSON.stringify(next.columns) !== JSON.stringify(target.columns)) {
     runQueued(shop, () => rewriteSheetRows(shop, kind, next, target.columns));
@@ -480,17 +578,28 @@ const ROW_KEY = "codtrack_order";
 const REFRESH_DELAY_MS = 2000;
 const BATCH_SIZE = 100;
 
-const rowFilter = (orderId) => ({
+// The marker's value: "<order id>:<tab id>", as the marker is seen from the
+// whole spreadsheet (an order written to two tabs has two rows).
+// Rows written before tabs could be chosen carry the order id alone.
+const rowValue = (orderId, sheetId) => `${orderId}:${sheetId}`;
+const rowFilter = (value) => ({
   developerMetadataLookup: {
     metadataKey: ROW_KEY,
-    metadataValue: String(orderId),
+    metadataValue: String(value),
     locationType: "ROW",
   },
 });
+const isLegacyMarker = (order) => /\|row$/.test(String(order.sheetRange || ""));
+const orderRowFilter = (order, target) =>
+  rowFilter(isLegacyMarker(order) ? order.id : rowValue(order.id, target.sheetId));
 const batchUrl = (id) => `${SHEETS_URL}/${encodeURIComponent(id)}:batchUpdate`;
-// "<spreadsheet id>|row": the order has a marked row in that spreadsheet
+// "<spreadsheet id>|row|<tab id>": the order has a marked row in that tab.
+// "<spreadsheet id>|row" (before tabs could be chosen) = in the app's tab.
 const MARKED = "row";
-const markedIn = (order, target) => order.sheetRange === `${target.spreadsheetId}|${MARKED}`;
+const markerOf = (target) => `${target.spreadsheetId}|${MARKED}|${target.sheetId}`;
+const markersOf = (target) =>
+  target.adopted ? [markerOf(target)] : [markerOf(target), `${target.spreadsheetId}|${MARKED}`];
+const markedIn = (order, target) => markersOf(target).includes(order.sheetRange);
 // An empty column is the merchant's: never written over (null = left as is).
 // After a change of columns (previous = the old ones), a cell that held one
 // of our fields and is now empty, or past the last column, is cleared.
@@ -557,7 +666,7 @@ async function insertTopRow(shop, target, orderId, values) {
         createDeveloperMetadata: {
           developerMetadata: {
             metadataKey: ROW_KEY,
-            metadataValue: String(orderId),
+            metadataValue: rowValue(orderId, sheetId),
             location: { dimensionRange: { sheetId, dimension: "ROWS", ...rows } },
             visibility: "PROJECT",
           },
@@ -578,7 +687,7 @@ async function updateMarkedRows(shop, target, orders, previous = target.columns)
       {
         valueInputOption: "RAW",
         data: orders.slice(i, i + BATCH_SIZE).map((order) => ({
-          dataFilter: rowFilter(order.id),
+          dataFilter: orderRowFilter(order, target),
           majorDimension: "ROWS",
           values: [cellsForUpdate(target.columns, sheetRowFor(target.columns, order), previous)],
         })),
@@ -607,7 +716,7 @@ export async function syncOrderToSheet(shop, orderId, kind) {
     await insertTopRow(shop, target, order.id, sheetRowFor(target.columns, order));
     await prisma.codOrder.updateMany({
       where: { id: order.id },
-      data: { sheetRange: `${target.spreadsheetId}|${MARKED}` },
+      data: { sheetRange: markerOf(target) },
     });
     result = "added";
   }
@@ -642,12 +751,18 @@ export async function refreshSheetRows(shop, orderIds) {
  */
 export async function rewriteSheetRows(shop, kind, columnsTarget, previous) {
   const target = await linkedTarget(shop, kind);
-  // another sheet was linked meanwhile: its rows are not these
-  if (!target || target.spreadsheetId !== columnsTarget.spreadsheetId) return 0;
+  // another sheet or tab was chosen meanwhile: its rows are not these
+  if (
+    !target ||
+    target.spreadsheetId !== columnsTarget.spreadsheetId ||
+    target.sheetId !== columnsTarget.sheetId
+  ) {
+    return 0;
+  }
   const orders = await prisma.codOrder.findMany({
     where: {
       shop,
-      sheetRange: `${target.spreadsheetId}|${MARKED}`,
+      sheetRange: { in: markersOf(target) },
       status: kind === "abandoned" ? "abandoned" : { not: "abandoned" },
     },
   });
@@ -671,7 +786,14 @@ export async function removeSheetRows(shop, orderIds, kind) {
     shop,
     "POST",
     `${SHEETS_URL}/${encodeURIComponent(target.spreadsheetId)}/developerMetadata:search`,
-    { dataFilters: ids.map(rowFilter) },
+    {
+      // in the linked tab (and rows from before tabs could be chosen)
+      dataFilters: ids.flatMap((id) =>
+        target.adopted
+          ? [rowFilter(rowValue(id, target.sheetId))]
+          : [rowFilter(rowValue(id, target.sheetId)), rowFilter(id)],
+      ),
+    },
   );
   const ranges = (found.matchedDeveloperMetadata || [])
     .map((m) => m.developerMetadata?.location?.dimensionRange)
