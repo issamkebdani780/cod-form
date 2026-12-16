@@ -309,6 +309,40 @@ describe("choosing the spreadsheet", () => {
     const header = sheetCalls().find((c) => c.method === "PUT");
     assert.deepEqual(header.body.values[0], ["Phone", "Pointure", "Column C"]);
   });
+
+  it("saving the columns rewrites the orders already in the sheet in the new order", async () => {
+    connected({ placedJson: linked("placed", ["order_number", "empty", "phone", "total"]) });
+    db.codOrder = [
+      order(),
+      order({ id: "o2", orderName: "#2002", phone: "0661000000" }),
+      order({ id: "a1", status: "abandoned" }),
+      order({ id: "o3", orderName: "#2003" }), // never written to this sheet
+    ];
+    await sheets.syncOrderToSheet(SHOP, "o1", "placed");
+    await sheets.syncOrderToSheet(SHOP, "o2", "placed");
+    db.codOrder[2].sheetRange = "SHEET_A_0123456789abcdef|row"; // in the abandoned sheet's id: ignored
+    google.sheet.find((r) => r.id === "o1").values[1] = "my note";
+
+    await sheets.saveColumns(SHOP, "placed", ["phone", "empty", "order_number"]);
+    await sheets.flushSheetRefresh(SHOP);
+
+    const rows = Object.fromEntries(google.sheet.map((r) => [r.id, r.values]));
+    // the merchant's empty column B is kept; the old "total" column D is cleared
+    assert.deepEqual(rows.o1, ["0550123456", "my note", "#2001", ""]);
+    assert.deepEqual(rows.o2, ["0661000000", "", "#2002", ""]);
+    const rewrite = sheetCalls().filter((c) => c.url.includes("batchUpdateByDataFilter")).pop();
+    assert.deepEqual(rewrite.body.data.map((d) => d.dataFilter.developerMetadataLookup.metadataValue).sort(), ["o1", "o2"]);
+    assert.equal(rewrite.body.data[0].values[0][1], null, "an empty column stays the merchant's");
+  });
+
+  it("saving the same columns again does not rewrite the rows", async () => {
+    connected({ placedJson: linked("placed", ["order_number", "phone"]) });
+    db.codOrder = [order()];
+    await sheets.syncOrderToSheet(SHOP, "o1", "placed");
+    await sheets.saveColumns(SHOP, "placed", ["order_number", "phone"]);
+    await sheets.flushSheetRefresh(SHOP);
+    assert.ok(!sheetCalls().some((c) => c.url.includes("batchUpdateByDataFilter")));
+  });
 });
 
 describe("orders written to the sheet", () => {

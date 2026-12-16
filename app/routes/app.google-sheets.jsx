@@ -95,7 +95,10 @@ export const action = async ({ request }) => {
         columns = [];
       }
       await saveColumns(shop, kind, columns);
-      return { ok: true, message: "Columns saved: row 1 of the sheet was updated" };
+      return {
+        ok: true,
+        message: "Columns saved: the column names and the orders already in the sheet are being updated",
+      };
     }
     if (intent === "disconnect") {
       await disconnectGoogle(shop);
@@ -594,7 +597,11 @@ export default function GoogleSheetsPage() {
                     <s-text color="subdued">Tab: {sheet.tab}</s-text>
                   </div>
                 </div>
-                <s-button variant="secondary" href={sheet.url} target="_blank">
+                <s-button
+                  variant="secondary"
+                  href={`https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheet.spreadsheetId)}/edit#gid=${sheet.sheetId}`}
+                  target="_blank"
+                >
                   Open
                 </s-button>
                 <s-button tone="critical" variant="tertiary" disabled={busy || undefined} onClick={() => setConfirm("unlink")}>

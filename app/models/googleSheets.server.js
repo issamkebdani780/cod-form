@@ -453,7 +453,11 @@ export async function unlinkSheet(shop, kind) {
   await saveTarget(shop, kind, null);
 }
 
-/** Saves the columns and rewrites the column names in row 1. */
+/**
+ * Saves the columns and rewrites the column names in row 1. The orders
+ * already in the sheet are then rewritten in the new order (in the
+ * background: it can be thousands of rows).
+ */
 export async function saveColumns(shop, kind, columns) {
   checkKind(kind);
   const state = await getSheetsState(shop);
@@ -462,6 +466,9 @@ export async function saveColumns(shop, kind, columns) {
   const next = { ...target, columns: cleanColumns(columns, kind) };
   await writeHeader(shop, next);
   await saveTarget(shop, kind, next);
+  if (JSON.stringify(next.columns) !== JSON.stringify(target.columns)) {
+    runQueued(shop, () => rewriteSheetRows(shop, kind, next, target.columns));
+  }
   return next;
 }
 
@@ -484,9 +491,17 @@ const batchUrl = (id) => `${SHEETS_URL}/${encodeURIComponent(id)}:batchUpdate`;
 // "<spreadsheet id>|row": the order has a marked row in that spreadsheet
 const MARKED = "row";
 const markedIn = (order, target) => order.sheetRange === `${target.spreadsheetId}|${MARKED}`;
-// an empty column is the merchant's: never written over (null = left as is)
-const cellsForUpdate = (columns, values) =>
-  values.map((v, i) => (columns[i] === "empty" ? null : v));
+// An empty column is the merchant's: never written over (null = left as is).
+// After a change of columns (previous = the old ones), a cell that held one
+// of our fields and is now empty, or past the last column, is cleared.
+const isEmptyAt = (columns, i) => i >= columns.length || columns[i] === "empty";
+function cellsForUpdate(columns, values, previous = columns) {
+  const width = Math.max(columns.length, previous.length);
+  return Array.from({ length: width }, (_, i) => {
+    if (!isEmptyAt(columns, i)) return values[i] ?? "";
+    return isEmptyAt(previous, i) ? null : "";
+  });
+}
 const kindOf = (order) => (order.status === "abandoned" ? "abandoned" : "placed");
 
 async function recordError(shop, message) {
@@ -553,7 +568,7 @@ async function insertTopRow(shop, target, orderId, values) {
 }
 
 /** Rewrites the marked rows of these orders; returns how many were found. */
-async function updateMarkedRows(shop, target, orders) {
+async function updateMarkedRows(shop, target, orders, previous = target.columns) {
   let updated = 0;
   for (let i = 0; i < orders.length; i += BATCH_SIZE) {
     const res = await google(
@@ -565,7 +580,7 @@ async function updateMarkedRows(shop, target, orders) {
         data: orders.slice(i, i + BATCH_SIZE).map((order) => ({
           dataFilter: rowFilter(order.id),
           majorDimension: "ROWS",
-          values: [cellsForUpdate(target.columns, sheetRowFor(target.columns, order))],
+          values: [cellsForUpdate(target.columns, sheetRowFor(target.columns, order), previous)],
         })),
       },
     );
@@ -618,6 +633,32 @@ export async function refreshSheetRows(shop, orderIds) {
     if (mine.length > 0) updated += await updateMarkedRows(shop, target, mine);
   }
   if (updated > 0) await recordSuccess(shop);
+  return updated;
+}
+
+/**
+ * The columns changed: every order already in the sheet is rewritten with
+ * the new columns (`previous` = the old ones, to clear what moved away).
+ */
+export async function rewriteSheetRows(shop, kind, columnsTarget, previous) {
+  const target = await linkedTarget(shop, kind);
+  // another sheet was linked meanwhile: its rows are not these
+  if (!target || target.spreadsheetId !== columnsTarget.spreadsheetId) return 0;
+  const orders = await prisma.codOrder.findMany({
+    where: {
+      shop,
+      sheetRange: `${target.spreadsheetId}|${MARKED}`,
+      status: kind === "abandoned" ? "abandoned" : { not: "abandoned" },
+    },
+  });
+  if (orders.length === 0) return 0;
+  const updated = await updateMarkedRows(
+    shop,
+    { ...target, columns: columnsTarget.columns },
+    orders,
+    previous,
+  );
+  await recordSuccess(shop);
   return updated;
 }
 
