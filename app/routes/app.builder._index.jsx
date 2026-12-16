@@ -5,7 +5,7 @@ import { ensureDefaultTemplate } from "../models/template.server";
 export const loader = async ({ request }) => {
   const { session, redirect } = await authenticate.admin(request);
   const template = await ensureDefaultTemplate(session.shop);
-  return redirect(`/app/templates/${template.id}`);
+  return redirect(`/app/builder/${template.id}`);
 };
 
 export default function BuilderRedirect() {

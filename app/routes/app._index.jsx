@@ -358,7 +358,7 @@ export default function DashboardPage() {
             <s-button
               slot="primary-action"
               variant="primary"
-              href={`/app/templates/${defaultTemplateId}`}
+              href={`/app/builder/${defaultTemplateId}`}
             >
               Preview your COD form
             </s-button>

@@ -173,7 +173,7 @@ export async function getDashboardData({ shop, range = "30d", admin = null }) {
         "Pick a high-converting preset, tune Arabic/French labels, and save to publish directly to your storefront.",
       // done once the storefront runs the saved form ("unknown": don't nag)
       done: formStatus === "live" || formStatus === "unknown",
-      href: `/app/templates/${defaultTemplate.id}`,
+      href: `/app/builder/${defaultTemplate.id}`,
       cta:
         formStatus === "never"
           ? "Publish your form"

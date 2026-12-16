@@ -380,6 +380,21 @@ export default function OffersPage() {
 
   const setPromos = (patch) =>
     setOffers((o) => ({ ...o, promos: { ...o.promos, ...patch } }));
+  // the promo code list (a table on a computer, rows on a phone)
+  const promoBenefit = (promo) =>
+    promo.type === "free_shipping"
+      ? "Free shipping"
+      : promo.type === "fixed"
+        ? `-${promo.value} ${currencyCode}`
+        : `-${promo.value}%`;
+  const promoMinimum = (promo) =>
+    promo.minSubtotal > 0 ? `${promo.minSubtotal} ${currencyCode}` : "No minimum";
+  const setPromoEnabled = (code, enabled) =>
+    setPromos({
+      codes: offers.promos.codes.map((c) => (c.code === code ? { ...c, enabled } : c)),
+    });
+  const deletePromo = (code) =>
+    setPromos({ codes: offers.promos.codes.filter((c) => c.code !== code) });
 
   const handleMoveOffer = (blockKey, delta) => {
     setOffers((o) => moveOfferBlock(formElements, o, blockKey, delta));
@@ -929,6 +944,8 @@ export default function OffersPage() {
                     </s-paragraph>
                   </s-empty-state>
                 ) : (
+                  <>
+                  <div className="ct-hide-phone">
                   <s-table>
                     <s-table-header-row slot="header">
                       <s-table-header>Code</s-table-header>
@@ -943,45 +960,21 @@ export default function OffersPage() {
                           <s-table-cell>
                             <s-badge tone="info">{promo.code}</s-badge>
                           </s-table-cell>
-                          <s-table-cell>
-                            {promo.type === "free_shipping"
-                              ? "Free shipping"
-                              : promo.type === "fixed"
-                                ? `-${promo.value} ${currencyCode}`
-                                : `-${promo.value}%`}
-                          </s-table-cell>
-                          <s-table-cell>
-                            {promo.minSubtotal > 0
-                              ? `${promo.minSubtotal} ${currencyCode}`
-                              : "No minimum"}
-                          </s-table-cell>
+                          <s-table-cell>{promoBenefit(promo)}</s-table-cell>
+                          <s-table-cell>{promoMinimum(promo)}</s-table-cell>
                           <s-table-cell>
                             <PSwitch
                               label="Active"
                               labelAccessibilityVisibility="exclusive"
                               checked={promo.enabled}
-                              onChange={(checked) =>
-                                setPromos({
-                                  codes: offers.promos.codes.map((c) =>
-                                    c.code === promo.code
-                                      ? { ...c, enabled: checked }
-                                      : c,
-                                  ),
-                                })
-                              }
+                              onChange={(checked) => setPromoEnabled(promo.code, checked)}
                             />
                           </s-table-cell>
                           <s-table-cell>
                             <s-button
                               variant="tertiary"
                               tone="critical"
-                              onClick={() =>
-                                setPromos({
-                                  codes: offers.promos.codes.filter(
-                                    (c) => c.code !== promo.code,
-                                  ),
-                                })
-                              }
+                              onClick={() => deletePromo(promo.code)}
                             >
                               Delete
                             </s-button>
@@ -990,6 +983,40 @@ export default function OffersPage() {
                       ))}
                     </s-table-body>
                   </s-table>
+                  </div>
+
+                  {/* phones: one row per code (Polaris folds its table into
+                      stacked blocks) */}
+                  <ul className="ct-show-phone ct-rows">
+                    {offers.promos.codes.map((promo) => (
+                      <li key={promo.code} className="ct-row">
+                        <div className="ct-row__main">
+                          <div className="ct-row__title">
+                            <span className="ct-row__value">{promo.code}</span>
+                            {!promo.enabled && <s-badge>Off</s-badge>}
+                          </div>
+                          <div className="ct-row__sub">
+                            {promoBenefit(promo)} · {promoMinimum(promo)}
+                          </div>
+                        </div>
+                        <PSwitch
+                          label={`${promo.code} active`}
+                          labelAccessibilityVisibility="exclusive"
+                          checked={promo.enabled}
+                          onChange={(checked) => setPromoEnabled(promo.code, checked)}
+                        />
+                        <s-button
+                          variant="tertiary"
+                          tone="critical"
+                          accessibilityLabel={`Delete ${promo.code}`}
+                          onClick={() => deletePromo(promo.code)}
+                        >
+                          Delete
+                        </s-button>
+                      </li>
+                    ))}
+                  </ul>
+                  </>
                 )}
               </s-stack>
             </s-section>
