@@ -72,7 +72,8 @@ export function upsellLabel(productTitle, variantTitle) {
  *   lines: [{ variantId, productTitle, variantTitle, units, unitPrice, ... }]
  *          units: the units still in the order (0: removed by an edit)
  *   order: { productTitle, variantTitle, upsellTitle,
- *            mainVariantId?, upsellVariantId? } (the ids the merchant saw)
+ *            mainVariantId?, upsellVariantId? (the ids the merchant saw),
+ *            upsellPrice? (the upsell's unit price, recorded with the order) }
  * Line ids can't be used: an order edit gives the lines other ids. The upsell
  * may be the same product (and size) as the main one: it is the line named
  * like the order's upsell, with 1 unit, at the lower (offer) price.
@@ -95,9 +96,13 @@ export function splitOrderLines(lines, order) {
         named = narrow(named, (l) => l.variantId === order.upsellVariantId);
       }
       named = narrow(named, (l) => Number(l.units) === 1);
-      upsell = named.reduce((low, l) =>
-        Number(l.unitPrice) < Number(low.unitPrice) ? l : low,
-      );
+      // the line at the upsell's recorded price; without one (older orders),
+      // the cheaper line (the offer price)
+      const recorded = Number(order.upsellPrice);
+      const score = Number.isFinite(recorded) && order.upsellPrice !== null && order.upsellPrice !== undefined
+        ? (l) => Math.abs(Number(l.unitPrice) - recorded)
+        : (l) => Number(l.unitPrice);
+      upsell = named.reduce((best, l) => (score(l) < score(best) ? l : best));
     }
   }
 

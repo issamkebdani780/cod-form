@@ -447,6 +447,25 @@ describe("upsell with several variants (sizes, colors…)", () => {
     assert.equal(admin.created[0].lineItems[1].variantId, SIZES[0].id);
   });
 
+  it("a price raised in Shopify is not charged until the offers know it: the customer pays what was shown", async () => {
+    overrides.offerSettings = offersWithSizes();
+    let admin = adminFor({ [SIZES[0].id]: live(SIZES[0].id, "39", "5000.00") });
+    await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true, upsellVariantId: SIZES[0].id }, ip: null });
+    assert.equal(admin.created[0].lineItems[1].priceSet.shopMoney.amount, "3600.00", "4500 shown -20%");
+    // a lowered price is passed on at once
+    admin = adminFor({ [SIZES[0].id]: live(SIZES[0].id, "39", "4000.00") });
+    await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, phone: "0550123457", upsellAccepted: true, upsellVariantId: SIZES[0].id }, ip: null });
+    assert.equal(admin.created[0].lineItems[1].priceSet.shopMoney.amount, "3200.00");
+  });
+
+  it("the order records the upsell's price (to tell it apart in the Edit window)", async () => {
+    overrides.offerSettings = offersWithSizes();
+    const admin = adminFor({ [SIZES[1].id]: live(SIZES[1].id, "40", "4500.00") });
+    await createCodOrder({ admin, shop: "s.myshopify.com", input: { ...baseInput, upsellAccepted: true, upsellVariantId: SIZES[1].id }, ip: null });
+    const created = calls.find((c) => c.model === "codOrder" && c.method === "create");
+    assert.equal(JSON.parse(created.args[0].data.attribution).offers.upsellPrice, 3600);
+  });
+
   it("refuses a variant that is not part of the offer (never sold at the upsell price)", async () => {
     overrides.offerSettings = offersWithSizes();
     const admin = adminFor({ "gid://shopify/ProductVariant/42": live("gid://shopify/ProductVariant/42", "42", "4500.00") });

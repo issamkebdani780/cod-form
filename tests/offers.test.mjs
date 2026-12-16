@@ -11,6 +11,7 @@ import {
   moveOfferBlock,
   normalizePromoCode,
   offersProblem,
+  promoCodeProblem,
   resetOfferPositions,
   sanitizeOfferOrder,
   sanitizeOfferPosition,
@@ -20,6 +21,34 @@ import {
   offersPublishStatus,
   toPublicOffers,
 } from "../app/models/offers.server.js";
+
+describe("Smart Offers — discounts beyond what customers get are refused", () => {
+  it("a bundle tier above 90%", () => {
+    const offers = { quantityOffers: { tiers: [{ quantity: 2, discountType: "percent", discountValue: 150 }] } };
+    assert.match(offersProblem(offers), /Bundle tier 2x: .* at most 90%/);
+    offers.quantityOffers.tiers[0].discountValue = 90;
+    assert.equal(offersProblem(offers), "");
+    // a fixed amount is not a percentage
+    assert.equal(offersProblem({ quantityOffers: { tiers: [{ quantity: 2, discountType: "fixed", discountValue: 5000 }] } }), "");
+  });
+
+  it("an upsell above 95%", () => {
+    assert.match(offersProblem({ upsell: { discountType: "percent", discountValue: 96 } }), /Upsell: .* at most 95%/);
+    assert.equal(offersProblem({ upsell: { discountType: "percent", discountValue: 95 } }), "");
+  });
+
+  it("promo codes: 0 or nothing, or above 90%; free shipping needs no value", () => {
+    assert.match(promoCodeProblem({ code: "dz0", type: "percent", value: 0 }), /DZ0: enter a discount above 0/);
+    assert.match(promoCodeProblem({ code: "x", type: "fixed", value: "" }), /above 0/);
+    assert.match(promoCodeProblem({ code: "big", type: "percent", value: 95 }), /BIG: .* at most 90%/);
+    assert.equal(promoCodeProblem({ code: "ok", type: "fixed", value: 5000 }), "");
+    assert.equal(promoCodeProblem({ code: "ship", type: "free_shipping", value: 0 }), "");
+    assert.match(
+      offersProblem({ promos: { codes: [{ code: "A", type: "percent", value: 10 }, { code: "B", type: "percent", value: 0 }] } }),
+      /Promo code B/,
+    );
+  });
+});
 
 describe("Smart Offers — save validation (offersProblem)", () => {
   const withTiers = (quantities) => ({

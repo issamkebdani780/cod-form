@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useMemo, useState } from "react";
 import { PNumberField, PSearchField } from "../PolarisControls";
+import { priceProblem } from "../../lib/shippingRules";
 
 /** @type {import("react").CSSProperties} */
 const numInputStyle = {
@@ -12,6 +13,16 @@ const numInputStyle = {
   background: "#fff",
   boxSizing: "border-box",
 };
+
+// red border on a price that can't be used (Save refuses it)
+function inputStyle(enabled, value) {
+  const bad = enabled && priceProblem(value) !== "";
+  return {
+    ...numInputStyle,
+    opacity: enabled ? 1 : 0.45,
+    ...(bad ? { border: "2px solid #d72c0d", background: "#fff4f4" } : {}),
+  };
+}
 
 export function WilayaRatesTable({
   source,
@@ -37,7 +48,9 @@ export function WilayaRatesTable({
   }, [source.wilayas, search]);
 
   return (
-    <s-section heading="Shipping rates by wilaya (58 wilayas)">
+    <s-section
+      heading={`Shipping rates by wilaya (${source.wilayas.length} wilayas)`}
+    >
       <s-stack direction="block" gap="base">
         <s-text color="subdued" fontSize="small">
           Leave a field empty to disable that method in a wilaya. Enter{" "}
@@ -155,12 +168,13 @@ export function WilayaRatesTable({
                     </s-table-cell>
                     <s-table-cell>
                       <input
-                        style={{
-                          ...numInputStyle,
-                          opacity: form.homeEnabled ? 1 : 0.45,
-                        }}
-                        type="number"
-                        min="0"
+                        style={inputStyle(form.homeEnabled, row.home)}
+                        type="text"
+                        inputMode="numeric"
+                        aria-label={`Home delivery price, ${w.name}`}
+                        aria-invalid={
+                          form.homeEnabled && priceProblem(row.home) !== ""
+                        }
                         placeholder="Off"
                         disabled={!form.homeEnabled}
                         value={row.home}
@@ -172,12 +186,13 @@ export function WilayaRatesTable({
                     <s-table-cell>
                       {w.desks > 0 ? (
                         <input
-                          style={{
-                            ...numInputStyle,
-                            opacity: form.deskEnabled ? 1 : 0.45,
-                          }}
-                          type="number"
-                          min="0"
+                          style={inputStyle(form.deskEnabled, row.desk)}
+                          type="text"
+                          inputMode="numeric"
+                          aria-label={`Stop desk price, ${w.name}`}
+                          aria-invalid={
+                            form.deskEnabled && priceProblem(row.desk) !== ""
+                          }
                           placeholder="Off"
                           disabled={!form.deskEnabled}
                           value={row.desk}

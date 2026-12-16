@@ -491,6 +491,15 @@ describe("changing the upsell's variant (the customer chose the wrong size)", ()
     assert.equal(saved().total, 10400 + 3600 + 900);
   });
 
+  it("the recorded upsell price follows a change to a cheaper size", async () => {
+    addOrder({ total: 10400 + 3600 + 900, upsellTitle: "Derby (42)", attribution: JSON.stringify({ offers: { upsellPrice: 3600 } }) });
+    await editOrder({ upsellVariantId: V(46) });
+    assert.equal(JSON.parse(saved().attribution).offers.upsellPrice, 3000);
+    const opts = await editOrder({ upsellVariantId: V(44) });
+    assert.equal(opts.upsell.currentVariantId, V(46));
+    assert.equal(saved().total, 10400 + 3000 + 900);
+  });
+
   it("a pricier size keeps the offer price; a cheaper one costs its own price", async () => {
     await editOrder({ upsellVariantId: V(45) });
     assert.equal(saved().total, 10400 + 3600 + 900);
@@ -573,6 +582,13 @@ describe("splitOrderLines", () => {
     const { main, upsell } = splitOrderLines(lines, { productTitle: "Loro", variantTitle: "41", upsellTitle: "Derby (42)" });
     assert.equal(main.variantId, "a");
     assert.equal(upsell.variantId, "b");
+  });
+
+  it("same product and size, the main product cheaper (promo code): the recorded upsell price decides", () => {
+    const lines = [l("x", "Derby", "42", 1, 3500), l("x", "Derby", "42", 1, 3600)];
+    const order = { productTitle: "Derby", variantTitle: "42", upsellTitle: "Derby (42)" };
+    assert.equal(splitOrderLines(lines, { ...order, upsellPrice: 3600 }).upsell.unitPrice, 3600);
+    assert.equal(splitOrderLines(lines, { ...order, upsellPrice: 3600 }).main.unitPrice, 3500);
   });
 
   it("no upsell in the order: none", () => {

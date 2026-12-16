@@ -164,8 +164,41 @@ export function offersProblem(offers) {
     }
     seen.add(qty);
   }
-  if (offers?.upsell?.enabled && !offers?.upsell?.variantId) {
+  for (const tier of tiers) {
+    if (tier?.discountType !== "fixed" && Number(tier?.discountValue) > MAX_TIER_PERCENT) {
+      return `Bundle tier ${tierQuantity(tier.quantity)}x: a percentage discount can be at most ${MAX_TIER_PERCENT}%.`;
+    }
+  }
+  const upsell = offers?.upsell;
+  if (upsell?.enabled && !upsell?.variantId) {
     return "Choose an upsell product from your store before enabling 1-Click Upsell.";
+  }
+  if (upsell?.discountType !== "fixed" && Number(upsell?.discountValue) > MAX_UPSELL_PERCENT) {
+    return `1-Click Upsell: a percentage discount can be at most ${MAX_UPSELL_PERCENT}%.`;
+  }
+  const codes = Array.isArray(offers?.promos?.codes) ? offers.promos.codes : [];
+  for (const code of codes) {
+    const problem = promoCodeProblem(code);
+    if (problem) return problem;
+  }
+  return "";
+}
+
+// what the storefront and the server never go beyond (they cap at these)
+export const MAX_TIER_PERCENT = 90;
+export const MAX_PROMO_PERCENT = 90;
+export const MAX_UPSELL_PERCENT = 95;
+
+/** Why a promo code can't be offered as it is, or "" when it can. */
+export function promoCodeProblem(promo) {
+  const code = normalizePromoCode(promo?.code) || "This code";
+  if (promo?.type === "free_shipping") return "";
+  const value = Number(promo?.value);
+  if (!Number.isFinite(value) || value <= 0) {
+    return `Promo code ${code}: enter a discount above 0.`;
+  }
+  if (promo?.type !== "fixed" && value > MAX_PROMO_PERCENT) {
+    return `Promo code ${code}: a percentage discount can be at most ${MAX_PROMO_PERCENT}%.`;
   }
   return "";
 }

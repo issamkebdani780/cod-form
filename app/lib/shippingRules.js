@@ -20,6 +20,50 @@ export function parsePrice(value) {
   return Number.isFinite(number) && number >= 0 ? Math.round(number) : null;
 }
 
+// a delivery price above this is a typing mistake (DZD)
+export const MAX_SHIPPING_PRICE = 100000;
+
+// Why a typed price can't be used ("" when it can, or when it is blank,
+// which means "not offered").
+export function priceProblem(value) {
+  const text = String(value ?? "").trim();
+  if (text === "") return "";
+  const number = Number(text);
+  if (!Number.isFinite(number)) return "is not a number";
+  if (number < 0) return "can't be negative";
+  if (number > MAX_SHIPPING_PRICE) {
+    return `is above the maximum of ${MAX_SHIPPING_PRICE} DZD`;
+  }
+  return "";
+}
+
+// The first price the merchant typed that can't be used, for the methods they
+// offer, as a sentence ("" when every price is fine). Without this a typo
+// would silently switch the method off in that wilaya.
+//   rows: { "16": { home: "450", desk: "" } }
+//   wilayaName(code): the wilaya's name, for the message
+/** @param {(code: string) => string} [wilayaName] */
+export function ratesProblem(settings, rows, wilayaName = () => "") {
+  if (!settings || settings.mode !== "province") return "";
+  const codes = Object.keys(rows || {}).sort((a, b) => Number(a) - Number(b));
+  const methods = [
+    ["home", settings.homeEnabled, "home delivery"],
+    ["desk", settings.deskEnabled, "stop desk"],
+  ];
+  for (const code of codes) {
+    const row = rows[code] || {};
+    for (const [key, enabled, label] of methods) {
+      if (!enabled) continue;
+      const why = priceProblem(row[key]);
+      if (why) {
+        const name = wilayaName(code);
+        return `Wilaya ${String(code).padStart(2, "0")}${name ? ` ${name}` : ""}: the ${label} price "${String(row[key]).trim()}" ${why}.`;
+      }
+    }
+  }
+  return "";
+}
+
 // What the storefront and the order logic use.
 //   settings:  { mode, homeEnabled, deskEnabled, homeLabel, deskLabel }
 //   rates:     { "16": { home: 450, desk: 300 | null } }  (the merchant's prices)

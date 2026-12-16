@@ -8,7 +8,12 @@ import {
   compileShipping,
   parsePrice,
 } from "../lib/shippingRules";
-import { clearShipping, publishShipping } from "./publish.server";
+import { stableStringify } from "../lib/stableJson";
+import {
+  clearShipping,
+  publishShipping,
+  readPublishedShipping,
+} from "./publish.server";
 
 export function getDefaultShippingSource() {
   return {
@@ -126,9 +131,53 @@ export async function publishShippingData(admin, shop) {
     await clearShipping(admin);
     return;
   }
-  const { mode, labels, rates } = compileShipping(context);
   await publishShipping(admin, {
-    shipping: { mode, labels, rates },
+    shipping: publicShipping(context),
     locations: context.hasCarrierData ? context.locations : [],
   });
+}
+
+// what goes to the storefront's "shipping" metafield
+function publicShipping(context) {
+  const { mode, labels, rates } = compileShipping(context);
+  return { mode, labels, rates };
+}
+
+// Compares the saved delivery settings with what the storefront uses (the raw
+// "shipping" metafield value, null when absent): "live" or "stale".
+export function shippingPublishStatus(context, publishedValue) {
+  if (!context.configured) return publishedValue ? "stale" : "live";
+  if (!publishedValue) return "stale";
+  let published;
+  try {
+    published = JSON.parse(publishedValue);
+  } catch {
+    return "stale";
+  }
+  // through JSON first, so the expected value has the same shape (string keys)
+  const expected = JSON.parse(JSON.stringify(publicShipping(context)));
+  return stableStringify(expected) === stableStringify(published)
+    ? "live"
+    : "stale";
+}
+
+// "live" | "stale" | "unknown" (Shopify could not be read)
+export async function getShippingPublishStatus(admin, shop) {
+  try {
+    const [context, published] = await Promise.all([
+      loadShippingContext(shop),
+      readPublishedShipping(admin),
+    ]);
+    return shippingPublishStatus(context, published);
+  } catch (error) {
+    console.error("Reading the published delivery settings failed:", error);
+    return "unknown";
+  }
+}
+
+// wilaya code -> name, for messages (the company's list, or the built-in one)
+export async function wilayaNames(shop) {
+  const { locations } = await loadShippingContext(shop);
+  const names = new Map(locations.map((w) => [String(w.code), w.name]));
+  return (code) => names.get(String(Number(code))) || "";
 }

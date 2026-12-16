@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -19,11 +19,17 @@ import {
   getDefaultShippingSource,
   getRates,
   getSettings,
+  getShippingPublishStatus,
   publishShippingData,
   saveRates,
   saveSettings,
+  wilayaNames,
 } from "../models/shipping.server";
-import { DEFAULT_SETTINGS, parsePrice } from "../lib/shippingRules";
+import {
+  DEFAULT_SETTINGS,
+  parsePrice,
+  ratesProblem,
+} from "../lib/shippingRules";
 import { getOfferSettings } from "../models/offers.server";
 import { CarrierCard } from "../components/shipping/CarrierCard";
 import { WilayaRatesTable } from "../components/shipping/WilayaRatesTable";
@@ -59,13 +65,14 @@ function carrierMessage(error) {
 }
 
 export const loader = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
-  const [carrier, settings, rates, offers] = await Promise.all([
+  const [carrier, settings, rates, offers, publishStatus] = await Promise.all([
     getCarrierSummary(shop),
     getSettings(shop),
     getRates(shop),
     getOfferSettings(shop),
+    getShippingPublishStatus(admin, shop),
   ]);
   const freeShippingTiers = offers.quantityOffers.enabled
     ? offers.quantityOffers.tiers
@@ -80,6 +87,8 @@ export const loader = async ({ request }) => {
     freeShippingTiers,
     knownCarriers: listCarrierPresets().map(({ id, name }) => ({ id, name })),
     firstTime: !carrier && !settings.exists,
+    // "stale": the storefront doesn't have the saved settings (a publish failed)
+    publishStatus,
   };
 };
 
@@ -171,6 +180,8 @@ export const action = async ({ request }) => {
       if (Object.keys(rows).length > 120) {
         return { ok: false, intent, error: "Too many wilayas." };
       }
+      const badPrice = ratesProblem(settings, rows, await wilayaNames(shop));
+      if (badPrice) return { ok: false, intent, error: badPrice };
       if (settings.mode === "province") {
         const anyPrice = Object.values(rows).some(
           (r) =>
@@ -187,7 +198,11 @@ export const action = async ({ request }) => {
       }
       await saveSettings(shop, settings);
       await saveRates(shop, rows);
-      return { ok: true, intent, message: "Saved", warning: await publish() };
+      const failed = await publish();
+      // saved in the app but not on the storefront: an error, not a success
+      // (the page then shows "older settings" and lets the merchant retry)
+      if (failed) return { ok: false, saved: true, intent, error: failed };
+      return { ok: true, intent, message: "Saved" };
     }
   } catch (error) {
     const text = carrierMessage(error);
@@ -226,7 +241,13 @@ function startingRows(wilayas, rates, defaultFees) {
   return rows;
 }
 
-function DeliveryOptions({ source, settings, rates }) {
+function DeliveryOptions({
+  source,
+  settings,
+  rates,
+  publishStatus,
+  onDirtyChange,
+}) {
   const fetcher = useFetcher();
   const shopify = useAppBridge();
   const saveBarId = "shipping-save-bar";
@@ -247,13 +268,35 @@ function DeliveryOptions({ source, settings, rates }) {
   const dirty = current !== saved;
   const saving = fetcher.state !== "idle";
   const result = fetcher.data;
+  // the storefront doesn't have the saved settings (e.g. a publish failed):
+  // allow Save even without edits
+  const needsPublish = publishStatus === "stale";
+  const canSave = dirty || needsPublish;
+  // set on the click itself: a second click before the page re-renders
+  // must not send a second save
+  const inFlight = useRef(false);
+  const [checkError, setCheckError] = useState("");
+
+  const wilayaName = useMemo(() => {
+    const names = new Map(source.wilayas.map((w) => [String(w.code), w.name]));
+    return (code) => names.get(String(code)) || "";
+  }, [source.wilayas]);
 
   useEffect(() => {
-    if (result?.ok) {
-      setSaved(pending.current);
-      shopify.toast.show("Shipping settings saved & published");
-    }
+    if (fetcher.state === "idle") inFlight.current = false;
+  }, [fetcher.state]);
+
+  useEffect(() => {
+    if (!result) return;
+    // saved: the database has it, even when publishing failed
+    if (result.ok || result.saved) setSaved(pending.current);
+    if (result.ok) shopify.toast.show("Shipping settings saved & published");
+    else if (result.error) shopify.toast.show(result.error, { isError: true });
   }, [result, shopify]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     const run = dirty
@@ -273,10 +316,22 @@ function DeliveryOptions({ source, settings, rates }) {
   }, [dirty]);
 
   const save = () => {
+    if (saving || inFlight.current) return;
+    const problem = ratesProblem(form, form.rows, wilayaName);
+    setCheckError(problem);
+    if (problem) {
+      shopify.toast.show(problem, { isError: true });
+      return;
+    }
+    inFlight.current = true;
     pending.current = current;
     fetcher.submit({ intent: "save", payload: current }, { method: "POST" });
   };
-  const discard = () => setForm(JSON.parse(saved));
+  const discard = () => {
+    setCheckError("");
+    setForm(JSON.parse(saved));
+  };
+  const shownError = checkError || (result && !result.ok ? result.error : "");
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const setRow = (code, patch) =>
@@ -330,30 +385,43 @@ function DeliveryOptions({ source, settings, rates }) {
   return (
     <>
       <ui-save-bar id={saveBarId}>
-        <button variant="primary" onClick={save}>
+        <button
+          variant="primary"
+          loading={saving ? "" : undefined}
+          disabled={saving || undefined}
+          onClick={save}
+        >
           Save
         </button>
-        <button onClick={discard}>Discard</button>
+        <button disabled={saving || undefined} onClick={discard}>
+          Discard
+        </button>
       </ui-save-bar>
 
       <s-button
         slot="primary-action"
         variant="primary"
         loading={saving || undefined}
-        disabled={saving || !dirty || undefined}
+        disabled={saving || !canSave || undefined}
         onClick={save}
       >
         Save shipping
       </s-button>
 
-      {result && !result.ok && result.intent === "save" && (
+      {needsPublish && (
         <s-section>
-          <s-banner tone="critical">{result.error}</s-banner>
+          <s-banner
+            tone="warning"
+            heading="Your storefront shows older shipping settings"
+          >
+            The last publish didn&apos;t reach your storefront, so customers
+            may see other delivery prices. Press Save shipping to update it.
+          </s-banner>
         </s-section>
       )}
-      {result?.warning && result.intent === "save" && (
+      {shownError && (
         <s-section>
-          <s-banner tone="warning">{result.warning}</s-banner>
+          <s-banner tone="critical">{shownError}</s-banner>
         </s-section>
       )}
 
@@ -371,7 +439,7 @@ function DeliveryOptions({ source, settings, rates }) {
                 onChange={(val) => set({ mode: val })}
               >
                 <s-option value="province">
-                  Price by wilaya (58 wilayas)
+                  Price by wilaya ({source.wilayas.length} wilayas)
                 </s-option>
                 <s-option value="free">Free delivery nationwide</s-option>
               </PSelect>
@@ -447,8 +515,12 @@ export default function ShippingPage() {
     freeShippingTiers,
     knownCarriers,
     firstTime,
+    publishStatus,
   } = useLoaderData();
   const source = carrier || defaultSource;
+  // unsaved price edits: the company actions would reload the prices and
+  // lose them, so they wait until the merchant saves or discards
+  const [pricesDirty, setPricesDirty] = useState(false);
 
   return (
     <s-page heading="Shipping & delivery">
@@ -472,12 +544,15 @@ export default function ShippingPage() {
         carrier={carrier}
         knownCarriers={knownCarriers}
         firstTime={firstTime}
+        locked={pricesDirty}
       />
       <DeliveryOptions
         key={carrier?.lastSyncAt || "default"}
         source={source}
         settings={settings}
         rates={rates}
+        publishStatus={publishStatus}
+        onDirtyChange={setPricesDirty}
       />
     </s-page>
   );

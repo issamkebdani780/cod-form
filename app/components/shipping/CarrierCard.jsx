@@ -9,10 +9,12 @@ import {
   PUrlField,
 } from "../PolarisControls";
 
-export function CarrierCard({ carrier, knownCarriers, firstTime }) {
+export function CarrierCard({ carrier, knownCarriers, firstTime, locked }) {
   const fetcher = useFetcher();
   const shopify = useAppBridge();
   const busy = fetcher.state !== "idle";
+  // locked: unsaved price edits below, which these actions would overwrite
+  const off = busy || locked || undefined;
   const result = fetcher.data;
 
   const [choice, setChoice] = useState(knownCarriers[0]?.id || "other");
@@ -29,10 +31,14 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
     }
   }, [result, shopify]);
 
-  const run = (intent) => fetcher.submit({ intent }, { method: "POST" });
+  const run = (intent) => {
+    if (busy || locked) return;
+    fetcher.submit({ intent }, { method: "POST" });
+  };
 
   const handleConnect = (e) => {
     e.preventDefault();
+    if (busy || locked) return;
     fetcher.submit(
       {
         intent: "connect",
@@ -64,6 +70,15 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
       {result?.warning && (
         <s-box paddingBlockEnd="base">
           <s-banner tone="warning">{result.warning}</s-banner>
+        </s-box>
+      )}
+      {locked && (
+        <s-box paddingBlockEnd="base">
+          <s-banner tone="info">
+            You have unsaved price changes below. Save or discard them before
+            you connect, sync or disconnect the delivery company: those actions
+            reload the prices.
+          </s-banner>
         </s-box>
       )}
 
@@ -122,14 +137,14 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                 type="submit"
                 variant="primary"
                 loading={busy || undefined}
-                disabled={busy || undefined}
+                disabled={off}
               >
                 {busy ? "Verifying token & syncing..." : "Connect carrier"}
               </s-button>
               {firstTime && (
                 <s-button
                   variant="secondary"
-                  disabled={busy || undefined}
+                  disabled={off}
                   onClick={() => run("skip")}
                 >
                   Skip for now (free delivery)
@@ -179,7 +194,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                 <s-button
                   variant="secondary"
                   loading={busy || undefined}
-                  disabled={busy || undefined}
+                  disabled={off}
                   onClick={() => run("sync")}
                 >
                   Sync data
@@ -188,7 +203,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                   <s-button
                     variant="tertiary"
                     tone="critical"
-                    disabled={busy || undefined}
+                    disabled={off}
                     onClick={() => setConfirming(true)}
                   >
                     Disconnect
@@ -198,7 +213,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime }) {
                     <s-button
                       variant="primary"
                       tone="critical"
-                      disabled={busy || undefined}
+                      disabled={off}
                       onClick={() => run("disconnect")}
                     >
                       Confirm disconnect

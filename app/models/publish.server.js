@@ -124,6 +124,10 @@ export function readPublishedOffers(admin) {
   return readPublished(admin, "offers");
 }
 
+export function readPublishedShipping(admin) {
+  return readPublished(admin, "shipping");
+}
+
 // shipping: { mode, labels, rates }   locations: [{ code, name, communes, desk }]
 export async function publishShipping(admin, { shipping, locations }) {
   const entries = [{ key: "shipping", value: scriptSafeJson(shipping) }];

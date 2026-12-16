@@ -193,6 +193,11 @@ export function extractOrderOffers(attributionRaw) {
       promoDiscount: Math.max(0, Math.round(Number(o.promoDiscount) || 0)),
       promoFreeShipping: Boolean(o.promoFreeShipping),
       upsellDiscount: Math.max(0, Math.round(Number(o.upsellDiscount) || 0)),
+      // the upsell line's unit price (orders since it was recorded), else null
+      upsellPrice:
+        Number.isFinite(Number(o.upsellPrice)) && o.upsellPrice !== null && o.upsellPrice !== undefined
+          ? Number(o.upsellPrice)
+          : null,
     };
   } catch {
     return null;

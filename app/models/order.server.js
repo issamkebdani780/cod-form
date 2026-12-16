@@ -392,7 +392,13 @@ async function createCodOrderUnlocked({
     if (!upVar || !upVar.availableForSale) throw new OrderError("upsell");
 
     const upPricing = computeUpsellPrice({
-      originalPrice: Number(upVar.price) || offered.price,
+      // the price the form showed (saved with the offers) unless Shopify's
+      // is lower: a price raised in Shopify reaches the offers a moment later
+      // (products/update), and the customer never pays more than shown
+      originalPrice:
+        offered.price > 0
+          ? Math.min(Number(upVar.price) || offered.price, offered.price)
+          : Number(upVar.price) || 0,
       discountType: offers.upsell.discountType,
       discountValue: offers.upsell.discountValue,
     });
@@ -606,6 +612,9 @@ async function createCodOrderUnlocked({
       promoDiscount: Math.round(promoDiscount || 0),
       promoFreeShipping: Boolean(promoResult.valid && promoResult.freeShipping),
       upsellDiscount: Math.round(upsellDiscount || 0),
+      // the upsell line's price: tells it apart from the main product when
+      // both are the same product and size (Edit order window)
+      ...(upsellLineItem ? { upsellPrice: Number(upsellNet.toFixed(2)) } : {}),
     },
   };
 
@@ -892,6 +901,7 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
       productTitle: true,
       variantTitle: true,
       upsellTitle: true,
+      attribution: true,
     },
   });
   if (!order || !order.shopifyOrderId) {
@@ -974,7 +984,10 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
       units: li.currentQuantity,
       unitPrice: amountOf(li.discountedUnitPriceAfterAllDiscountsSet) ?? 0,
     })),
-    order,
+    {
+      ...order,
+      upsellPrice: extractOrderOffers(order.attribution)?.upsellPrice ?? null,
+    },
   );
   const lineItem = main?.li;
   if (!lineItem?.variant?.product) {
@@ -1190,6 +1203,7 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
         upsellTitle: plan.upsellTitle,
         mainVariantId: plan.originalVariantId,
         upsellVariantId: plan.originalUpsellVariantId,
+        upsellPrice: plan.upsellPrice ?? null,
       },
     );
     const currentItem = found.main?.li || null;
@@ -1354,6 +1368,7 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
       newUpsell = {
         title: added.calculatedLineItem?.title || "",
         variantTitle: added.calculatedLineItem?.variantTitle || "",
+        unitPrice: Math.round(keptUnit * 100) / 100,
       };
     }
 
@@ -1556,6 +1571,23 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
   };
 }
 
+// the order's attribution with the upsell's new unit price (after its variant
+// was changed), so the next edit still finds the upsell line
+function withUpsellPrice(attributionRaw, unitPrice) {
+  let attr = {};
+  try {
+    attr = attributionRaw ? JSON.parse(attributionRaw) : {};
+  } catch {
+    attr = {};
+  }
+  if (!attr || typeof attr !== "object") attr = {};
+  if (!Number.isFinite(Number(unitPrice))) return JSON.stringify(attr);
+  return JSON.stringify({
+    ...attr,
+    offers: { ...(attr.offers || {}), upsellPrice: Number(unitPrice) },
+  });
+}
+
 /**
  * Updates an order's customer/shipping/note/variant info in Shopify
  * and syncs the changes to our CodOrder record.
@@ -1669,6 +1701,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
       productTitle: order.productTitle,
       variantTitle: order.variantTitle,
       upsellTitle: order.upsellTitle,
+      upsellPrice: extractOrderOffers(order.attribution)?.upsellPrice ?? null,
     });
     if (!editRes.ok) {
       return { ok: false, error: editRes.error };
@@ -1694,7 +1727,12 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
                 quantity: newQuantity,
               }
             : {}),
-          ...(newUpsellTitle ? { upsellTitle: newUpsellTitle } : {}),
+          ...(newUpsellTitle
+            ? {
+                upsellTitle: newUpsellTitle,
+                attribution: withUpsellPrice(order.attribution, editRes.upsell?.unitPrice),
+              }
+            : {}),
         },
       });
     }

@@ -25,6 +25,7 @@ import {
   moveOfferBlock,
   normalizePromoCode,
   offersProblem,
+  promoCodeProblem,
   resetOfferPositions,
 } from "../lib/offers";
 import { LiveFormPreview } from "../components/builder/LiveFormPreview";
@@ -237,43 +238,21 @@ export default function OffersPage() {
 
   const save = () => {
     if (saving) return;
-    let payloadToSave = offers;
-    // If the merchant typed a promo code and hit Save directly without pressing
-    // "Add code", include it automatically so it is never lost.
+    // a code typed in the promo box but not added: never saved (nor promo
+    // codes switched on) behind the merchant's back
     const pendingCode = normalizePromoCode(newPromo.code);
-    if (
-      pendingCode &&
-      !offers.promos.codes.some((c) => c.code === pendingCode)
-    ) {
-      payloadToSave = {
-        ...offers,
-        promos: {
-          ...offers.promos,
-          enabled: true,
-          codes: [
-            ...offers.promos.codes,
-            {
-              code: pendingCode,
-              type: newPromo.type,
-              value:
-                newPromo.type === "free_shipping"
-                  ? 0
-                  : Number(newPromo.value) || 0,
-              minSubtotal: Number(newPromo.minSubtotal) || 0,
-              enabled: true,
-            },
-          ],
-        },
-      };
+    if (pendingCode) {
+      shopify.toast.show(
+        `You typed the promo code ${pendingCode} but didn't add it. Click "Add code", or clear the box.`,
+        { isError: true },
+      );
+      return;
     }
+    const payloadToSave = offers;
     const problem = offersProblem(payloadToSave);
     if (problem) {
       shopify.toast.show(problem, { isError: true });
       return;
-    }
-    if (payloadToSave !== offers) {
-      setOffers(payloadToSave);
-      setNewPromo({ code: "", type: "percent", value: "10", minSubtotal: "0" });
     }
     pendingSnapshot.current = JSON.stringify(payloadToSave);
     fetcher.submit(
@@ -425,6 +404,15 @@ export default function OffersPage() {
     }
     if (offers.promos.codes.some((c) => c.code === code)) {
       shopify.toast.show("This code already exists.", { isError: true });
+      return;
+    }
+    const problem = promoCodeProblem({
+      code,
+      type: newPromo.type,
+      value: newPromo.value,
+    });
+    if (problem) {
+      shopify.toast.show(problem, { isError: true });
       return;
     }
     setPromos({

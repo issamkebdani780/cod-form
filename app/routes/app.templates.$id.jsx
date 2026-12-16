@@ -171,6 +171,10 @@ export default function TemplateBuilder() {
   const [confirmAction, setConfirmAction] = useState(null); // null | "fields" | "styling" | "conversion" | "thanks" | "all"
   const [lastAddedId, setLastAddedId] = useState(null);
   const [config, setConfig] = useState(template.config);
+  // prices by wilaya, but no wilaya field: every order would ship for free
+  const wilayaHiddenWithPrices =
+    deliveryMethods?.mode === "province" &&
+    (config.elements || []).some((el) => el.id === "wilaya" && !el.visible);
   const [trustBadgesText, setTrustBadgesText] = useState(() =>
     (template.config.trustBadges?.items || []).join("\n"),
   );
@@ -431,6 +435,17 @@ export default function TemplateBuilder() {
             {liveStatus === "never"
               ? "Customers can't see the form until it is published. Press Save & Publish (you can publish the default form as it is)."
               : "The last publish didn't reach your storefront. Press Save & Publish to update it."}
+          </s-banner>
+        </s-box>
+      )}
+
+      {wilayaHiddenWithPrices && (
+        <s-box paddingBlockEnd="base">
+          <s-banner tone="warning" heading="The Wilaya field is hidden">
+            Your delivery prices are set by wilaya (Shipping &amp; delivery),
+            but customers can&apos;t choose their wilaya in this form, so their
+            orders are delivered for free. Show the Wilaya field, or choose
+            free delivery on the Shipping page.
           </s-banner>
         </s-box>
       )}
