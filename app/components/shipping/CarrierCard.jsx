@@ -54,7 +54,7 @@ export function CarrierCard({ carrier, knownCarriers, firstTime, locked }) {
 
   return (
     <s-section>
-      <SectionHeader icon="truck" tone="orange" title="Delivery company (Ecotrack)" subtitle="Connect your account: real prices, stop desks and parcel tracking." />
+      <SectionHeader title="Delivery company (Ecotrack)" subtitle="Connect your account: real prices, stop desks and parcel tracking." />
       {firstTime && (
         <s-box paddingBlockEnd="base">
           <s-banner tone="info" heading="Step 1: Connect your delivery company">

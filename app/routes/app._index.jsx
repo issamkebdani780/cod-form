@@ -14,7 +14,7 @@ import {
   ORDER_STATUS_MAP,
   formatCarrierStatus,
 } from "../lib/orders";
-import { Icon, SectionHeader, Segmented, StatCard, Tile } from "../components/ui";
+import { SectionHeader, Segmented, StatCard, Tile } from "../components/ui";
 import { MobileOrderList } from "../components/orders/MobileOrderList";
 
 function formatMoney(amount, currency) {
@@ -154,26 +154,9 @@ export default function DashboardPage() {
 
   return (
     <s-page heading={`COD Command Center — ${shopName}`}>
-      <s-button
-        slot="primary-action"
-        variant="primary"
-        href={`/app/templates/${defaultTemplateId}`}
-      >
-        Customize COD Form
-      </s-button>
-      <s-button
-        slot="secondary-actions"
-        href={themeEditorUrl}
-        target="_blank"
-      >
-        Open Theme Editor
-      </s-button>
-
       {!hideGuide && (
         <s-section>
           <SectionHeader
-            icon="list"
-            tone="blue"
             title="Setup guide"
             badge={
               <s-badge tone={onboarding.completed === onboarding.total ? "success" : "info"}>
@@ -195,14 +178,8 @@ export default function DashboardPage() {
               <Tile
                 key={step.id}
                 done={step.done}
-                picture={
-                  step.done ? (
-                    <Icon name="check" />
-                  ) : (
-                    <span style={{ fontWeight: 700, fontSize: 14 }}>{index + 1}</span>
-                  )
-                }
-                tone={step.done ? "green" : "gray"}
+                picture={step.done ? "✓" : index + 1}
+                pictureTone={step.done ? "done" : "neutral"}
                 title={step.title}
                 badge={step.done ? <s-badge tone="success">Done</s-badge> : null}
                 subtitle={step.description}
@@ -229,8 +206,6 @@ export default function DashboardPage() {
 
       <s-section>
         <SectionHeader
-          icon="chart"
-          tone="green"
           title="COD performance"
           subtitle="Orders placed through your COD form and what happened to them."
           actions={
@@ -246,30 +221,22 @@ export default function DashboardPage() {
         </div>
         <div className="ct-stats" style={{ opacity: pendingRange ? 0.6 : 1, transition: "opacity .15s" }}>
           <StatCard
-            icon="package"
-            tone="blue"
             label="COD orders"
             value={String(kpis.totalOrders)}
             subtext={`${kpis.confirmedCount} confirmed or shipped`}
           />
           <StatCard
-            icon="money"
-            tone="green"
             label="Gross COD revenue"
             value={formatMoney(kpis.revenue, currencyCode)}
             subtext="Products only · no shipping, no cancelled orders"
           />
           <StatCard
-            icon="check"
-            tone="purple"
             label="Confirmation rate"
             value={`${kpis.confirmationRate}%`}
             subtext={`${kpis.confirmedCount} of ${kpis.totalOrders} orders`}
             status={kpis.confirmationRate >= 60 ? "success" : undefined}
           />
           <StatCard
-            icon="truck"
-            tone="orange"
             label="Delivery success"
             value={kpis.shippedCount ? `${kpis.deliveryRate}%` : "—"}
             subtext={
@@ -285,15 +252,11 @@ export default function DashboardPage() {
       <div className="ct-grid-2">
         <s-section>
           <SectionHeader
-            icon="zap"
-            tone="orange"
             title="Action queue"
             subtitle="What needs you today."
           />
           <div className="ct-list">
             <Tile
-              icon="phone"
-              tone="blue"
               title={`${queue.pendingNew} new order(s) waiting confirmation`}
               subtitle="Call or message via WhatsApp to confirm"
               actions={
@@ -303,8 +266,6 @@ export default function DashboardPage() {
               }
             />
             <Tile
-              icon="upload"
-              tone="green"
               title={`${queue.readyToUpload} confirmed order(s) ready to upload`}
               subtitle="Push in bulk directly to your carrier"
               actions={
@@ -317,8 +278,6 @@ export default function DashboardPage() {
               }
             />
             <Tile
-              icon="printer"
-              tone="purple"
               title={`${queue.unprintedLabels} shipment(s) with unprinted labels`}
               subtitle="Select and print combined PDF bordereaux"
               actions={
@@ -332,15 +291,11 @@ export default function DashboardPage() {
 
         <s-section>
           <SectionHeader
-            icon="shield"
-            tone="teal"
             title="Logistics & protection"
             subtitle="Your delivery company, tracking pixels and fraud guard."
           />
           <div className="ct-list">
             <Tile
-              icon="truck"
-              tone="orange"
               title={carrier ? carrier.name : "No delivery company connected"}
               badge={carrierBadge}
               subtitle={
@@ -355,8 +310,6 @@ export default function DashboardPage() {
               }
             />
             <Tile
-              icon="target"
-              tone="pink"
               title="Marketing Pixels & CAPI"
               badge={
                 <s-badge tone={pixelCount > 0 ? "success" : "neutral"}>
@@ -371,8 +324,6 @@ export default function DashboardPage() {
               }
             />
             <Tile
-              icon="ban"
-              tone="red"
               title="Anti-fraud shield"
               badge={<s-badge tone="success">Active</s-badge>}
               subtitle={`${blockedCount} blocked phone/IP rule(s) · 10-min duplicate guard & rate limiting on`}
@@ -388,8 +339,6 @@ export default function DashboardPage() {
 
       <s-section>
         <SectionHeader
-          icon="package"
-          tone="blue"
           title="Recent COD orders"
           subtitle="The latest orders from your form."
           actions={

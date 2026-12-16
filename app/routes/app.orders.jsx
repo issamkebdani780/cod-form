@@ -545,32 +545,6 @@ export default function OrdersPage() {
 
   return (
     <s-page heading="COD Orders" inlineSize="large">
-      <s-button
-        slot="primary-action"
-        variant="primary"
-        loading={bulkBusy || undefined}
-        disabled={
-          !carrierConnected ||
-          bulkBusy ||
-          (statusCounts.confirmed || 0) === 0 ||
-          undefined
-        }
-        onClick={() =>
-          bulkFetcher.submit({ intent: "upload_confirmed" }, { method: "POST" })
-        }
-      >
-        Upload confirmed ({statusCounts.confirmed || 0})
-      </s-button>
-      <s-button
-        slot="secondary-actions"
-        disabled={!carrierConnected || bulkBusy || autoSyncing || undefined}
-        onClick={() =>
-          bulkFetcher.submit({ intent: "sync_carrier" }, { method: "POST" })
-        }
-      >
-        Sync with delivery company
-      </s-button>
-
       {!carrierConnected && (
         <s-section>
           <s-banner tone="warning" heading="No delivery company connected">
@@ -584,6 +558,34 @@ export default function OrdersPage() {
       )}
 
       <s-section>
+        {/* the page actions, here rather than in Shopify's bar (it covered the
+            bottom of the screen on phones) */}
+        <div className="ct-cluster" style={{ marginBottom: 16 }}>
+          <s-button
+            variant="primary"
+            loading={bulkBusy || undefined}
+            disabled={
+              !carrierConnected ||
+              bulkBusy ||
+              (statusCounts.confirmed || 0) === 0 ||
+              undefined
+            }
+            onClick={() =>
+              bulkFetcher.submit({ intent: "upload_confirmed" }, { method: "POST" })
+            }
+          >
+            Upload confirmed ({statusCounts.confirmed || 0})
+          </s-button>
+          <s-button
+            disabled={!carrierConnected || bulkBusy || autoSyncing || undefined}
+            onClick={() =>
+              bulkFetcher.submit({ intent: "sync_carrier" }, { method: "POST" })
+            }
+          >
+            Sync with delivery company
+          </s-button>
+        </div>
+
         {/* Status tabs */}
         <div style={{ marginBottom: 16 }}>
           <Segmented

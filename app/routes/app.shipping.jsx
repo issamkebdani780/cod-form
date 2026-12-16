@@ -483,16 +483,6 @@ function DeliveryOptions({
         </button>
       </ui-save-bar>
 
-      <s-button
-        slot="primary-action"
-        variant="primary"
-        loading={saving || undefined}
-        disabled={saving || !canSave || undefined}
-        onClick={save}
-      >
-        Save shipping
-      </s-button>
-
       {needsPublish && (
         <s-section>
           <s-banner
@@ -511,7 +501,20 @@ function DeliveryOptions({
       )}
 
       <s-section>
-        <SectionHeader icon="sliders" tone="blue" title="Delivery pricing &amp; methods" subtitle="How the delivery price is calculated, and the methods offered." />
+        <SectionHeader
+          title="Delivery pricing &amp; methods"
+          subtitle="How the delivery price is calculated, and the methods offered."
+          actions={
+            <s-button
+              variant="primary"
+              loading={saving || undefined}
+              disabled={saving || !canSave || undefined}
+              onClick={save}
+            >
+              Save shipping
+            </s-button>
+          }
+        />
         <s-grid
           gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 280px), 1fr))"
           gap="base"
@@ -613,7 +616,7 @@ export default function ShippingPage() {
   return (
     <s-page heading="Shipping & delivery">
       <s-section>
-        <PageIntro icon="truck" tone="orange" title="Delivery across Algeria">
+        <PageIntro title="Delivery across Algeria">
           Connect your delivery company, then choose the delivery methods and
           the price of each wilaya. Your COD form shows the right price as soon
           as the customer picks their wilaya.

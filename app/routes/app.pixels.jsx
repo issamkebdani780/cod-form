@@ -31,25 +31,31 @@ const PLATFORMS = {
     name: "Meta (Facebook & Instagram)",
     short: "Meta",
     placeholder: "123456789012345",
-    pixelHelp: "Events Manager → Data sources → your pixel. The ID is under its name.",
+    pixelHelp:
+      "Events Manager → Data sources → your pixel. The ID is under its name.",
     tokenHelp:
       "Events Manager → your pixel → Settings → Conversions API → Generate access token.",
-    testHelp: "Events Manager → your pixel → Test events → Website → copy the code (e.g. TEST12345).",
+    testHelp:
+      "Events Manager → your pixel → Test events → Website → copy the code (e.g. TEST12345).",
   },
   tiktok: {
     name: "TikTok",
     short: "TikTok",
     placeholder: "CXXXXXXXXXXXXXXXXXXX",
-    pixelHelp: "TikTok Ads Manager → Tools → Events → Web events → your pixel ID.",
-    tokenHelp: "TikTok Events Manager → your pixel → Settings → Events API → Generate access token.",
-    testHelp: "TikTok Events Manager → your pixel → Test events → copy the test code.",
+    pixelHelp:
+      "TikTok Ads Manager → Tools → Events → Web events → your pixel ID.",
+    tokenHelp:
+      "TikTok Events Manager → your pixel → Settings → Events API → Generate access token.",
+    testHelp:
+      "TikTok Events Manager → your pixel → Test events → copy the test code.",
   },
   snapchat: {
     name: "Snapchat",
     short: "Snapchat",
     placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
     pixelHelp: "Snap Ads Manager → Events Manager → your pixel ID.",
-    tokenHelp: "Snap Business Manager → Business details → Conversions API tokens → Generate token.",
+    tokenHelp:
+      "Snap Business Manager → Business details → Conversions API tokens → Generate token.",
     testHelp: "",
   },
 };
@@ -96,7 +102,9 @@ export const loader = async ({ request }) => {
   // catalogue ids now, and the store is updated once
   const shopCountry = await getShopCountry(admin);
   if (shopCountry) {
-    const changed = await fillMissingCatalogCountry(shop, shopCountry).catch(() => 0);
+    const changed = await fillMissingCatalogCountry(shop, shopCountry).catch(
+      () => 0,
+    );
     if (changed > 0) await syncStorefront(admin, shop);
   }
   return { pixels: await listPixels(shop) };
@@ -137,7 +145,10 @@ export const action = async ({ request }) => {
       return {
         ok: true,
         intent,
-        message: form.get("enabled") === "true" ? "Pixel turned on" : "Pixel turned off",
+        message:
+          form.get("enabled") === "true"
+            ? "Pixel turned on"
+            : "Pixel turned off",
         warning: await syncStorefront(admin, shop),
       };
     }
@@ -269,8 +280,6 @@ export default function PixelsPage() {
     <s-page heading="Pixels" inlineSize="base">
       <s-section>
         <SectionHeader
-          icon="target"
-          tone="pink"
           title={editing ? "Edit pixel" : "Add a pixel"}
           subtitle="Meta, TikTok or Snapchat: the events of your COD form, sent from the browser and the server."
         />
@@ -372,7 +381,10 @@ export default function PixelsPage() {
                 {editing ? "Save changes" : "Add pixel"}
               </s-button>
               {editing && (
-                <s-button variant="secondary" onClick={() => setForm(EMPTY_FORM)}>
+                <s-button
+                  variant="secondary"
+                  onClick={() => setForm(EMPTY_FORM)}
+                >
                   Cancel
                 </s-button>
               )}
@@ -382,7 +394,10 @@ export default function PixelsPage() {
       </s-section>
 
       <s-section>
-        <SectionHeader icon="list" tone="blue" title="Your pixels" subtitle="Every pixel receives the form events, without duplicates." />
+        <SectionHeader
+          title="Your pixels"
+          subtitle="Every pixel receives the form events, without duplicates."
+        />
         {rowResult?.intent === "test" && (
           <s-box paddingBlockEnd="base">
             {rowResult.ok ? (
@@ -401,97 +416,85 @@ export default function PixelsPage() {
         )}
 
         {pixels.length === 0 ? (
-          <s-paragraph color="subdued">No pixel yet. Add one above.</s-paragraph>
+          <s-paragraph color="subdued">
+            No pixel yet. Add one above.
+          </s-paragraph>
         ) : (
-          <s-table>
-            <s-table-header-row slot="header">
-              <s-table-header>Pixel</s-table-header>
-              <s-table-header>Tracking</s-table-header>
-              <s-table-header>On</s-table-header>
-              <s-table-header>Actions</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {pixels.map((p) => (
-                <s-table-row key={p.id}>
-                  <s-table-cell>
-                    <s-stack direction="inline" gap="small-200" alignItems="center">
-                      <s-badge tone="info">
-                        {PLATFORMS[p.platform]?.short || p.platform}
-                      </s-badge>
-                      <s-text fontWeight="semibold">{p.pixelId}</s-text>
-                    </s-stack>
-                  </s-table-cell>
+          <div className="ct-list">
+            {pixels.map((p) => (
+              <div key={p.id} className="ct-card-row">
+                <div className="ct-card-row__head">
+                  <div className="ct-card-row__title">
+                    <s-badge tone="info">
+                      {PLATFORMS[p.platform]?.short || p.platform}
+                    </s-badge>
+                    {p.pixelId}
+                  </div>
+                  <PSwitch
+                    label="Pixel on"
+                    labelAccessibilityVisibility="exclusive"
+                    checked={p.enabled}
+                    disabled={rowBusy}
+                    onChange={(checked) =>
+                      rowFetcher.submit(
+                        {
+                          intent: "toggle",
+                          id: p.id,
+                          enabled: String(checked),
+                        },
+                        { method: "POST" },
+                      )
+                    }
+                  />
+                </div>
 
-                  <s-table-cell>
-                    <s-stack direction="block" gap="small-200">
-                      <s-stack direction="inline" gap="small-200">
-                        <s-badge tone={p.hasCapi ? "success" : "neutral"}>
-                          {p.hasCapi ? "Browser + server" : "Browser only"}
-                        </s-badge>
-                        {p.purchaseTrigger === "on_confirm" && (
-                          <s-badge>Purchase on confirm</s-badge>
-                        )}
-                      </s-stack>
-                      {p.hasCapi && p.lastError ? (
-                        <s-text tone="critical" fontSize="small">
-                          {p.lastError.slice(0, 120)}
-                        </s-text>
-                      ) : p.hasCapi && p.lastEventAt ? (
-                        <s-text color="subdued" fontSize="small">
-                          Last server event {formatTime(p.lastEventAt)}
-                        </s-text>
-                      ) : null}
-                    </s-stack>
-                  </s-table-cell>
+                <div className="ct-cluster">
+                  <s-badge tone={p.hasCapi ? "success" : "neutral"}>
+                    {p.hasCapi ? "Browser + server" : "Browser only"}
+                  </s-badge>
+                  {p.purchaseTrigger === "on_confirm" && (
+                    <s-badge>Purchase on confirm</s-badge>
+                  )}
+                  {!p.enabled && <s-badge tone="warning">Off</s-badge>}
+                </div>
+                {p.hasCapi && p.lastError ? (
+                  <s-text tone="critical">{p.lastError.slice(0, 120)}</s-text>
+                ) : p.hasCapi && p.lastEventAt ? (
+                  <s-text color="subdued">
+                    Last server event {formatTime(p.lastEventAt)}
+                  </s-text>
+                ) : null}
 
-                  <s-table-cell>
-                    <PSwitch
-                      label="Pixel on"
-                      labelAccessibilityVisibility="exclusive"
-                      checked={p.enabled}
-                      disabled={rowBusy}
-                      onChange={(checked) =>
+                <div className="ct-card-row__foot">
+                  {p.hasCapi && (
+                    <s-button
+                      variant="secondary"
+                      disabled={rowBusy || undefined}
+                      onClick={() =>
                         rowFetcher.submit(
-                          { intent: "toggle", id: p.id, enabled: String(checked) },
+                          { intent: "test", id: p.id },
                           { method: "POST" },
                         )
                       }
-                    />
-                  </s-table-cell>
-
-                  <s-table-cell>
-                    <s-stack direction="inline" gap="small-200">
-                      {p.hasCapi && (
-                        <s-button
-                          variant="secondary"
-                          disabled={rowBusy || undefined}
-                          onClick={() =>
-                            rowFetcher.submit(
-                              { intent: "test", id: p.id },
-                              { method: "POST" },
-                            )
-                          }
-                        >
-                          Send test
-                        </s-button>
-                      )}
-                      <s-button variant="secondary" onClick={() => startEdit(p)}>
-                        Edit
-                      </s-button>
-                      <s-button
-                        variant="tertiary"
-                        tone="critical"
-                        disabled={rowBusy || undefined}
-                        onClick={() => setDeleteTarget(p)}
-                      >
-                        Delete
-                      </s-button>
-                    </s-stack>
-                  </s-table-cell>
-                </s-table-row>
-              ))}
-            </s-table-body>
-          </s-table>
+                    >
+                      Send test
+                    </s-button>
+                  )}
+                  <s-button variant="secondary" onClick={() => startEdit(p)}>
+                    Edit
+                  </s-button>
+                  <s-button
+                    variant="tertiary"
+                    tone="critical"
+                    disabled={rowBusy || undefined}
+                    onClick={() => setDeleteTarget(p)}
+                  >
+                    Delete
+                  </s-button>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </s-section>
 

@@ -80,27 +80,30 @@ function fieldDisplayLabel(field) {
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
-  const [offers, templateRow, shopResp, published, delivery] = await Promise.all([
-    getOfferSettings(session.shop),
-    ensureDefaultTemplate(session.shop),
-    admin.graphql(
-      `#graphql
+  const [offers, templateRow, shopResp, published, delivery] =
+    await Promise.all([
+      getOfferSettings(session.shop),
+      ensureDefaultTemplate(session.shop),
+      admin.graphql(
+        `#graphql
       query CodOfferShop {
         shop {
           currencyCode
         }
       }`,
-    ),
-    // undefined: Shopify could not be read
-    readPublishedOffers(admin).catch(() => undefined),
-    getShippingSettings(session.shop),
-  ]);
+      ),
+      // undefined: Shopify could not be read
+      readPublishedOffers(admin).catch(() => undefined),
+      getShippingSettings(session.shop),
+    ]);
 
   const templateConfig = normalizeConfig(JSON.parse(templateRow.config));
   const json = await shopResp.json();
   const currencyCode = json.data?.shop?.currencyCode || "DZD";
   const publishStatus =
-    published === undefined ? "unknown" : offersPublishStatus(offers, published);
+    published === undefined
+      ? "unknown"
+      : offersPublishStatus(offers, published);
 
   return {
     offers,
@@ -161,12 +164,8 @@ function upsellVariantsSummary(variants, currencyCode) {
   const shown = titles.slice(0, 6).join(", ");
   const more = titles.length > 6 ? ` +${titles.length - 6}` : "";
   return [
-    titles.length > 1
-      ? `${titles.length} options: ${shown}${more}`
-      : shown,
-    min === max
-      ? `${min} ${currencyCode}`
-      : `${min}–${max} ${currencyCode}`,
+    titles.length > 1 ? `${titles.length} options: ${shown}${more}` : shown,
+    min === max ? `${min} ${currencyCode}` : `${min}–${max} ${currencyCode}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -342,9 +341,12 @@ export default function OffersPage() {
           : [],
       });
     } catch (error) {
-      shopify.toast.show(`Could not open the product picker: ${error.message}`, {
-        isError: true,
-      });
+      shopify.toast.show(
+        `Could not open the product picker: ${error.message}`,
+        {
+          isError: true,
+        },
+      );
       return;
     }
     if (!selection) return; // cancelled
@@ -371,8 +373,7 @@ export default function OffersPage() {
       productHandle: product.handle || "",
       productTitle: product.title || "",
       variantTitle: variants[0].title,
-      imageUrl:
-        product.images?.[0]?.originalSrc || variants[0].imageUrl || "",
+      imageUrl: product.images?.[0]?.originalSrc || variants[0].imageUrl || "",
       originalPrice: variants[0].price,
     });
   };
@@ -449,18 +450,20 @@ export default function OffersPage() {
         </button>
       </ui-save-bar>
 
-      <s-button
-        slot="primary-action"
-        variant="primary"
-        loading={saving || undefined}
-        disabled={saving || !canSave || undefined}
-        onClick={save}
-      >
-        Save &amp; Publish
-      </s-button>
-
       <s-section>
-        <PageIntro icon="gift" tone="pink" title="Raise the value of every order">
+        <PageIntro
+          title="Raise the value of every order"
+          actions={
+            <s-button
+              variant="primary"
+              loading={saving || undefined}
+              disabled={saving || !canSave || undefined}
+              onClick={save}
+            >
+              Save &amp; Publish
+            </s-button>
+          }
+        >
           Bundle prices, a 1-click upsell and promo codes, right inside your COD
           form. Changes reach your storefront when you Save &amp; Publish.
         </PageIntro>
@@ -468,12 +471,9 @@ export default function OffersPage() {
 
       {needsPublish && (
         <s-section>
-          <s-banner
-            tone="warning"
-            heading="Your storefront shows older offers"
-          >
-            The last publish didn&apos;t reach your storefront. Press Save
-            &amp; Publish to update it.
+          <s-banner tone="warning" heading="Your storefront shows older offers">
+            The last publish didn&apos;t reach your storefront. Press Save &amp;
+            Publish to update it.
           </s-banner>
         </s-section>
       )}
@@ -496,9 +496,21 @@ export default function OffersPage() {
               value={tab}
               onChange={setTab}
               options={[
-                { value: "quantity", label: "Quantity Breaks", count: offers.quantityOffers.enabled ? "On" : null },
-                { value: "upsell", label: "1-Click Upsell", count: offers.upsell.enabled ? "On" : null },
-                { value: "promos", label: "Promo Codes", count: offers.promos.codes.length },
+                {
+                  value: "quantity",
+                  label: "Quantity Breaks",
+                  count: offers.quantityOffers.enabled ? "On" : null,
+                },
+                {
+                  value: "upsell",
+                  label: "1-Click Upsell",
+                  count: offers.upsell.enabled ? "On" : null,
+                },
+                {
+                  value: "promos",
+                  label: "Promo Codes",
+                  count: offers.promos.codes.length,
+                },
                 { value: "position", label: "Form Position" },
               ]}
             />
@@ -506,7 +518,10 @@ export default function OffersPage() {
 
           {tab === "quantity" && (
             <s-section>
-              <SectionHeader icon="percent" tone="purple" title="Quantity Breaks (Smart Bundles)" subtitle="Better prices when the customer buys more." />
+              <SectionHeader
+                title="Quantity Breaks (Smart Bundles)"
+                subtitle="Better prices when the customer buys more."
+              />
               <s-stack direction="block" gap="base">
                 <PSwitch
                   label="Enable quantity break cards inside COD form"
@@ -514,33 +529,41 @@ export default function OffersPage() {
                   onChange={(checked) => setQty({ enabled: checked })}
                 />
 
-                <s-stack direction="inline" gap="small">
-                  <s-button
-                    variant="secondary"
-                    onClick={() =>
-                      setQty({
-                        ...DEFAULT_QUANTITY_OFFERS,
-                        position: offers.quantityOffers.position,
-                        order: offers.quantityOffers.order,
-                        enabled: true,
-                      })
-                    }
-                  >
-                    Load Arabic DZ preset (1x / 2x -15% / 3x -25% + Free Ship)
-                  </s-button>
-                  <s-button
-                    variant="secondary"
-                    onClick={() =>
-                      setQty({
-                        ...FR_QUANTITY_OFFERS,
-                        position: offers.quantityOffers.position,
-                        order: offers.quantityOffers.order,
-                      })
-                    }
-                  >
-                    Load French preset
-                  </s-button>
-                </s-stack>
+                <div className="ct-tile ct-tile--muted">
+                  <div className="ct-tile__body">
+                    <div className="ct-tile__title">Start from a preset</div>
+                    <div className="ct-tile__sub">
+                      Arabic DZ: 1x · 2x −15% · 3x −25% + free shipping
+                    </div>
+                    <div className="ct-tile__actions">
+                      <s-button
+                        variant="secondary"
+                        onClick={() =>
+                          setQty({
+                            ...DEFAULT_QUANTITY_OFFERS,
+                            position: offers.quantityOffers.position,
+                            order: offers.quantityOffers.order,
+                            enabled: true,
+                          })
+                        }
+                      >
+                        Load Arabic DZ preset
+                      </s-button>
+                      <s-button
+                        variant="secondary"
+                        onClick={() =>
+                          setQty({
+                            ...FR_QUANTITY_OFFERS,
+                            position: offers.quantityOffers.position,
+                            order: offers.quantityOffers.order,
+                          })
+                        }
+                      >
+                        Load French preset
+                      </s-button>
+                    </div>
+                  </div>
+                </div>
 
                 <PTextField
                   label="Section heading"
@@ -558,16 +581,8 @@ export default function OffersPage() {
                       background="subdued"
                     >
                       <s-stack direction="block" gap="small">
-                        <s-stack
-                          direction="inline"
-                          justifyContent="space-between"
-                          alignItems="center"
-                        >
-                          <s-stack
-                            direction="inline"
-                            gap="small"
-                            alignItems="center"
-                          >
+                        <div className="ct-split">
+                          <div className="ct-cluster">
                             <s-badge tone="info">Tier {idx + 1}</s-badge>
                             {tier.isDefault && (
                               <s-badge tone="success">Pre-selected</s-badge>
@@ -575,7 +590,7 @@ export default function OffersPage() {
                             {tier.freeShipping && (
                               <s-badge tone="success">Free shipping</s-badge>
                             )}
-                          </s-stack>
+                          </div>
                           {offers.quantityOffers.tiers.length > 1 && (
                             <s-button
                               variant="tertiary"
@@ -585,7 +600,7 @@ export default function OffersPage() {
                               Remove
                             </s-button>
                           )}
-                        </s-stack>
+                        </div>
 
                         <s-grid
                           gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 150px), 1fr))"
@@ -653,7 +668,7 @@ export default function OffersPage() {
                           />
                         </s-grid>
 
-                        <s-stack direction="inline" gap="base">
+                        <div className="ct-choices">
                           <PCheckbox
                             label="Unlock Free Shipping"
                             checked={tier.freeShipping}
@@ -668,7 +683,7 @@ export default function OffersPage() {
                               updateTier(idx, { isDefault: checked })
                             }
                           />
-                        </s-stack>
+                        </div>
                       </s-stack>
                     </s-box>
                   ))}
@@ -687,7 +702,10 @@ export default function OffersPage() {
 
           {tab === "upsell" && (
             <s-section>
-              <SectionHeader icon="gift" tone="pink" title="1-Click In-Form Order Bump (Upsell)" subtitle="One more product, added with a single tick." />
+              <SectionHeader
+                title="1-Click In-Form Order Bump (Upsell)"
+                subtitle="One more product, added with a single tick."
+              />
               <s-stack direction="block" gap="base">
                 <PSwitch
                   label="Enable 1-click upsell offer inside COD form"
@@ -729,7 +747,10 @@ export default function OffersPage() {
                         </s-text>
                         {offers.upsell.variantId && (
                           <s-text color="subdued">
-                            {upsellVariantsSummary(upsellVariants, currencyCode)}
+                            {upsellVariantsSummary(
+                              upsellVariants,
+                              currencyCode,
+                            )}
                           </s-text>
                         )}
                       </s-stack>
@@ -828,7 +849,10 @@ export default function OffersPage() {
 
           {tab === "promos" && (
             <s-section>
-              <SectionHeader icon="tag" tone="orange" title="COD Promo Codes" subtitle="Codes the customer types in the form." />
+              <SectionHeader
+                title="COD Promo Codes"
+                subtitle="Codes the customer types in the form."
+              />
               <s-stack direction="block" gap="base">
                 <PSwitch
                   label="Show promo code field on COD form"
@@ -974,7 +998,10 @@ export default function OffersPage() {
 
           {tab === "position" && (
             <s-section>
-              <SectionHeader icon="layout" tone="blue" title="Form field &amp; offer order" subtitle="Where the offers sit in the form." />
+              <SectionHeader
+                title="Form field &amp; offer order"
+                subtitle="Where the offers sit in the form."
+              />
               <s-stack direction="block" gap="base">
                 <s-stack
                   direction="inline"

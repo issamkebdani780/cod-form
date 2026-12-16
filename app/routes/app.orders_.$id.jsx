@@ -284,28 +284,28 @@ function OrderDetails({
       <s-link slot="breadcrumb-actions" href={backHref}>
         Orders
       </s-link>
-      {canEdit && (
-        <s-button slot="secondary-actions" onClick={() => setModal("edit")}>
-          Edit
-        </s-button>
-      )}
-      {order.shopifyOrderNumericId && (
-        <s-button
-          slot="secondary-actions"
-          href={`shopify://admin/orders/${order.shopifyOrderNumericId}`}
-          target="_top"
-        >
-          Open in Shopify
-        </s-button>
-      )}
-
       {/* Customer: who to call, and the order status */}
       <s-section>
         <SectionHeader
-          icon="user"
-          tone="blue"
           title="Customer"
           subtitle="Who to call, and the order status."
+          actions={
+            canEdit || order.shopifyOrderNumericId ? (
+              <>
+                {canEdit && (
+                  <s-button onClick={() => setModal("edit")}>Edit</s-button>
+                )}
+                {order.shopifyOrderNumericId && (
+                  <s-button
+                    href={`shopify://admin/orders/${order.shopifyOrderNumericId}`}
+                    target="_top"
+                  >
+                    Open in Shopify
+                  </s-button>
+                )}
+              </>
+            ) : null
+          }
         />
         <s-stack direction="block" gap="base">
           <s-stack direction="block" gap="small-300">
@@ -398,7 +398,7 @@ function OrderDetails({
       </s-section>
 
       <s-section>
-        <SectionHeader icon="package" tone="purple" title="Product" />
+        <SectionHeader title="Product" />
         <s-stack direction="block" gap="small-200">
           <s-text fontWeight="semibold">
             {order.productTitle} ×{order.quantity}
@@ -420,7 +420,7 @@ function OrderDetails({
       </s-section>
 
       <s-section>
-        <SectionHeader icon="pin" tone="orange" title="Delivery address" />
+        <SectionHeader title="Delivery address" />
         <s-stack direction="block" gap="small-200">
           <InfoRow label="Wilaya">
             <s-text>
@@ -442,7 +442,7 @@ function OrderDetails({
       </s-section>
 
       <s-section>
-        <SectionHeader icon="money" tone="green" title="Payment" subtitle="Cash on delivery." />
+        <SectionHeader title="Payment" subtitle="Cash on delivery." />
         <s-stack direction="block" gap="small-200">
           <InfoRow label="Shipping">
             {order.shipping === 0 ? (
@@ -472,8 +472,6 @@ function OrderDetails({
       {order.trackingNumber && (
         <s-section>
           <SectionHeader
-            icon="truck"
-            tone="teal"
             title={carrierName || "Delivery company"}
             badge={carrierMeta ? <s-badge tone={carrierMeta.tone}>{carrierMeta.label}</s-badge> : null}
           />
@@ -525,7 +523,7 @@ function OrderDetails({
       )}
 
       <s-section>
-        <SectionHeader icon="sliders" tone="gray" title="More actions" />
+        <SectionHeader title="More actions" />
         <div className="ct-cluster">
           {canEdit && (
             <s-button onClick={() => setModal("edit")}>Edit order</s-button>

@@ -997,7 +997,7 @@ export function LiveFormPreview({
 
   return (
     <s-section>
-      <SectionHeader icon="eye" tone="blue" title="Live storefront preview" subtitle="What your customers see." />
+      <SectionHeader title="Live storefront preview" subtitle="What your customers see." />
       <style>{`
         @keyframes cod-preview-pulse {
           0%, 100% { box-shadow: 0 4px 12px rgba(0,0,0,0.12), 0 0 0 0 color-mix(in srgb, ${safeBtnColor} 38%, transparent); }

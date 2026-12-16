@@ -26,31 +26,23 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* ------------------------------------------------------------ icon tiles */
-.ct-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--ct-radius-sm);
+/* -------------------------------------------- pictures (logo, step number) */
+.ct-pic {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: var(--ct-hover);
-  color: #4a4a4a;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1;
 }
-.ct-icon svg { width: 20px; height: 20px; }
-.ct-icon--sm { width: 30px; height: 30px; border-radius: 8px; }
-.ct-icon--sm svg { width: 16px; height: 16px; }
-.ct-icon--lg { width: 44px; height: 44px; border-radius: 12px; }
-.ct-icon--lg svg { width: 24px; height: 24px; }
-.ct-tone-green { background: #e6f4ea; color: #137333; }
-.ct-tone-blue { background: #e8f0fe; color: #1a56db; }
-.ct-tone-purple { background: #f3e8ff; color: #7e22ce; }
-.ct-tone-orange { background: #fff4e5; color: #b45309; }
-.ct-tone-red { background: #fdecea; color: #c5221f; }
-.ct-tone-teal { background: #e0f5f3; color: #0f766e; }
-.ct-tone-pink { background: #fce7f3; color: #be185d; }
-.ct-tone-gray { background: #f1f1f1; color: #4a4a4a; }
+.ct-pic--neutral { background: var(--ct-surface); border: 1px solid var(--ct-border-strong); color: var(--ct-ink); }
+.ct-pic--done { background: var(--ct-ink); border: 1px solid var(--ct-ink); color: #fff; }
+.ct-pic--lg { width: 44px; height: 44px; border-radius: 12px; }
+.ct-head .ct-pic--neutral, .ct-intro .ct-pic--neutral { border-radius: 10px; }
 
 /* -------------------------------------------------------- section header */
 .ct-head {
@@ -164,7 +156,7 @@ body {
 .ct-list { display: flex; flex-direction: column; gap: 10px; }
 .ct-tile {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   padding: 14px;
   border: 1px solid var(--ct-border);
@@ -193,13 +185,137 @@ body {
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
+/* the buttons sit under the text, on the left */
 .ct-tile__actions {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+/* a card in a list of cards (pixels...): head line, details, then buttons */
+.ct-card-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--ct-border);
+  border-radius: var(--ct-radius);
+  background: var(--ct-surface);
+  box-shadow: var(--ct-shadow);
+  min-width: 0;
+}
+.ct-card-row__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   flex-wrap: wrap;
 }
+.ct-card-row__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.ct-card-row__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--ct-border);
+}
+
+/* the spreadsheet columns: a grid that wraps instead of scrolling sideways */
+.ct-cols {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.ct-col {
+  border: 1px solid var(--ct-border);
+  border-radius: var(--ct-radius-sm);
+  background: var(--ct-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+.ct-col__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 10px;
+  background: var(--ct-subtle);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ct-subdued);
+}
+.ct-col__remove {
+  border: 0;
+  background: none;
+  color: var(--ct-faint);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.ct-col__remove:hover:not(:disabled) { background: var(--ct-hover); color: var(--ct-ink); }
+.ct-col__remove:disabled { opacity: 0.35; cursor: default; }
+.ct-col__field {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--ct-border-strong);
+  background: var(--ct-surface);
+  color: var(--ct-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-col__field:hover { background: var(--ct-hover); }
+.ct-col__field:focus-visible, .ct-col__remove:focus-visible, .ct-col-add:focus-visible { outline: none; box-shadow: var(--ct-focus); }
+.ct-col__field--empty { background: #fafafa; color: var(--ct-faint); }
+.ct-col-add {
+  min-height: 82px;
+  border: 1px dashed #b5b5b5;
+  border-radius: var(--ct-radius-sm);
+  background: #fafafa;
+  color: var(--ct-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ct-col-add:hover { background: var(--ct-hover); }
+
+/* a small form: the field grows, the button keeps its size (under it on a phone) */
+.ct-inline-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ct-inline-form > :first-child { flex: 1 1 220px; min-width: 0; }
+
+/* a row of choices (radio buttons) */
+.ct-choices { display: flex; gap: 8px 20px; flex-wrap: wrap; }
+.ct-choices > label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 
 /* --------------------------------------------------------------- metrics */
 .ct-stats {
@@ -219,9 +335,6 @@ body {
   min-width: 0;
 }
 .ct-stat__label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   font-size: 13px;
   font-weight: 550;
   color: var(--ct-subdued);
@@ -286,11 +399,14 @@ body {
 
 /* ------------------------------------------------------------------ phone */
 @media (max-width: 640px) {
+  /* one background for the whole page: Polaris draws no page colour, so the
+     admin's grey showed between the white sections */
+  html, body { background: var(--ct-surface) !important; }
   .ct-head { gap: 12px; margin-bottom: 14px; }
   .ct-head__actions { width: 100%; }
-  .ct-tile { flex-wrap: wrap; padding: 12px; }
-  .ct-tile__actions { width: 100%; padding-left: 48px; }
-  .ct-tile--no-icon .ct-tile__actions { padding-left: 0; }
+  .ct-tile, .ct-card-row { padding: 12px; }
+  .ct-cols { grid-template-columns: 1fr 1fr; }
+  .ct-inline-form > s-button { width: 100%; }
   .ct-stats { grid-template-columns: 1fr 1fr; gap: 10px; }
   .ct-stat { padding: 12px; }
   .ct-stat__value { font-size: 20px; line-height: 26px; }
