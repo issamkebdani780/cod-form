@@ -54,10 +54,12 @@ export const appOrigin = () => {
 export const redirectUri = () => `${appUrl()}/google/callback`;
 
 export function googleSetup() {
-  const clientId = process.env.GOOGLE_CLIENT_ID || "";
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || "";
-  const apiKey = process.env.GOOGLE_API_KEY || "";
-  const appId = process.env.GOOGLE_APP_ID || "";
+  // pasted values often carry spaces or quotes
+  const env = (name) => String(process.env[name] || "").trim().replace(/^["']|["']$/g, "");
+  const clientId = env("GOOGLE_CLIENT_ID");
+  const clientSecret = env("GOOGLE_CLIENT_SECRET");
+  const apiKey = env("GOOGLE_API_KEY");
+  const appId = env("GOOGLE_APP_ID");
   return {
     clientId,
     clientSecret,

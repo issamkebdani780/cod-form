@@ -483,7 +483,10 @@ describe("the popups", () => {
     google.refresh = () => answer(200, { access_token: "tok</script><b>", expires_in: 3600 });
     db.googleSheets[0].shop = "picker.myshopify.com";
     const state = sheets.signState({ p: "pick", shop: "picker.myshopify.com", kind: "placed" });
-    const html = await (await get(picker, `state=${encodeURIComponent(state)}`)).text();
+    const res = await get(picker, `state=${encodeURIComponent(state)}`);
+    // the API key's website restriction needs the site, never the signed link
+    assert.equal(res.headers.get("Referrer-Policy"), "strict-origin");
+    const html = await res.text();
     assert.match(html, /apis\.google\.com\/js\/api\.js/);
     assert.match(html, /setAppId\(CONFIG\.appId\)/);
     assert.ok(!html.includes("tok</script>"), "the token can't close the script");

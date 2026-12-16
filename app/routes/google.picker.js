@@ -99,7 +99,10 @@ function start() { gapi.load("picker", { callback: open }); }
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
+      // Google checks the API key's website restriction against the page's
+      // address: send the site (https://codtrack.site/) but never the link,
+      // which carries the signed state
+      "Referrer-Policy": "strict-origin",
     },
   });
 };
