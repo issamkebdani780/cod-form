@@ -12,6 +12,7 @@ import {
   isCustomElement,
 } from "../lib/defaultConfig";
 import {
+  ABANDONED_STATUS,
   MANUAL_ORDER_STATUSES,
   VALID_ORDER_STATUSES,
   carrierStatusesOfGroup,
@@ -37,7 +38,7 @@ import { loadShippingContext } from "./shipping.server";
 const PHONE_RE = /^(?:0|\+?213)?([567]\d{8})$/;
 
 // The same phone number cannot place a second order within this window
-const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+export const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 
 export class OrderError extends Error {
   constructor(code, detail) {
@@ -129,6 +130,26 @@ async function templateFieldsOf(shop) {
 // submits could both pass it. (Per process: enough for one server instance.)
 const ordersInFlight = new Set();
 
+export const orderInFlight = (shop, phone) => ordersInFlight.has(`${shop}:${phone}`);
+
+// the id the form gives an abandoned order ("draft"), kept in its attribution
+export const DRAFT_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+export const draftIdMatch = (draftId) => ({
+  attribution: { contains: `"draftId":${JSON.stringify(draftId)}` },
+});
+
+/** Removes the abandoned order(s) of this customer: they ordered after all. */
+export async function clearAbandonedDrafts(shop, phone, draftId) {
+  const or = [];
+  if (phone) or.push({ phone });
+  if (DRAFT_ID_RE.test(String(draftId || ""))) or.push(draftIdMatch(draftId));
+  if (or.length === 0) return 0;
+  const res = await prisma.codOrder.deleteMany({
+    where: { shop, status: ABANDONED_STATUS, OR: or },
+  });
+  return res.count;
+}
+
 /**
  * Validates the form data and creates a pending-payment (COD) order in Shopify.
  * Prices are never taken from the browser: shipping comes from our database
@@ -154,6 +175,10 @@ async function createCodOrderUnlocked({
   input,
   ip,
   userAgent = "",
+  // the merchant creates an abandoned order after calling the customer: a
+  // field the customer had not filled in yet is not required (they can edit
+  // the order afterwards)
+  byMerchant = false,
 }) {
   const templateFields = await templateFieldsOf(shop);
   const fieldActive = (id) => {
@@ -161,6 +186,7 @@ async function createCodOrderUnlocked({
     return def ? Boolean(def.visible) : true;
   };
   const fieldRequired = (id) => {
+    if (byMerchant && id !== "phone") return false;
     const def = templateFields.get(id);
     return def ? Boolean(def.visible && def.required) : true;
   };
@@ -214,13 +240,14 @@ async function createCodOrderUnlocked({
     if (blocked) throw new OrderError("blocked");
   }
 
-  // 3. duplicate orders from the same phone number (cancelled orders do not block re-ordering)
+  // 3. duplicate orders from the same phone number (cancelled and abandoned
+  //    orders do not block ordering)
   if (phone) {
     const duplicate = await prisma.codOrder.findFirst({
       where: {
         shop,
         phone,
-        status: { not: "cancelled" },
+        status: { notIn: ["cancelled", ABANDONED_STATUS] },
         createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
       },
     });
@@ -649,6 +676,11 @@ async function createCodOrderUnlocked({
     },
   });
 
+  // 7b. the customer ordered: their abandoned order is no longer one
+  await clearAbandonedDrafts(shop, phone, input.draftId).catch((error) =>
+    console.error("Removing the abandoned order failed:", error),
+  );
+
   // 8. non-blocking Server-Side Conversions API (Meta / TikTok / Snapchat)
   dispatchPurchaseCapi({
     shop,
@@ -696,6 +728,9 @@ export async function listOrders({
 
   if (VALID_ORDER_STATUSES.includes(status)) {
     where.status = status;
+  } else {
+    // "All": the orders placed (abandoned ones have their own tab)
+    where.status = { not: ABANDONED_STATUS };
   }
 
   const wilayaNum = Number(wilayaCode);
@@ -751,7 +786,7 @@ export async function listOrders({
   const statusCounts = { all: 0 };
   for (const s of VALID_ORDER_STATUSES) statusCounts[s] = 0;
   for (const row of grouped) {
-    statusCounts.all += row._count._all;
+    if (row.status !== ABANDONED_STATUS) statusCounts.all += row._count._all;
     statusCounts[row.status] = row._count._all;
   }
 
@@ -775,6 +810,12 @@ export async function updateOrderStatus({ shop, id, status }) {
     where: { id: String(id || ""), shop },
   });
   if (!existing) return false;
+  if (existing.status === ABANDONED_STATUS) {
+    throw new OrderError(
+      "status",
+      "This customer did not order: create the order first (Create order).",
+    );
+  }
   if (existing.trackingNumber) {
     throw new OrderError(
       "status",
@@ -859,7 +900,13 @@ export async function deleteCodOrder({ admin, shop, id }) {
   }
 
   await prisma.codOrder.delete({ where: { id: order.id } });
-  return { ok: true, message: `Order ${order.orderName} deleted.` };
+  return {
+    ok: true,
+    message:
+      order.status === ABANDONED_STATUS
+        ? "Abandoned order deleted."
+        : `Order ${order.orderName} deleted.`,
+  };
 }
 
 // "Default" / "Default Title" is Shopify's name for a product without options
@@ -914,6 +961,7 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
     where: { id: String(id || ""), shop },
     select: {
       id: true,
+      status: true,
       shopifyOrderId: true,
       quantity: true,
       productTitle: true,
@@ -1698,6 +1746,9 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
     where: { id: String(id || ""), shop },
   });
   if (!order) return { ok: false, error: "Order not found." };
+  if (order.status === ABANDONED_STATUS) {
+    return { ok: false, error: "This customer did not order yet: create the order first (Create order)." };
+  }
   if (order.trackingNumber) {
     return {
       ok: false,

@@ -10,7 +10,13 @@ export const ORDER_STATUSES = [
   { value: "no_answer", label: "No answer", tone: "warning" },
   { value: "cancelled", label: "Cancelled", tone: "critical" },
   { value: "upload_to_delivery", label: "Upload to delivery", tone: "info" },
+  { value: "abandoned", label: "Abandoned", tone: "neutral" },
 ];
+
+// The customer typed their phone number in the form but did not order: no
+// Shopify order exists yet. Kept out of "All", the stats and the carrier; the
+// merchant can call them and create the order (or delete it).
+export const ABANDONED_STATUS = "abandoned";
 
 export const ORDER_STATUS_MAP = Object.fromEntries(
   ORDER_STATUSES.map((s) => [s.value, s]),
@@ -275,7 +281,8 @@ export const STATUS_SELECT_STYLES = {
 export function toOrderView(o, wilayaNames = {}) {
   return {
     id: o.id,
-    orderName: o.orderName,
+    orderName:
+      o.orderName || (o.status === ABANDONED_STATUS ? "Abandoned cart" : ""),
     shopifyOrderNumericId: String(o.shopifyOrderId || "").replace(/\D/g, ""),
     createdAt: formatAlgiersDate(o.createdAt),
     customerName: o.customerName,

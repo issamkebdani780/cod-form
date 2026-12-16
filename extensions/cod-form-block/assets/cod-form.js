@@ -1905,11 +1905,9 @@
         showThanks(result);
       }
 
-      form.addEventListener("submit", function (event) {
-        event.preventDefault();
-        if (honeypot.value) return;
-        if (!validate()) return;
-
+      // What the customer chose and typed. withPhotos: false for the
+      // abandoned order (photos are only sent with the order itself).
+      function orderPayload(withPhotos) {
         var customItems = (config.elements || []).filter(function (e) {
           return (
             e.visible &&
@@ -1919,7 +1917,10 @@
         var customFields = customItems
           .map(function (item) {
             var isImg = item.type === "image";
-            var imgData = isImg && pickedImages[item.id] ? pickedImages[item.id]() : undefined;
+            var imgData =
+              withPhotos && isImg && pickedImages[item.id]
+                ? pickedImages[item.id]()
+                : undefined;
             var textVal = isImg ? "" : value(item.id);
             if (!textVal && !imgData) return null;
             return {
@@ -1934,9 +1935,7 @@
         // the server reads customFields; the legacy text fields stay for older
         // app versions, but the photo is sent only once (inside customFields)
         var legacyCustom = customFields[0] || null;
-        var eventId = makeEventId();
-        var payload = {
-          eventId: eventId,
+        return {
           attribution: collectAttribution(),
           productId: root.dataset.productId,
           variantId: state.variantId,
@@ -1954,6 +1953,101 @@
           customLabel: legacyCustom ? legacyCustom.label : "",
           deliveryType: selectedMethod() || state.deliveryType,
         };
+      }
+
+      // Abandoned orders: once the phone number is complete, what the customer
+      // typed is saved for the merchant (and saved again when it changes), so
+      // they can call back a customer who leaves without ordering. Ordering
+      // removes it. Same id for the whole visit, so a reload updates it.
+      var draftKey = "codDraft:" + root.dataset.productId;
+      var draftIdValue = "";
+      var draftTimer = null;
+      var draftSent = "";
+      var draftPaused = false;
+
+      function currentDraftId() {
+        if (draftIdValue) return draftIdValue;
+        try {
+          draftIdValue = window.sessionStorage.getItem(draftKey) || "";
+        } catch (e) {
+          draftIdValue = "";
+        }
+        if (!/^[A-Za-z0-9_-]{10,64}$/.test(draftIdValue)) {
+          draftIdValue = makeEventId();
+          try {
+            window.sessionStorage.setItem(draftKey, draftIdValue);
+          } catch (e) {
+            // private mode: one id for this page
+          }
+        }
+        return draftIdValue;
+      }
+
+      function sendDraft() {
+        if (draftTimer) clearTimeout(draftTimer);
+        draftTimer = null;
+        if (draftPaused || orderCompleted || honeypot.value) return;
+        // the merchant trying the form in the theme editor
+        if (window.Shopify && window.Shopify.designMode) return;
+        if (!PHONE_RE.test(cleanPhone(value("phone")))) return;
+        var data = orderPayload(false);
+        var attribution = data.attribution;
+        delete data.attribution;
+        var snapshot = JSON.stringify(data);
+        if (snapshot === draftSent) return;
+        draftSent = snapshot;
+        data.attribution = attribution;
+        data.draftId = currentDraftId();
+        try {
+          fetch(root.dataset.proxy + "/abandoned", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+            // still sent if the customer is leaving the page
+            keepalive: true,
+          })
+            .then(function (response) {
+              if (!response.ok) draftSent = "";
+            })
+            .catch(function () {
+              draftSent = "";
+            });
+        } catch (e) {
+          draftSent = "";
+        }
+      }
+
+      function scheduleDraft() {
+        if (draftPaused || orderCompleted) return;
+        if (draftTimer) clearTimeout(draftTimer);
+        draftTimer = setTimeout(sendDraft, 1500);
+      }
+
+      // typing, choices, quantity / variant / upsell buttons
+      form.addEventListener("input", scheduleDraft);
+      form.addEventListener("change", scheduleDraft);
+      form.addEventListener("click", scheduleDraft);
+      // leaving the page: send what is waiting now
+      function flushDraft() {
+        if (draftTimer) sendDraft();
+      }
+      window.addEventListener("pagehide", flushDraft);
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") flushDraft();
+      });
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (honeypot.value) return;
+        if (!validate()) return;
+
+        var payload = orderPayload(true);
+        payload.eventId = makeEventId();
+        // the order replaces the abandoned one (and no draft is sent meanwhile)
+        payload.draftId = currentDraftId();
+        draftPaused = true;
+        if (draftTimer) clearTimeout(draftTimer);
+        draftTimer = null;
 
         submitBtn.disabled = true;
         submitBtn.textContent = t.sending;
@@ -1973,9 +2067,17 @@
             });
           })
           .then(function (result) {
+            try {
+              window.sessionStorage.removeItem(draftKey);
+            } catch (e) {
+              // nothing to clean
+            }
             onSuccess(result, payload);
           })
           .catch(function (err) {
+            // not ordered: the abandoned order follows the customer's changes again
+            draftPaused = false;
+            draftSent = "";
             if (err.message === "upsell") {
               // the chosen variant sold out: the customer can choose another
               // one, or the upsell is removed when none is left

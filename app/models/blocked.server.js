@@ -1,6 +1,7 @@
 import net from "node:net";
 import prisma from "../db.server";
 import { normalizePhone } from "./order.server";
+import { ABANDONED_STATUS } from "../lib/orders";
 
 export class BlockedError extends Error {
   constructor(message) {
@@ -69,6 +70,8 @@ export async function distinctPhonesForIp(shop, ip) {
   const orders = await prisma.codOrder.findMany({
     where: {
       shop,
+      // abandoned orders: a typo in a phone number is not another customer
+      status: { not: ABANDONED_STATUS },
       createdAt: { gte: new Date(Date.now() - SHARED_IP_WINDOW_MS) },
       attribution: { contains: `"ip":${JSON.stringify(ip)}` },
     },

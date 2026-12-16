@@ -19,6 +19,7 @@ import {
   updateShopifyAndCodOrder,
 } from "../models/order.server";
 import { BlockedError, addBlocked } from "../models/blocked.server";
+import { recoverAbandonedOrder } from "../models/abandoned.server";
 import { getCarrierSummary } from "../models/carrier.server";
 import { loadShippingContext } from "../models/shipping.server";
 import {
@@ -39,6 +40,7 @@ import {
 import {
   CARRIER_STATUS_GROUPS,
   DELIVERY_TYPE_LABELS,
+  ABANDONED_STATUS,
   MANUAL_ORDER_STATUSES,
   ORDER_STATUSES,
   ORDER_STATUS_MAP,
@@ -57,6 +59,11 @@ import {
   getOrderOfferFlags,
 } from "../components/orders/OrderOfferBadges";
 import { ConfirmModal } from "../components/ConfirmModal";
+import {
+  confirmLabel,
+  confirmMessage,
+  confirmTitle,
+} from "../components/orders/confirmText";
 import { PCheckbox, PSearchField, PSelect } from "../components/PolarisControls";
 import { openPdf } from "../lib/openPdf";
 import { shippingSetupFor } from "../lib/shippingRules";
@@ -347,6 +354,12 @@ export const action = async ({ request }) => {
     return { ok: true, message: res.message };
   }
 
+  if (intent === "recover_order") {
+    const res = await recoverAbandonedOrder({ admin, shop: session.shop, id });
+    if (!res.ok) return { ok: false, error: res.error };
+    return { ok: true, closed: true, recovered: true, message: res.message };
+  }
+
   if (intent === "order_edit_options") {
     const res = await getOrderVariantOptions({
       admin,
@@ -611,6 +624,17 @@ export default function OrdersPage() {
           ))}
         </s-stack>
 
+        {filters.status === ABANDONED_STATUS && (
+          <s-box paddingBlockEnd="base">
+            <s-banner tone="info">
+              Customers who typed their phone number in your form but did not
+              order. Nothing is in Shopify yet: call them, and use Create order
+              when they confirm. An abandoned order disappears by itself when
+              the customer orders.
+            </s-banner>
+          </s-box>
+        )}
+
         {/* Search & filters */}
         <s-grid
           gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 180px), 1fr))"
@@ -856,6 +880,7 @@ export default function OrdersPage() {
                   const isChecked = selectedIds.includes(order.id);
                   const telHref = telHrefFor(order.phone);
                   const { freeShipByOffer } = getOrderOfferFlags(order);
+                  const abandoned = order.status === ABANDONED_STATUS;
                   const selectColors = STATUS_SELECT_STYLES[order.status] || {
                     background: "#ffffff",
                     borderColor: "#d1d5db",
@@ -1015,7 +1040,7 @@ export default function OrdersPage() {
                       </s-table-cell>
 
                       <s-table-cell>
-                        {order.trackingNumber ? (
+                        {order.trackingNumber || abandoned ? (
                           <s-badge tone={statusMeta.tone}>
                             {statusMeta.label}
                           </s-badge>
@@ -1154,6 +1179,16 @@ export default function OrdersPage() {
                                 Label
                               </s-button>
                             </>
+                          ) : abandoned ? (
+                            <s-button
+                              variant="primary"
+                              disabled={rowFetcher.state !== "idle" || undefined}
+                              onClick={() =>
+                                setConfirmState({ type: "recover", order })
+                              }
+                            >
+                              Create order
+                            </s-button>
                           ) : (
                             <s-button
                               variant="secondary"
@@ -1227,23 +1262,18 @@ export default function OrdersPage() {
 
       <ConfirmModal
         open={Boolean(confirmState)}
-        title={
-          confirmState?.type === "block"
-            ? "Block customer phone?"
-            : "Delete COD order?"
-        }
-        message={
-          confirmState?.type === "block"
-            ? `Block ${confirmState.order.phone} (${confirmState.order.customerName}) from placing future COD orders?`
-            : `Delete ${confirmState?.order?.orderName} from the app and remove it in Shopify? This action cannot be undone.`
-        }
-        confirmLabel={
-          confirmState?.type === "block" ? "Block phone" : "Delete order"
-        }
-        destructive
+        title={confirmTitle(confirmState?.type, confirmState?.order)}
+        message={confirmMessage(confirmState?.type, confirmState?.order)}
+        confirmLabel={confirmLabel(confirmState?.type)}
+        destructive={confirmState?.type !== "recover" || undefined}
         onCancel={() => setConfirmState(null)}
         onConfirm={() => {
-          if (confirmState?.type === "block") {
+          if (confirmState?.type === "recover") {
+            rowFetcher.submit(
+              { intent: "recover_order", id: confirmState.order.id },
+              { method: "POST" },
+            );
+          } else if (confirmState?.type === "block") {
             rowFetcher.submit(
               {
                 intent: "block_phone",

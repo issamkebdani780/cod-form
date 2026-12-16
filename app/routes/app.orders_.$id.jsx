@@ -20,6 +20,7 @@ import prisma from "../db.server";
 import { getCarrierSummary } from "../models/carrier.server";
 import { loadShippingContext } from "../models/shipping.server";
 import {
+  ABANDONED_STATUS,
   DELIVERY_TYPE_LABELS,
   MANUAL_ORDER_STATUSES,
   ORDER_STATUS_MAP,
@@ -38,6 +39,11 @@ import {
 } from "../components/orders/OrderOfferBadges";
 import { PhoneIcon } from "../components/orders/MobileOrderList";
 import { ConfirmModal } from "../components/ConfirmModal";
+import {
+  confirmLabel,
+  confirmMessage,
+  confirmTitle,
+} from "../components/orders/confirmText";
 import { openPdf } from "../lib/openPdf";
 import { shippingSetupFor } from "../lib/shippingRules";
 
@@ -203,7 +209,7 @@ function OrderDetails({
   const navigate = useNavigate();
   const revalidator = useRevalidator();
   const [modal, setModal] = useState(null); // "edit" | "parcel"
-  const [confirm, setConfirm] = useState(null); // "block" | "delete"
+  const [confirm, setConfirm] = useState(null); // "block" | "delete" | "recover"
 
   // On opening the order, ask the delivery company for the real status of
   // its parcel, in the background: the page refreshes by itself when done.
@@ -259,7 +265,10 @@ function OrderDetails({
     color: "#111827",
   };
   const { freeShipByOffer } = getOrderOfferFlags(order);
-  const canEdit = !order.trackingNumber;
+  // an abandoned order is not in Shopify: it can only be created or deleted
+  const abandoned = order.status === ABANDONED_STATUS;
+  const canEdit = !order.trackingNumber && !abandoned;
+  const canDelete = !order.trackingNumber;
 
   const printLabel = () =>
     openPdf(`/app/orders/${order.id}/label`, {
@@ -295,7 +304,9 @@ function OrderDetails({
         <s-stack direction="block" gap="base">
           <s-stack direction="block" gap="small-300">
             <s-text fontWeight="semibold">{order.customerName || "—"}</s-text>
-            <s-text color="subdued">Ordered {order.createdAt}</s-text>
+            <s-text color="subdued">
+              {abandoned ? "Left the form" : "Ordered"} {order.createdAt}
+            </s-text>
           </s-stack>
 
           <CallButton phone={order.phone} label="Call" />
@@ -305,7 +316,7 @@ function OrderDetails({
 
           <s-stack direction="block" gap="small-300">
             <s-text color="subdued">Status</s-text>
-            {order.trackingNumber ? (
+            {order.trackingNumber || abandoned ? (
               <s-stack direction="inline" gap="small-200">
                 <s-badge tone={statusMeta.tone}>{statusMeta.label}</s-badge>
                 {carrierMeta && (
@@ -340,6 +351,24 @@ function OrderDetails({
               </select>
             )}
           </s-stack>
+
+          {abandoned && (
+            <s-stack direction="block" gap="small-200">
+              <s-text color="subdued">
+                This customer typed their phone number but did not order:
+                nothing is in Shopify yet. Call them, then create the order
+                when they confirm.
+              </s-text>
+              <s-button
+                variant="primary"
+                disabled={busy || undefined}
+                loading={deleteFetcher.state !== "idle" || undefined}
+                onClick={() => setConfirm("recover")}
+              >
+                Create order
+              </s-button>
+            </s-stack>
+          )}
 
           {order.status === "confirmed" &&
             !order.trackingNumber &&
@@ -498,7 +527,7 @@ function OrderDetails({
           >
             Block phone
           </s-button>
-          {canEdit && (
+          {canDelete && (
             <s-button
               tone="critical"
               disabled={busy || undefined}
@@ -531,17 +560,19 @@ function OrderDetails({
 
       <ConfirmModal
         open={Boolean(confirm)}
-        title={confirm === "block" ? "Block customer phone?" : "Delete COD order?"}
-        message={
-          confirm === "block"
-            ? `Block ${order.phone} (${order.customerName}) from placing future COD orders?`
-            : `Delete ${order.orderName} from the app and remove it in Shopify? This action cannot be undone.`
-        }
-        confirmLabel={confirm === "block" ? "Block phone" : "Delete order"}
-        destructive
+        title={confirmTitle(confirm, order)}
+        message={confirm ? confirmMessage(confirm, order) : ""}
+        confirmLabel={confirmLabel(confirm)}
+        destructive={confirm !== "recover" || undefined}
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
-          if (confirm === "block") {
+          if (confirm === "recover") {
+            // the abandoned order is replaced by the new one: back to the list
+            deleteFetcher.submit(
+              { intent: "recover_order", id: order.id },
+              { method: "POST", action: ORDERS_ACTION },
+            );
+          } else if (confirm === "block") {
             send({
               intent: "block_phone",
               phone: order.phone,

@@ -38,6 +38,14 @@ export default function PrivacyPolicy() {
         <code>_ttp</code>, <code>_scid</code>) for anti-spam protection and
         conversion tracking when enabled by the merchant.
       </p>
+      <p>
+        If a customer types a complete phone number in the form but leaves
+        without ordering, the details typed so far (the same fields as above,
+        without uploaded images) are saved as an &quot;abandoned order&quot;
+        so the merchant can call the customer back. It is removed when the
+        customer orders, when the merchant deletes it, and automatically after
+        30 days.
+      </p>
 
       <h2>2. How We Use Information</h2>
       <ul>
@@ -59,6 +67,10 @@ export default function PrivacyPolicy() {
         </li>
         <li>
           To prevent duplicate, spam, or blocked-number/IP submissions.
+        </li>
+        <li>
+          To show the merchant the customers who started an order without
+          finishing it (abandoned orders), so they can call them back.
         </li>
       </ul>
 

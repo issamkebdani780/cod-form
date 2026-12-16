@@ -1,5 +1,5 @@
 import prisma from "../db.server";
-import { normalizeStatusKey } from "../lib/orders";
+import { ABANDONED_STATUS, normalizeStatusKey } from "../lib/orders";
 import { getCarrierSummary } from "./carrier.server";
 import { getSettings } from "./shipping.server";
 import { readPublishedConfig } from "./publish.server";
@@ -86,7 +86,8 @@ export async function getDashboardData({ shop, range = "30d", admin = null }) {
     prisma.blocked.count({ where: { shop } }),
     prisma.pixelConfig.count({ where: { shop, enabled: true } }),
     prisma.codOrder.findMany({
-      where: { shop, ...dateFilter },
+      // abandoned orders were never placed
+      where: { shop, status: { not: ABANDONED_STATUS }, ...dateFilter },
       select: {
         status: true,
         total: true,
@@ -107,7 +108,7 @@ export async function getDashboardData({ shop, range = "30d", admin = null }) {
       },
     }),
     prisma.codOrder.findMany({
-      where: { shop },
+      where: { shop, status: { not: ABANDONED_STATUS } },
       orderBy: { createdAt: "desc" },
       take: 6,
     }),
