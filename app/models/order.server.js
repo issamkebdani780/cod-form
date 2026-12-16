@@ -27,6 +27,7 @@ import {
 } from "../lib/shippingRules";
 import {
   SHIPPING_LINE_TITLES,
+  mergeOrderAttributes,
   splitOrderLines,
   upsellLabel,
 } from "../lib/orderEdit";
@@ -612,6 +613,11 @@ async function createCodOrderUnlocked({
       promoDiscount: Math.round(promoDiscount || 0),
       promoFreeShipping: Boolean(promoResult.valid && promoResult.freeShipping),
       upsellDiscount: Math.round(upsellDiscount || 0),
+      // the offer discount on one unit of the main product: kept when the
+      // merchant changes its size (Edit order window)
+      ...(mainDiscount > 0
+        ? { mainUnitDiscount: Number((mainDiscount / quantity).toFixed(2)) }
+        : {}),
       // the upsell line's price: tells it apart from the main product when
       // both are the same product and size (Edit order window)
       ...(upsellLineItem ? { upsellPrice: Number(upsellNet.toFixed(2)) } : {}),
@@ -857,6 +863,18 @@ export async function deleteCodOrder({ admin, shop, id }) {
 }
 
 // "Default" / "Default Title" is Shopify's name for a product without options
+// The offer discount (bundle + promo code) on one unit of the main product:
+// a new size keeps it. Orders from before it was recorded: their discount
+// less the upsell's, spread over the units.
+export function offerUnitDiscount(order) {
+  const offers = extractOrderOffers(order?.attribution);
+  if (!offers) return 0;
+  if (offers.mainUnitDiscount !== null) return offers.mainUnitDiscount;
+  const main = Math.max(0, (Number(order.discount) || 0) - offers.upsellDiscount);
+  const units = Math.max(1, Number(order.quantity) || 1);
+  return main > 0 ? Math.round((main / units) * 100) / 100 : 0;
+}
+
 function displayVariantTitle(title) {
   return title === "Default" || title === "Default Title" ? "" : title;
 }
@@ -902,6 +920,7 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
       variantTitle: true,
       upsellTitle: true,
       attribution: true,
+      discount: true,
     },
   });
   if (!order || !order.shopifyOrderId) {
@@ -1037,6 +1056,8 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
     pricing: {
       mainUnitPrice: amountOf(lineItem.originalUnitPriceSet) ?? 0,
       mainDiscount: Math.round(mainDiscount),
+      // the customer's offer discount on one unit, kept on a new size
+      offerUnitDiscount: offerUnitDiscount(order),
       otherLinesTotal: Math.round(otherLinesTotal),
       shipping: Math.round(amountOf(shopifyOrder.currentShippingPriceSet) ?? 0),
       total: Math.round(amountOf(shopifyOrder.currentTotalPriceSet) ?? 0),
@@ -1058,6 +1079,8 @@ const CALCULATED_TOTAL = `calculatedOrder {
 /**
  * Changes a Shopify order in one order-edit session, then commits it:
  *   plan.line      { variantId, quantity }: the main product (variant / units)
+ *   plan.offerUnitDiscount  the customer's offer discount on one unit of the
+ *                  main product, kept when its variant is changed
  *   plan.upsell    { variantId }: the upsell's new variant, at the price the
  *                  customer pays for it now (never more)
  *   plan.shipping  { price, title }: the delivery line
@@ -1231,6 +1254,8 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
           }`,
           { lineItemId: currentItem.id },
         );
+        // the total without the old line, to read the new line's own price
+        const afterRemove = total;
         const added = await stage(
           "orderEditAddVariant",
           `#graphql
@@ -1255,6 +1280,58 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
         mainLineId = added.calculatedLineItem?.id || null;
         mainQuantity = quantity;
         lineReplaced = true;
+
+        // the new size is added at its own price: the customer keeps the
+        // discount they got from the offers (bundle, promo code) on each unit
+        const listUnit = (total - afterRemove) / quantity;
+        const keepUnit = Math.min(
+          listUnit,
+          Math.max(0, Number(plan.offerUnitDiscount) || 0),
+        );
+        const cutUnit = Math.floor(keepUnit * 100) / 100;
+        if (cutUnit >= 0.01) {
+          if (!mainLineId) {
+            return { ok: false, error: "The new line was not found in Shopify." };
+          }
+          await stage(
+            "orderEditAddLineItemDiscount",
+            `#graphql
+            mutation CodOrderEditCut(
+              $id: ID!
+              $lineItemId: ID!
+              $discount: OrderEditAppliedDiscountInput!
+            ) {
+              orderEditAddLineItemDiscount(
+                id: $id
+                lineItemId: $lineItemId
+                discount: $discount
+              ) {
+                ${CALCULATED_TOTAL}
+                userErrors {
+                  message
+                }
+              }
+            }`,
+            {
+              lineItemId: mainLineId,
+              discount: {
+                description: "Offer discount kept (COD Form)",
+                fixedValue: {
+                  amount: (perUnit ? cutUnit : cutUnit * quantity).toFixed(2),
+                  currencyCode,
+                },
+              },
+            },
+          );
+          const expected = afterRemove + (listUnit - cutUnit) * quantity;
+          if (Math.abs(total - expected) >= 1) {
+            if (!perUnit && quantity > 1) return { ok: false, retryPerUnit: true };
+            return {
+              ok: false,
+              error: `Shopify could not keep the offer discount (total ${Math.round(total)} instead of ${Math.round(expected)}). Nothing was changed.`,
+            };
+          }
+        }
       } else if (currentItem.quantity !== quantity) {
         await stage(
           "orderEditSetQuantity",
@@ -1592,6 +1669,30 @@ function withUpsellPrice(attributionRaw, unitPrice) {
  * Updates an order's customer/shipping/note/variant info in Shopify
  * and syncs the changes to our CodOrder record.
  */
+// The order's custom attributes in Shopify, or null when they can't be read.
+async function readOrderAttributes(admin, orderId) {
+  try {
+    const res = await admin.graphql(
+      `#graphql
+      query CodOrderAttributes($id: ID!) {
+        order(id: $id) {
+          customAttributes {
+            key
+            value
+          }
+        }
+      }`,
+      { variables: { id: orderId } },
+    );
+    const json = await res.json();
+    const list = json.data?.order?.customAttributes;
+    return Array.isArray(list) ? list : null;
+  } catch (error) {
+    console.error("Reading the order's attributes failed:", error);
+    return null;
+  }
+}
+
 export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
   const order = await prisma.codOrder.findFirst({
     where: { id: String(id || ""), shop },
@@ -1693,6 +1794,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
       line: lineNeedsEdit
         ? { variantId: newVariantId, quantity: newQuantity }
         : null,
+      offerUnitDiscount: offerUnitDiscount(order),
       upsell: upsellNeedsEdit ? { variantId: newUpsellVariantId } : null,
       shipping: shippingPlan,
       targetTotal,
@@ -1745,12 +1847,28 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
   if (order.shopifyOrderId) {
     const [firstName, ...lastNames] = customerName.split(/\s+/);
     const shopifyPhone = toE164(phone);
-    const customAttributes = [
+    // Shopify replaces the whole list of attributes: the order's are read
+    // first and only these change (the promo code, offer, upsell, discount
+    // and the customer's custom fields stay). If they can't be read, they are
+    // left as they are rather than erased.
+    const editedAttributes = [
+      { key: "phone", value: phone },
       { key: "wilaya_code", value: String(wilayaCode) },
       { key: "wilaya", value: wilayaName },
       { key: "commune", value: commune },
       { key: "delivery_type", value: deliveryType },
     ];
+    const existingAttributes = await readOrderAttributes(
+      admin,
+      order.shopifyOrderId,
+    );
+    const customAttributes = existingAttributes
+      ? mergeOrderAttributes(existingAttributes, editedAttributes)
+      : undefined;
+    if (!customAttributes) {
+      shopifyWarning =
+        "the wilaya and commune details of the Shopify order could not be updated";
+    }
     const shippingAddress = {
       firstName,
       lastName: lastNames.join(" ") || "-",
@@ -1789,7 +1907,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
       id: order.shopifyOrderId,
       note,
       shippingAddress,
-      customAttributes,
+      ...(customAttributes ? { customAttributes } : {}),
     });
     let gqlErrors = json.errors ?? [];
     let userErrors = json.data?.orderUpdate?.userErrors ?? [];
@@ -1803,13 +1921,17 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
       json = await runOrderUpdate({
         id: order.shopifyOrderId,
         note,
-        customAttributes,
+        ...(customAttributes ? { customAttributes } : {}),
       });
       gqlErrors = json.errors ?? [];
       userErrors = json.data?.orderUpdate?.userErrors ?? [];
       if (gqlErrors.length === 0 && userErrors.length === 0) {
-        shopifyWarning =
-          "Enable Algeria in Shopify Settings → Markets to also update the shipping address in Shopify.";
+        shopifyWarning = [
+          shopifyWarning,
+          "Enable Algeria in Shopify Settings → Markets to also update the shipping address in Shopify.",
+        ]
+          .filter(Boolean)
+          .join("; ");
       }
     }
 

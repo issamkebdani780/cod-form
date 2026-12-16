@@ -11,14 +11,16 @@ export const SHIPPING_LINE_TITLES = {
 /**
  * The edited order's prices, before the merchant types a total.
  *   pricing: what Shopify has now (see getOrderVariantOptions):
- *     { mainUnitPrice, mainDiscount, otherLinesTotal, shipping, total }
+ *     { mainUnitPrice, mainDiscount, offerUnitDiscount, otherLinesTotal, shipping, total }
  *   unitPrice / quantity: the main product as picked in the form
  *   shipping: the delivery price for the address in the form
- *   variantChanged: the main product line is replaced (its price cut goes too)
+ *   variantChanged: the main product line is replaced (a price cut the
+ *     merchant gave goes with it; the customer's offer discount per unit stays)
  * Returns:
  *   products   main product amount (unit price x quantity)
  *   full       products + other items (upsell) + delivery, before any price cut
- *   keptCut    the price cut the merchant gave earlier that stays
+ *   keptCut    the discount that stays: the price cut the merchant gave
+ *              earlier, or with a new variant the customer's offer discount
  *   suggested  the total to collect if the merchant types nothing
  *   min        the lowest total possible (only the main product can be cut)
  */
@@ -32,8 +34,11 @@ export function estimateEditedTotal({
   const products = Math.round(Number(unitPrice || 0) * Number(quantity || 0));
   const others = Math.round(Number(pricing?.otherLinesTotal || 0));
   const full = products + others + Math.round(Number(shipping || 0));
+  const offerCut = Math.round(
+    Math.max(0, Number(pricing?.offerUnitDiscount || 0)) * Number(quantity || 0),
+  );
   const keptCut = variantChanged
-    ? 0
+    ? Math.min(offerCut, products)
     : Math.min(Math.round(Number(pricing?.mainDiscount || 0)), products);
   return {
     products,
@@ -122,4 +127,31 @@ export function splitOrderLines(lines, order) {
     if (others.length === 1) upsell = others[0];
   }
   return { main, upsell };
+}
+
+/**
+ * The order's custom attributes in Shopify with the edited ones changed.
+ * Shopify replaces the whole list on an update, so everything else the order
+ * carries (promo code, offer, upsell, discount, the customer's custom fields)
+ * is kept as it is, in the same order; a key the order did not have is added.
+ *   existing: [{ key, value }] read from the order
+ *   updates:  [{ key, value }] the attributes the edit changes
+ */
+export function mergeOrderAttributes(existing, updates) {
+  const changed = new Map(updates.map((a) => [a.key, String(a.value ?? "")]));
+  const out = [];
+  const seen = new Set();
+  for (const a of existing || []) {
+    if (!a || typeof a.key !== "string") continue;
+    if (changed.has(a.key)) {
+      if (!seen.has(a.key)) out.push({ key: a.key, value: changed.get(a.key) });
+    } else {
+      out.push({ key: a.key, value: String(a.value ?? "") });
+    }
+    seen.add(a.key);
+  }
+  for (const [key, value] of changed) {
+    if (!seen.has(key)) out.push({ key, value });
+  }
+  return out;
 }

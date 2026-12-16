@@ -198,6 +198,14 @@ export function extractOrderOffers(attributionRaw) {
         Number.isFinite(Number(o.upsellPrice)) && o.upsellPrice !== null && o.upsellPrice !== undefined
           ? Number(o.upsellPrice)
           : null,
+      // the offer discount (bundle + promo code) on one unit of the main
+      // product (orders since it was recorded), else null
+      mainUnitDiscount:
+        Number.isFinite(Number(o.mainUnitDiscount)) &&
+        o.mainUnitDiscount !== null &&
+        o.mainUnitDiscount !== undefined
+          ? Math.max(0, Number(o.mainUnitDiscount))
+          : null,
     };
   } catch {
     return null;

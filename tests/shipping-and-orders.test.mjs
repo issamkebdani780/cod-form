@@ -121,6 +121,7 @@ describe("Order & Carrier Status Helpers", () => {
       promoFreeShipping: false,
       upsellDiscount: 300,
       upsellPrice: null, // not recorded on older orders
+      mainUnitDiscount: null, // not recorded on older orders
     });
     assert.equal(
       extractOrderOffers(JSON.stringify({ offers: { upsellPrice: 3600 } })).upsellPrice,

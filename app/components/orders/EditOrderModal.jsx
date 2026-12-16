@@ -433,9 +433,13 @@ export function EditOrderModal({
                         suffix={currencyCode === "DZD" ? "DA" : currencyCode}
                         error={totalError || undefined}
                         details={
-                          cut > 0
-                            ? `A discount of ${money(cut)} on the product in Shopify.`
-                            : "Lower it to give the customer a discount."
+                          variantChanged &&
+                          estimate.keptCut > 0 &&
+                          cut === estimate.keptCut
+                            ? `The customer keeps their offer discount (${money(cut)}) on the new variant.`
+                            : cut > 0
+                              ? `A discount of ${money(cut)} on the product in Shopify.`
+                              : "Lower it to give the customer a discount."
                         }
                         onChange={(val) => setTotalText(val)}
                       />

@@ -40,11 +40,12 @@ const table = (name) => ({
 });
 globalThis.prismaGlobal = new Proxy({}, { get: (_t, name) => table(String(name)) });
 
-const { getOrderVariantOptions, pickMainLine, updateShopifyAndCodOrder } =
+const { getOrderVariantOptions, offerUnitDiscount, pickMainLine, updateShopifyAndCodOrder } =
   await import("../app/models/order.server.js");
 const { shippingPriceFor, SHIPPING_ERROR_MESSAGES, compileShipping } =
   await import("../app/lib/shippingRules.js");
-const { estimateEditedTotal, splitOrderLines, totalProblem } = await import("../app/lib/orderEdit.js");
+const { estimateEditedTotal, mergeOrderAttributes, splitOrderLines, totalProblem } =
+  await import("../app/lib/orderEdit.js");
 
 /* ------------------------------------------------------- fake Shopify API */
 const VARIANTS = {
@@ -94,6 +95,18 @@ function resetShop(
     listsRemovedShippingLines,
     draft: null,
     commits: 0,
+    // the order's custom attributes (orderUpdate replaces the whole list)
+    attributes: [
+      { key: "phone", value: "0781243966" },
+      { key: "wilaya_code", value: "3" },
+      { key: "wilaya", value: "Laghouat" },
+      { key: "commune", value: "Ain Sidi Ali" },
+      { key: "delivery_type", value: "home" },
+      { key: "promo_code", value: "RAMADAN10" },
+      { key: "Pointure", value: "42 large" },
+    ],
+    attributesUnreadable: false,
+    updates: [], // the orderUpdate inputs
   };
 }
 
@@ -295,7 +308,13 @@ const admin = {
           },
         });
 
+      case "CodOrderAttributes":
+        if (shop.attributesUnreadable) throw new Error("network");
+        return reply({ order: { customAttributes: clone(shop.attributes) } });
+
       case "CodOrderUpdate":
+        shop.updates.push(clone(variables.input));
+        if (variables.input.customAttributes) shop.attributes = clone(variables.input.customAttributes);
         return reply({
           orderUpdate: {
             order: { id: shop.id, currentTotalPriceSet: money(currentTotal(shop)) },
@@ -335,6 +354,7 @@ function addOrder(fields = {}) {
   ];
 }
 
+let lastResult; // what the last editOrder returned to the page
 // what the Edit window sends: it first loads the variant options and prices
 async function editOrder(changes = {}, { expectError = false } = {}) {
   const opts = await getOrderVariantOptions({ admin, shop: SHOP, id: "o1" });
@@ -366,6 +386,7 @@ async function editOrder(changes = {}, { expectError = false } = {}) {
       total: changes.total === undefined ? "" : String(changes.total),
     },
   });
+  lastResult = res;
   if (expectError) {
     assert.equal(res.ok, false, "the edit should be refused");
     return res;
@@ -829,6 +850,16 @@ describe("estimateEditedTotal", () => {
     assert.equal(e.suggested, e.full);
   });
 
+  it("keeps the offer discount per unit on a new variant", () => {
+    const withOffer = { ...pricing, offerUnitDiscount: 1040 };
+    const e = estimateEditedTotal({ pricing: withOffer, unitPrice: 9000, quantity: 2, shipping: 900, variantChanged: true });
+    assert.equal(e.keptCut, 2080);
+    assert.equal(e.suggested, 18000 + 1500 + 900 - 2080);
+    // never more than the new products cost
+    const cheap = estimateEditedTotal({ pricing: withOffer, unitPrice: 500, quantity: 1, shipping: 900, variantChanged: true });
+    assert.equal(cheap.keptCut, 500);
+  });
+
   it("explains a total that can't be used", () => {
     const e = { full: 11300, min: 900 };
     assert.equal(totalProblem(11300, e), "");
@@ -836,5 +867,107 @@ describe("estimateEditedTotal", () => {
     assert.match(totalProblem(11301, e), /more than 11300/);
     assert.match(totalProblem(899, e), /less than 900/);
     assert.match(totalProblem(null, e), /Enter/);
+  });
+});
+
+describe("a new variant keeps the customer's offer discount", () => {
+  // 10% code on Loro Piana 10 400: the line was created at 9 360
+  const promoOrder = (offers) => {
+    resetShop([["gid://shopify/ProductVariant/1", 1, 9360]]);
+    addOrder({
+      total: 9360 + 900,
+      discount: 1040,
+      attribution: JSON.stringify({ offers: { promoCode: "RAMADAN10", promoDiscount: 1040, ...offers } }),
+    });
+  };
+
+  it("the same discount comes off the new variant, in Shopify and in the app", async () => {
+    promoOrder({ mainUnitDiscount: 1040 });
+    await editOrder({ variantId: "gid://shopify/ProductVariant/2" });
+    assert.deepEqual(activeLines(), [["gid://shopify/ProductVariant/2", 1]]);
+    assert.equal(currentTotal(shop), 9000 - 1040 + 900);
+    assert.equal(saved().total, 9000 - 1040 + 900);
+  });
+
+  it("per unit: a bundle of 2 keeps its discount on both pieces", async () => {
+    resetShop([["gid://shopify/ProductVariant/1", 2, 9360]]);
+    addOrder({
+      quantity: 2,
+      total: 2 * 9360 + 900,
+      discount: 2080,
+      attribution: JSON.stringify({ offers: { tierDiscount: 2080, mainUnitDiscount: 1040 } }),
+    });
+    await editOrder({ variantId: "gid://shopify/ProductVariant/3" });
+    assert.equal(saved().total, 2 * (9500 - 1040) + 900);
+  });
+
+  it("works when Shopify counts the cut per unit", async () => {
+    promoOrder({ mainUnitDiscount: 1040 });
+    shop.cutMode = "unit";
+    shop.lines[0].quantity = shop.lines[0].currentQuantity = 2;
+    db.codOrder[0].quantity = 2;
+    await editOrder({ variantId: "gid://shopify/ProductVariant/2" });
+    assert.equal(currentTotal(shop), 2 * (9000 - 1040) + 900);
+  });
+
+  it("orders placed before the unit discount was recorded: worked out from the discount", async () => {
+    promoOrder({});
+    await editOrder({ variantId: "gid://shopify/ProductVariant/2" });
+    assert.equal(currentTotal(shop), 9000 - 1040 + 900);
+  });
+
+  it("an order without an offer has nothing to keep", async () => {
+    resetShop([["gid://shopify/ProductVariant/1", 1]]);
+    addOrder();
+    await editOrder({ variantId: "gid://shopify/ProductVariant/2" });
+    assert.equal(saved().total, 9000 + 900);
+  });
+
+  it("offerUnitDiscount: the recorded value, else the discount without the upsell's, per unit", () => {
+    const offers = (o) => JSON.stringify({ offers: o });
+    assert.equal(offerUnitDiscount({ attribution: offers({ mainUnitDiscount: 333.33 }), discount: 1000, quantity: 3 }), 333.33);
+    assert.equal(offerUnitDiscount({ attribution: offers({ upsellDiscount: 900 }), discount: 2900, quantity: 2 }), 1000);
+    assert.equal(offerUnitDiscount({ attribution: offers({ upsellDiscount: 900 }), discount: 900, quantity: 1 }), 0);
+    assert.equal(offerUnitDiscount({ attribution: "", discount: 500, quantity: 1 }), 0);
+  });
+});
+
+describe("editing an order keeps its details in Shopify (custom attributes)", () => {
+  beforeEach(() => {
+    resetShop([["gid://shopify/ProductVariant/1", 1]]);
+    addOrder();
+  });
+
+  it("a new wilaya: only the address details change, the code and custom fields stay", async () => {
+    await editOrder({ wilayaCode: 6, wilayaName: "Béjaïa", commune: "Kherrata", deliveryType: "desk" });
+    assert.deepEqual(shop.attributes, [
+      { key: "phone", value: "0781243966" },
+      { key: "wilaya_code", value: "6" },
+      { key: "wilaya", value: "Béjaïa" },
+      { key: "commune", value: "Kherrata" },
+      { key: "delivery_type", value: "desk" },
+      { key: "promo_code", value: "RAMADAN10" },
+      { key: "Pointure", value: "42 large" },
+    ]);
+  });
+
+  it("if Shopify's attributes can't be read they are left alone, and the page says so", async () => {
+    shop.attributesUnreadable = true;
+    await editOrder({ commune: "Laghouat" });
+    assert.ok(shop.updates.length > 0);
+    assert.ok(shop.updates.every((u) => !("customAttributes" in u)), "never sends a partial list");
+    assert.equal(shop.attributes.length, 7);
+    assert.match(lastResult.message, /wilaya and commune details of the Shopify order could not be updated/);
+  });
+
+  it("mergeOrderAttributes: keeps the order and other keys, replaces and adds", () => {
+    assert.deepEqual(
+      mergeOrderAttributes(
+        [{ key: "a", value: "1" }, { key: "commune", value: "X" }, { key: "b", value: 2 }],
+        [{ key: "commune", value: "Y" }, { key: "phone", value: "05" }],
+      ),
+      [{ key: "a", value: "1" }, { key: "commune", value: "Y" }, { key: "b", value: "2" }, { key: "phone", value: "05" }],
+    );
+    assert.deepEqual(mergeOrderAttributes(null, [{ key: "k", value: "v" }]), [{ key: "k", value: "v" }]);
   });
 });
