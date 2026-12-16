@@ -337,6 +337,42 @@ body {
 }
 .ct-call--secondary:hover { background: var(--ct-hover); }
 
+/* a list as plain rows (phones, where a table doesn't fit): full width,
+   hairlines between the rows */
+.ct-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid #ebebeb;
+  border-bottom: 1px solid #ebebeb;
+}
+.ct-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #ebebeb;
+}
+.ct-row:first-child { border-top: 0; }
+.ct-row__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ct-row__title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ct-row__value {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ct-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-row__sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ct-subdued);
+  overflow-wrap: anywhere;
+}
+.ct-row__sub:empty { display: none; }
+
 /* the Orders filters: only the search on a phone, the rest behind "Filters" */
 .cod-filters-toggle { display: none; }
 

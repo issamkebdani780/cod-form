@@ -20,7 +20,7 @@ import {
   PSelect,
   PTextField,
 } from "../components/PolarisControls";
-import { PageIntro, SectionHeader } from "../components/ui";
+import { PageIntro, SectionHeader, Segmented } from "../components/ui";
 
 function formatDate(date) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -209,36 +209,26 @@ export default function BlockedPage() {
 
       <s-section>
         <SectionHeader title="Blocked entries" subtitle="Phones and IPs that cannot order." />
-        <s-stack
-          direction="inline"
-          gap="small"
-          alignItems="center"
-          justifyContent="space-between"
-          paddingBlockEnd="base"
-        >
-          <s-stack direction="inline" gap="small">
-            {[
-              { key: "", label: `All (${counts.all})` },
-              { key: "phone", label: `Phones (${counts.phone})` },
-              { key: "ip", label: `IPs (${counts.ip})` },
-            ].map((tab) => (
-              <s-button
-                key={tab.key || "all"}
-                variant={filters.type === tab.key ? "primary" : "secondary"}
-                onClick={() => setFilter({ type: tab.key })}
-              >
-                {tab.label}
-              </s-button>
-            ))}
-          </s-stack>
+        <div className="ct-split" style={{ marginBottom: 16 }}>
+          <Segmented
+            label="Blocked type"
+            value={filters.type || ""}
+            onChange={(key) => setFilter({ type: key })}
+            options={[
+              { value: "", label: "All", count: counts.all },
+              { value: "phone", label: "Phones", count: counts.phone },
+              { value: "ip", label: "IPs", count: counts.ip },
+            ]}
+          />
 
           <form
             onSubmit={(e) => {
               e.preventDefault();
               setFilter({ q: searchInput.trim() });
             }}
+            style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 260px", maxWidth: 480 }}
           >
-            <s-stack direction="inline" gap="small" alignItems="center">
+            <div style={{ flex: 1, minWidth: 0 }}>
               <PSearchField
                 label="Search blocked entries"
                 labelAccessibilityVisibility="exclusive"
@@ -246,23 +236,23 @@ export default function BlockedPage() {
                 value={searchInput}
                 onChange={(val) => setSearchInput(val)}
               />
-              <s-button type="submit" variant="secondary">
-                Search
+            </div>
+            <s-button type="submit" variant="secondary">
+              Search
+            </s-button>
+            {filters.q && (
+              <s-button
+                variant="tertiary"
+                onClick={() => {
+                  setSearchInput("");
+                  setFilter({ q: "" });
+                }}
+              >
+                Clear
               </s-button>
-              {filters.q && (
-                <s-button
-                  variant="tertiary"
-                  onClick={() => {
-                    setSearchInput("");
-                    setFilter({ q: "" });
-                  }}
-                >
-                  Clear
-                </s-button>
-              )}
-            </s-stack>
+            )}
           </form>
-        </s-stack>
+        </div>
 
         {items.length === 0 ? (
           <s-empty-state heading="No blocked customers yet">
@@ -273,6 +263,8 @@ export default function BlockedPage() {
             </s-paragraph>
           </s-empty-state>
         ) : (
+          <>
+          <div className="ct-hide-phone">
           <s-table>
             <s-table-header-row slot="header">
               <s-table-header>Type</s-table-header>
@@ -314,6 +306,41 @@ export default function BlockedPage() {
               ))}
             </s-table-body>
           </s-table>
+          </div>
+
+          {/* phones: Polaris folds its table into stacked blocks, so one row
+              per entry instead */}
+          <ul className="ct-show-phone ct-rows">
+            {items.map((item) => (
+              <li key={item.id} className="ct-row">
+                <div className="ct-row__main">
+                  <div className="ct-row__title">
+                    <s-badge tone={item.type === "phone" ? "critical" : "warning"}>
+                      {item.type === "phone" ? "Phone" : "IP"}
+                    </s-badge>
+                    <span className="ct-row__value">{item.value}</span>
+                  </div>
+                  <div className="ct-row__sub">
+                    {[item.reason, item.createdAt].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+                <s-button
+                  variant="tertiary"
+                  tone="critical"
+                  accessibilityLabel={`Unblock ${item.value}`}
+                  onClick={() =>
+                    removeFetcher.submit(
+                      { intent: "remove", id: item.id },
+                      { method: "POST" },
+                    )
+                  }
+                >
+                  Unblock
+                </s-button>
+              </li>
+            ))}
+          </ul>
+          </>
         )}
       </s-section>
     </s-page>
