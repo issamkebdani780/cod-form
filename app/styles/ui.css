@@ -324,17 +324,20 @@ body {
   /* one background for the whole page: Polaris draws no page colour, so the
      admin's grey showed between the white sections */
   html, body { background: var(--ct-surface) !important; }
-  /* no box around the sections: the content runs the full width of the
-     screen. These are the variables Polaris' s-section reads for its card;
-     their "-f4125" ending comes from the Polaris build (shopifycloud/polaris.js)
-     and changes when Shopify ships a new one: if the boxes come back on
-     phones, look the new names up there. */
+  /* no box and no shadow around the sections: the content runs the full
+     width of the screen. These are the variables Polaris' s-section reads for
+     its card. Their ending is a code of the Polaris build: the app loads
+     cdn.shopify.com/shopifycloud/polaris-2.js (see POLARIS_URL in
+     @shopify/shopify-app-react-router), whose code is "6e076" today. If the
+     boxes or their grey shadow come back on phones, Shopify shipped a new
+     build: look the new code up in that file and add it here. */
   s-section {
+    --s-section-shadow-6e076: none;
+    --s-section-border-6e076: none;
+    --s-section-border-radius-6e076: 0;
     --s-section-shadow-f4125: none;
     --s-section-border-f4125: none;
     --s-section-border-radius-f4125: 0;
-    --s-container-shadow-mobile-f4125: none;
-    --s-container-radius-mobile-f4125: 0;
   }
   .ct-head { gap: 12px; margin-bottom: 14px; }
   .ct-head__actions { width: 100%; }
@@ -343,6 +346,15 @@ body {
   .ct-stat { padding: 12px; }
   .ct-stat__value { font-size: 20px; line-height: 26px; }
   .ct-seg--fill { grid-template-columns: 1fr 1fr; }
+  /* two tabs side by side on a small screen: the label wraps instead of
+     being cut */
+  .ct-seg--fill .ct-seg__btn {
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+    padding: 7px 10px;
+    line-height: 18px;
+  }
   .ct-hide-phone { display: none !important; }
   .ct-show-phone { display: block; }
 }

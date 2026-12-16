@@ -550,7 +550,7 @@ export default function OrdersPage() {
           <s-banner tone="warning" heading="No delivery company connected">
             Connect your Ecotrack carrier in Shipping &amp; delivery to upload
             orders, print PDF labels, and auto-sync parcel tracking to Shopify.
-            <s-button slot="secondary-action" href="/app/shipping">
+            <s-button slot="secondary-actions" href="/app/shipping">
               Connect carrier
             </s-button>
           </s-banner>

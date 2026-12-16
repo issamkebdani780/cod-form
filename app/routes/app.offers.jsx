@@ -451,29 +451,28 @@ export default function OffersPage() {
       </ui-save-bar>
 
       <s-section>
-        <PageIntro
-          title="Raise the value of every order"
-          actions={
-            <s-button
-              variant="primary"
-              loading={saving || undefined}
-              disabled={saving || !canSave || undefined}
-              onClick={save}
-            >
-              Save &amp; Publish
-            </s-button>
-          }
-        >
+        <PageIntro title="Raise the value of every order">
           Bundle prices, a 1-click upsell and promo codes, right inside your COD
-          form. Changes reach your storefront when you Save &amp; Publish.
+          form. Changes reach your storefront when you save them with
+          Shopify&apos;s save bar.
         </PageIntro>
       </s-section>
 
       {needsPublish && (
         <s-section>
           <s-banner tone="warning" heading="Your storefront shows older offers">
-            The last publish didn&apos;t reach your storefront. Press Save &amp;
-            Publish to update it.
+            The last publish didn&apos;t reach your storefront. Publish again
+            to update it.
+            {/* the only save button left on the page: with no edit, Shopify's
+                save bar is not shown */}
+            <s-button
+              slot="secondary-actions"
+              loading={saving || undefined}
+              disabled={saving || !canSave || undefined}
+              onClick={save}
+            >
+              Save &amp; Publish
+            </s-button>
           </s-banner>
         </s-section>
       )}

@@ -419,6 +419,16 @@ export default function TemplateBuilder() {
             {liveStatus === "never"
               ? "Customers can't see the form until it is published. Press Save & Publish (you can publish the default form as it is)."
               : "The last publish didn't reach your storefront. Press Save & Publish to update it."}
+            {/* with no edit, Shopify's save bar is not shown: this button
+                is the way to publish */}
+            <s-button
+              slot="secondary-actions"
+              loading={saving || undefined}
+              disabled={saving || !canSave || undefined}
+              onClick={save}
+            >
+              Save &amp; Publish
+            </s-button>
           </s-banner>
         </s-box>
       )}
@@ -443,14 +453,6 @@ export default function TemplateBuilder() {
         <s-stack direction="block" gap="base">
           <s-section>
             <div className="ct-cluster" style={{ marginBottom: 16 }}>
-              <s-button
-                variant="primary"
-                loading={saving || undefined}
-                disabled={saving || !canSave || undefined}
-                onClick={save}
-              >
-                Save &amp; Publish
-              </s-button>
               <s-button
                 disabled={saving || undefined}
                 onClick={() => setConfirmAction("all")}

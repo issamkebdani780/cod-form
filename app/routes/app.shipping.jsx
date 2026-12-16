@@ -490,7 +490,33 @@ function DeliveryOptions({
             heading="Your storefront shows older shipping settings"
           >
             The last publish didn&apos;t reach your storefront, so customers may
-            see other delivery prices. Press Save shipping to update it.
+            see other delivery prices. Save again to update it.
+            {/* with no edit, Shopify's save bar is not shown: this button
+                is the way to publish */}
+            <s-button
+              slot="secondary-actions"
+              loading={saving || undefined}
+              disabled={saving || !canSave || undefined}
+              onClick={save}
+            >
+              Save shipping
+            </s-button>
+          </s-banner>
+        </s-section>
+      )}
+      {!settings.exists && !needsPublish && !dirty && (
+        <s-section>
+          <s-banner tone="info" heading="These delivery prices are not saved yet">
+            Until you save them, your COD form delivers for free. Check them
+            below, then save.
+            <s-button
+              slot="secondary-actions"
+              loading={saving || undefined}
+              disabled={saving || !canSave || undefined}
+              onClick={save}
+            >
+              Save shipping
+            </s-button>
           </s-banner>
         </s-section>
       )}
@@ -504,16 +530,6 @@ function DeliveryOptions({
         <SectionHeader
           title="Delivery pricing &amp; methods"
           subtitle="How the delivery price is calculated, and the methods offered."
-          actions={
-            <s-button
-              variant="primary"
-              loading={saving || undefined}
-              disabled={saving || !canSave || undefined}
-              onClick={save}
-            >
-              Save shipping
-            </s-button>
-          }
         />
         <s-grid
           gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 280px), 1fr))"
@@ -632,7 +648,7 @@ export default function ShippingPage() {
             for tier(s): <strong>{freeShippingTiers.join(", ")}</strong>.
             Customers picking those tiers will see Free Shipping instead of the
             wilaya rate below.
-            <s-button slot="secondary-action" href="/app/offers">
+            <s-button slot="secondary-actions" href="/app/offers">
               Edit Smart Offers
             </s-button>
           </s-banner>
