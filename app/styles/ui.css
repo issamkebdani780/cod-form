@@ -240,9 +240,16 @@ body {
 .ct-choices > label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 
 /* ------------------------------------------------- order status picker */
-/* components/orders/StatusSelect.jsx: a pill in the status colour, the real
-   <select> invisible on top of it */
+/* components/orders/StatusSelect.jsx: a pill in the status colour that opens
+   the dropdown list (.ct-dd__panel) */
+.ct-dd--inline { display: inline-block; }
 .ct-status {
+  border: 0;
+  margin: 0;
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
   --st-bg: #f1f1f1;
   --st-bg-hover: #e8e8e8;
   --st-fg: #303030;
@@ -266,7 +273,9 @@ body {
   transition: background 0.12s, box-shadow 0.12s;
 }
 .ct-status:hover { background: var(--st-bg-hover); }
-.ct-status:focus-within { box-shadow: inset 0 0 0 1px var(--st-ring), var(--ct-focus); }
+.ct-status:focus-visible,
+.ct-status.is-open { outline: none; box-shadow: inset 0 0 0 1px var(--st-ring), var(--ct-focus); }
+.ct-status.is-open .ct-status__chevron { transform: translateY(-50%) rotate(180deg); }
 .ct-status__dot {
   width: 7px;
   height: 7px;
@@ -283,19 +292,9 @@ body {
   transform: translateY(-50%);
   opacity: 0.7;
   pointer-events: none;
+  transition: transform 0.15s;
 }
-.ct-status select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-  font-size: 16px; /* no zoom on iPhone when it opens */
-}
-.ct-status.is-disabled { opacity: 0.55; cursor: default; }
-.ct-status.is-disabled select { cursor: default; }
+.ct-status:disabled { opacity: 0.55; cursor: default; }
 .ct-status--lg {
   height: 40px;
   padding: 0 38px 0 14px;
@@ -372,6 +371,158 @@ body {
   overflow-wrap: anywhere;
 }
 .ct-row__sub:empty { display: none; }
+
+/* ------------------------------------------------------------- dropdown */
+/* components/Dropdown.jsx (every PSelect): a field, and a list that opens
+   under it with a search box for long lists */
+.ct-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.ct-dd { position: relative; min-width: 0; }
+.ct-dd__label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ct-ink);
+}
+.ct-dd__trigger {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 34px 5px 12px;
+  border: 1px solid #8a8a8a;
+  border-radius: 8px;
+  background: #fdfdfd;
+  color: var(--ct-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+.ct-dd__trigger:hover { background: #fafafa; border-color: #616161; }
+.ct-dd__trigger:focus-visible,
+.ct-dd__trigger.is-open { outline: none; border-color: #005bd3; box-shadow: 0 0 0 1px #005bd3; }
+.ct-dd__trigger:disabled { cursor: default; background: #f7f7f7; border-color: #e3e3e3; color: #b5b5b5; }
+.ct-dd__inner-label { display: none; }
+.ct-dd__value {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-dd__value.is-placeholder { color: #8a8a8a; }
+.ct-dd__chevron {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  color: #616161;
+  pointer-events: none;
+  transition: transform 0.15s;
+}
+.ct-dd__trigger.is-open .ct-dd__chevron { transform: translateY(-50%) rotate(180deg); }
+.ct-dd__details {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ct-subdued);
+}
+
+/* the list: in <body> (see Dropdown.jsx), above modals */
+.ct-dd__panel {
+  position: fixed;
+  z-index: 10050;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--ct-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  animation: ct-dd-in 0.12s ease-out;
+}
+.ct-dd__panel.is-up { animation-name: ct-dd-in-up; }
+@keyframes ct-dd-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes ct-dd-in-up { from { opacity: 0; transform: translateY(4px); } }
+.ct-dd__search {
+  position: relative;
+  flex-shrink: 0;
+  padding: 8px;
+  border-bottom: 1px solid #f0f0f0;
+}
+.ct-dd__search svg {
+  position: absolute;
+  inset-inline-start: 18px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  color: #8a8a8a;
+  pointer-events: none;
+}
+.ct-dd__search input {
+  width: 100%;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 12px 0 34px;
+  padding-inline: 34px 12px;
+  border: 1px solid var(--ct-border);
+  border-radius: 9px;
+  background: var(--ct-subtle);
+  color: var(--ct-ink);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ct-dd__search input:focus { background: #fff; border-color: #005bd3; box-shadow: 0 0 0 1px #005bd3; }
+.ct-dd__list {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.ct-dd__option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ct-ink);
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.ct-dd__option.is-active { background: var(--ct-hover); }
+.ct-dd__option.is-selected { font-weight: 600; }
+.ct-dd__option.is-disabled { color: #b5b5b5; cursor: default; }
+.ct-dd__option-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ct-dd__check { width: 18px; height: 18px; flex-shrink: 0; color: var(--ct-ink); }
+.ct-dd__empty { padding: 14px 16px 16px; font-size: 13px; color: var(--ct-subdued); text-align: center; }
 
 /* the Orders filters: only the search on a phone, the rest behind "Filters" */
 .cod-filters-toggle { display: none; }
@@ -494,6 +645,33 @@ body {
   }
   .ct-hide-phone { display: none !important; }
   .ct-show-phone { display: block; }
+  /* dropdowns like Shopify's mobile fields: the label inside, a taller box */
+  .ct-dd__label {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .ct-dd__trigger {
+    min-height: 52px;
+    padding: 7px 42px 7px 14px;
+    border-color: #c9c9c9;
+    border-radius: 12px;
+    background: #fff;
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .ct-dd__inner-label {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ct-subdued);
+  }
+  .ct-dd__chevron { inset-inline-end: 14px; width: 18px; height: 18px; }
+  .ct-dd__option { min-height: 44px; font-size: 15px; }
+  .ct-dd__search input { height: 42px; font-size: 16px; }
   .cod-filters:not(.is-open) s-grid > :not(:first-child) { display: none; }
   .cod-filters-toggle { display: inline-flex; }
 }

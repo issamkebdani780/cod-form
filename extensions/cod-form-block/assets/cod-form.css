@@ -1102,3 +1102,240 @@ body.cod-lock {
     flex-wrap: wrap;
   }
 }
+
+/* Dropdown (enhanceSelect in cod-form.js): the field, then a list that opens
+   under it, with a search box for long lists. The real <select> stays in the
+   form, hidden. Colours, corners and height follow the form's design. */
+.cod-dd {
+  position: relative;
+}
+
+.cod-form select.cod-dd-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cod-dd-trigger {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--cod-field-height, 48px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 13px;
+  padding-inline-end: 40px;
+  font: inherit;
+  font-size: 16px;
+  text-align: start;
+  color: var(--cod-text, #111827);
+  background: var(--cod-field-bg, #ffffff);
+  border: var(--cod-field-border, 1px) solid var(--cod-border-color, #e5e7eb);
+  border-radius: var(--cod-field-radius, 10px);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cod-dd-trigger:focus-visible,
+.cod-dd.is-open .cod-dd-trigger {
+  outline: none;
+  border-color: var(--cod-accent, var(--cod-button-bg, #059669));
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--cod-accent, var(--cod-button-bg, #059669)) 18%, transparent);
+}
+
+.cod-dd-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cod-dd-value {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cod-dd-value.is-placeholder {
+  color: var(--cod-muted, #6b7280);
+}
+
+.cod-dd-chevron {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 13px;
+  display: flex;
+  width: 18px;
+  height: 18px;
+  color: var(--cod-muted, #6b7280);
+  transform: translateY(-50%);
+  transition: transform 0.15s ease;
+  pointer-events: none;
+}
+
+.cod-dd.is-open .cod-dd-chevron {
+  transform: translateY(-50%) rotate(180deg);
+}
+
+.cod-dd-chevron svg,
+.cod-dd-search-icon svg,
+.cod-dd-check svg {
+  width: 100%;
+  height: 100%;
+}
+
+.cod-dd-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow: hidden;
+  color: var(--cod-text, #111827);
+  background: var(--cod-bg, #ffffff);
+  border: 1px solid var(--cod-border-color, #e5e7eb);
+  border-radius: max(10px, var(--cod-field-radius, 10px));
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+  animation: cod-dd-in 0.14s ease-out;
+}
+
+.cod-dd-panel[hidden] {
+  display: none;
+}
+
+.cod-dd.is-up .cod-dd-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+  animation-name: cod-dd-in-up;
+}
+
+@keyframes cod-dd-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+@keyframes cod-dd-in-up {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+.cod-dd-search {
+  position: relative;
+  flex-shrink: 0;
+  padding: 8px;
+  border-bottom: 1px solid var(--cod-border-color, #e5e7eb);
+}
+
+.cod-dd-search[hidden] {
+  display: none;
+}
+
+.cod-dd-search-icon {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 19px;
+  display: flex;
+  width: 17px;
+  height: 17px;
+  color: var(--cod-muted, #6b7280);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.cod-form .cod-dd-search-input,
+.cod-dd-search-input {
+  display: block;
+  width: 100%;
+  height: 42px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 12px;
+  padding-inline-start: 38px;
+  font: inherit;
+  font-size: 16px; /* prevents iOS zoom */
+  color: var(--cod-text, #111827);
+  background: var(--cod-field-bg, #f9fafb);
+  border: 1px solid var(--cod-border-color, #e5e7eb);
+  border-radius: max(8px, calc(var(--cod-field-radius, 10px) - 2px));
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.cod-dd-search-input:focus {
+  border-color: var(--cod-accent, var(--cod-button-bg, #059669));
+}
+
+.cod-dd-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.cod-dd-list {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  outline: none;
+}
+
+.cod-dd-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-size: 15px;
+  line-height: 1.35;
+  border-radius: max(6px, calc(var(--cod-field-radius, 10px) - 4px));
+  cursor: pointer;
+}
+
+.cod-dd-option.is-active {
+  background: color-mix(in srgb, var(--cod-text, #111827) 6%, transparent);
+}
+
+.cod-dd-option.is-selected {
+  font-weight: 600;
+  color: var(--cod-accent, var(--cod-button-bg, #059669));
+}
+
+.cod-dd-option.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cod-dd-option-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cod-dd-check {
+  display: flex;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.cod-dd-empty {
+  padding: 16px;
+  font-size: 0.9rem;
+  text-align: center;
+  color: var(--cod-muted, #6b7280);
+}
+
+.cod-dd-empty[hidden] {
+  display: none;
+}

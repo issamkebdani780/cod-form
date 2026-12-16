@@ -38,6 +38,8 @@
       deskPick: "مكتب التوصيل (Stop desk)",
       deskPickPlaceholder: "اختر مكتب التوصيل",
       deskUnavailable: "غير متوفر",
+      search: "بحث",
+      noResults: "لا توجد نتائج",
       total: "المجموع الكلي",
       orderRef: "رقم الطلب",
     },
@@ -78,6 +80,8 @@
       deskPick: "Point relais (Stop desk)",
       deskPickPlaceholder: "Choisissez le point relais",
       deskUnavailable: "Indisponible",
+      search: "Rechercher",
+      noResults: "Aucun résultat",
       total: "Total à payer",
       orderRef: "Commande",
     },
@@ -118,6 +122,8 @@
       deskPick: "Stop desk",
       deskPickPlaceholder: "Choose the stop desk",
       deskUnavailable: "Not available",
+      search: "Search",
+      noResults: "No results",
       total: "Total",
       orderRef: "Order",
     },
@@ -253,6 +259,300 @@
       if (child) node.appendChild(child);
     });
     return node;
+  }
+
+  // ---------------------------------------------------------- dropdown
+  // A <select> drawn as a field that opens a list under it, with a search box
+  // for long lists (wilayas, communes). The real <select> stays in the page,
+  // hidden: it keeps the value, fires the change events and receives the
+  // options the form writes into it (the communes of the chosen wilaya), so
+  // nothing else in the form changes.
+  var SEARCH_FROM = 8;
+  var dropdownUid = 0;
+  var openDropdown = null; // the one open list: opening another closes it
+
+  function foldText(s) {
+    return String(s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ًͯ-ٰٟ]/g, "")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي");
+  }
+
+  function svgIcon(className, markup) {
+    var span = document.createElement("span");
+    span.className = className;
+    span.setAttribute("aria-hidden", "true");
+    span.innerHTML =
+      '<svg viewBox="0 0 20 20" focusable="false">' + markup + "</svg>";
+    return span;
+  }
+
+  function enhanceSelect(select, label, texts) {
+    var uid = "cod-dd-" + ++dropdownUid;
+    var box = el("div", { class: "cod-dd" });
+    var valueText = el("span", { class: "cod-dd-value", id: uid + "-value" });
+    var trigger = el(
+      "button",
+      {
+        type: "button",
+        id: uid + "-trigger",
+        class: "cod-dd-trigger",
+        "aria-haspopup": "listbox",
+        "aria-expanded": "false",
+      },
+      [
+        valueText,
+        svgIcon(
+          "cod-dd-chevron",
+          '<path d="M6 8l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+        ),
+      ],
+    );
+    if (label) {
+      if (!label.id) label.id = uid + "-label";
+      label.setAttribute("for", uid + "-trigger");
+      trigger.setAttribute("aria-labelledby", label.id + " " + uid + "-value");
+    }
+
+    var panel = el("div", { class: "cod-dd-panel", hidden: "hidden" });
+    var search = el("input", {
+      type: "search",
+      class: "cod-dd-search-input",
+      placeholder: texts.search,
+      "aria-label": texts.search,
+      autocomplete: "off",
+      "aria-controls": uid + "-list",
+    });
+    var searchBox = el("div", { class: "cod-dd-search" }, [
+      svgIcon(
+        "cod-dd-search-icon",
+        '<circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      ),
+      search,
+    ]);
+    var list = el("ul", {
+      class: "cod-dd-list",
+      id: uid + "-list",
+      role: "listbox",
+      tabindex: "-1",
+    });
+    if (label) list.setAttribute("aria-labelledby", label.id);
+    var empty = el("div", { class: "cod-dd-empty", text: texts.noResults });
+    panel.appendChild(searchBox);
+    panel.appendChild(list);
+    panel.appendChild(empty);
+
+    // the real select: hidden, out of the tab order, still in the form
+    select.classList.add("cod-dd-native");
+    select.setAttribute("tabindex", "-1");
+    select.setAttribute("aria-hidden", "true");
+
+    box.appendChild(select);
+    box.appendChild(trigger);
+    box.appendChild(panel);
+
+    var items = []; // { option, node } of the shown choices
+    var active = -1;
+
+    function choices() {
+      return Array.prototype.filter.call(select.options, function (o) {
+        return o.value !== ""; // the placeholder is not a choice
+      });
+    }
+
+    function sync() {
+      var current = select.options[select.selectedIndex];
+      var picked = current && current.value !== "";
+      valueText.textContent = current ? current.text : "";
+      valueText.classList.toggle("is-placeholder", !picked);
+      trigger.disabled = select.disabled;
+      box.classList.toggle("is-disabled", select.disabled);
+      if (select.disabled && isOpen()) close(false);
+    }
+
+    function isOpen() {
+      return !panel.hasAttribute("hidden");
+    }
+
+    function setActive(i) {
+      if (active >= 0 && items[active]) items[active].node.classList.remove("is-active");
+      active = i;
+      var item = items[active];
+      if (!item) {
+        search.removeAttribute("aria-activedescendant");
+        list.removeAttribute("aria-activedescendant");
+        return;
+      }
+      item.node.classList.add("is-active");
+      search.setAttribute("aria-activedescendant", item.node.id);
+      list.setAttribute("aria-activedescendant", item.node.id);
+      var top = item.node.offsetTop;
+      var bottom = top + item.node.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (bottom > list.scrollTop + list.clientHeight) {
+        list.scrollTop = bottom - list.clientHeight;
+      }
+    }
+
+    function render() {
+      var q = foldText(search.value.trim());
+      list.innerHTML = "";
+      items = [];
+      active = -1;
+      choices().forEach(function (option) {
+        if (q && foldText(option.text).indexOf(q) === -1) return;
+        var selected = option.value === select.value;
+        var node = el(
+          "li",
+          {
+            id: uid + "-opt-" + items.length,
+            role: "option",
+            class:
+              "cod-dd-option" +
+              (selected ? " is-selected" : "") +
+              (option.disabled ? " is-disabled" : ""),
+            "aria-selected": selected ? "true" : "false",
+            "aria-disabled": option.disabled ? "true" : null,
+          },
+          [el("span", { class: "cod-dd-option-text", text: option.text })],
+        );
+        if (selected) {
+          node.appendChild(
+            svgIcon(
+              "cod-dd-check",
+              '<path d="m5 10.5 3.2 3L15 6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+            ),
+          );
+        }
+        var index = items.length;
+        node.addEventListener("mousemove", function () {
+          if (active !== index) setActive(index);
+        });
+        node.addEventListener("click", function () {
+          choose(index);
+        });
+        items.push({ option: option, node: node });
+        list.appendChild(node);
+      });
+      empty.hidden = items.length > 0;
+    }
+
+    function choose(index) {
+      var item = items[index];
+      if (!item || item.option.disabled) return;
+      if (select.value !== item.option.value) {
+        select.value = item.option.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      sync();
+      close(true);
+    }
+
+    function onOutside(event) {
+      if (!box.contains(event.target)) close(false);
+    }
+
+    function open() {
+      if (select.disabled) return;
+      if (openDropdown && openDropdown !== close) openDropdown(false);
+      openDropdown = close;
+      search.value = "";
+      searchBox.hidden = choices().length < SEARCH_FROM;
+      render();
+      // room under the field? otherwise the list opens above it
+      var rect = trigger.getBoundingClientRect();
+      var below = window.innerHeight - rect.bottom;
+      box.classList.toggle("is-up", below < 260 && rect.top > below);
+      panel.removeAttribute("hidden");
+      trigger.setAttribute("aria-expanded", "true");
+      box.classList.add("is-open");
+      var current = -1;
+      items.forEach(function (item, i) {
+        if (item.option.value === select.value) current = i;
+      });
+      setActive(current >= 0 ? current : 0);
+      document.addEventListener("pointerdown", onOutside, true);
+      // on a touch screen the search waits for a tap, so the keyboard does
+      // not cover the list
+      var fine = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
+      if (!searchBox.hidden && fine) search.focus();
+      else list.focus({ preventScroll: true });
+    }
+
+    function close(refocus) {
+      if (!isOpen()) return;
+      panel.setAttribute("hidden", "hidden");
+      trigger.setAttribute("aria-expanded", "false");
+      box.classList.remove("is-open");
+      document.removeEventListener("pointerdown", onOutside, true);
+      if (openDropdown === close) openDropdown = null;
+      if (refocus) trigger.focus();
+    }
+
+    function move(delta) {
+      if (!items.length) return;
+      var i = active;
+      for (var n = 0; n < items.length; n++) {
+        i = (i + delta + items.length) % items.length;
+        if (!items[i].option.disabled) break;
+      }
+      setActive(i);
+    }
+
+    function onKeys(event) {
+      var key = event.key;
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        event.preventDefault();
+        move(key === "ArrowDown" ? 1 : -1);
+      } else if (key === "Home" || key === "End") {
+        event.preventDefault();
+        setActive(key === "Home" ? 0 : items.length - 1);
+      } else if (key === "Enter") {
+        event.preventDefault();
+        choose(active);
+      } else if (key === "Escape") {
+        event.preventDefault();
+        close(true);
+      } else if (key === "Tab") {
+        close(false);
+      }
+    }
+
+    trigger.addEventListener("click", function () {
+      if (isOpen()) close(false);
+      else open();
+    });
+    trigger.addEventListener("keydown", function (event) {
+      if (!isOpen() && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        open();
+      }
+    });
+    search.addEventListener("input", function () {
+      render();
+      setActive(0);
+    });
+    search.addEventListener("keydown", onKeys);
+    list.addEventListener("keydown", onKeys);
+
+    // the form changes the select by itself too (new communes, a reset)
+    select.addEventListener("change", sync);
+    if (window.MutationObserver) {
+      new MutationObserver(function () {
+        sync();
+        if (isOpen()) render();
+      }).observe(select, {
+        childList: true,
+        attributes: true,
+        attributeFilter: ["disabled"],
+      });
+    }
+    sync();
+
+    return { box: box, trigger: trigger, sync: sync };
   }
 
   function hexToRgba(hex, opacity) {
@@ -1696,7 +1996,14 @@
         control.addEventListener("focus", markCheckoutStart);
         fields[item.id] = control;
         errors[item.id] = el("div", { class: "cod-error" });
-        wrap.appendChild(control);
+        // a select is shown as the form's own dropdown (it stays the field)
+        var shown = control;
+        if (control.tagName === "SELECT") {
+          var dropdown = enhanceSelect(control, label, t);
+          dropdown.trigger.addEventListener("focus", markCheckoutStart);
+          shown = dropdown.box;
+        }
+        wrap.appendChild(shown);
         wrap.appendChild(errors[item.id]);
         form.appendChild(wrap);
       }

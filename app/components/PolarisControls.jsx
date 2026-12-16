@@ -5,6 +5,7 @@
 // `.checked` properties synchronized so every Polaris Web Component works
 // reliably in React 18.
 import { useEffect, useRef } from "react";
+import { Dropdown } from "./Dropdown";
 
 function useLatest(fn) {
   const ref = useRef(fn);
@@ -84,19 +85,10 @@ export function PCheckbox({ checked = false, onChange, disabled = false,...rest 
   );
 }
 
-export function PSelect({ value = "", onChange, disabled = false,children, ...rest }) {
-  const ref = useRef(null);
-  useValueElement(ref, value, onChange, { listenInput: false });
-  return (
-    <s-select
-      ref={ref}
-      value={value == null ? "" : String(value)}
-      disabled={disabled ? true : undefined}
-      {...rest}
-    >
-      {children}
-    </s-select>
-  );
+// Our own dropdown (components/Dropdown.jsx) instead of <s-select>, which
+// opens the browser's plain list: same props, same <s-option> children.
+export function PSelect(props) {
+  return <Dropdown {...props} />;
 }
 
 export function PTextField({ value = "", onChange, disabled = false,...rest }) {
