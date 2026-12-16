@@ -35,32 +35,44 @@ const linkStyle = {
   textAlign: "start",
 };
 
-// The stop desks of one wilaya: the merchant keeps the ones their delivery
-// company really has; customers choose among those in the form.
+// The stop desks of one wilaya: the merchant chooses the communes where
+// customers can pick up their parcel (without a company: any commune of the
+// wilaya; with one: among its desks). Customers choose one in the form.
 function DeskChoices({
   wilaya,
-  off,
+  chosen,
+  hasPrice,
   open,
   disabled,
+  defaultLabel,
   onOpen,
   onSetDeskOn,
   onSetAllDesks,
 }) {
-  const names = wilaya.deskNames || [];
-  const kept = names.filter((c) => !off.includes(c)).length;
+  const [filter, setFilter] = useState("");
+  const pool = wilaya.deskPool || wilaya.deskNames || [];
+  const q = filter.trim().toLowerCase();
+  const shown = q ? pool.filter((c) => c.toLowerCase().includes(q)) : pool;
+  const count = chosen.length;
   return (
-    <div style={{ marginTop: 4 }}>
+    <div style={{ marginTop: 4, maxWidth: 260 }}>
       <button
         type="button"
         style={{
           ...linkStyle,
-          color: kept === 0 ? "#d72c0d" : linkStyle.color,
+          color: count === 0 && hasPrice ? "#d72c0d" : linkStyle.color,
         }}
         aria-expanded={open}
         onClick={onOpen}
       >
-        {kept}/{names.length} stop desks {open ? "▴" : "▾"}
+        {count} stop desk{count === 1 ? "" : "s"} {open ? "▴" : "▾"}
       </button>
+      {!open && count > 0 && (
+        <div style={{ fontSize: 12, color: "#616161", marginTop: 2 }}>
+          {chosen.slice(0, 3).join(", ")}
+          {count > 3 ? ` +${count - 3}` : ""}
+        </div>
+      )}
       {open && (
         <div
           style={{
@@ -77,7 +89,7 @@ function DeskChoices({
               disabled={disabled}
               onClick={() => onSetAllDesks(wilaya.code, true)}
             >
-              All
+              {defaultLabel}
             </button>
             <button
               type="button"
@@ -88,25 +100,47 @@ function DeskChoices({
               None
             </button>
           </div>
-          {names.map((c) => (
-            <label
-              key={c}
-              style={{
-                display: "flex",
-                gap: 6,
-                alignItems: "center",
-                fontSize: 13,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={!off.includes(c)}
-                disabled={disabled}
-                onChange={(e) => onSetDeskOn(wilaya.code, c, e.target.checked)}
-              />
-              {c}
-            </label>
-          ))}
+          {pool.length > 10 && (
+            <input
+              type="search"
+              style={{ ...numInputStyle, width: "100%" }}
+              placeholder="Search a commune"
+              aria-label={`Search a commune, ${wilaya.name}`}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          )}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              maxHeight: 220,
+              overflow: "auto",
+            }}
+          >
+            {shown.map((c) => (
+              <label
+                key={c}
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  alignItems: "center",
+                  fontSize: 13,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(c)}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    onSetDeskOn(wilaya.code, c, e.target.checked)
+                  }
+                />
+                {c}
+              </label>
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -155,8 +189,12 @@ export function WilayaRatesTable({
         <s-text color="subdued" fontSize="small">
           Leave a field empty to disable that method in a wilaya. Enter{" "}
           <strong>0</strong> to offer free delivery for that wilaya. Under each
-          stop desk price, keep only the stop desks your delivery company really
-          has: customers choose one of them in the form.
+          stop desk price, choose the communes where customers can pick up their
+          parcel
+          {source.isDefault
+            ? " (any commune of the wilaya, since no delivery company is connected)"
+            : " (among your delivery company's stop desks)"}
+          : customers choose one of them in the form.
         </s-text>
 
         <s-box
@@ -177,9 +215,7 @@ export function WilayaRatesTable({
             >
               <s-stack direction="inline" gap="small" alignItems="end">
                 <s-button variant="secondary" onClick={onUseCompanyPrices}>
-                  {source.isDefault
-                    ? "Reset to default DHD rates"
-                    : "Copy carrier rates"}
+                  {source.isDefault ? "Reset to default" : "Copy carrier rates"}
                 </s-button>
 
                 <div
@@ -268,7 +304,7 @@ export function WilayaRatesTable({
                           {String(w.code).padStart(2, "0")} — {w.name}
                         </s-text>
                         <s-text color="subdued" fontSize="small">
-                          {w.communes} communes · {w.desks} stop desk(s)
+                          {w.communes} communes
                         </s-text>
                       </s-stack>
                     </s-table-cell>
@@ -290,7 +326,7 @@ export function WilayaRatesTable({
                       />
                     </s-table-cell>
                     <s-table-cell>
-                      {w.desks > 0 ? (
+                      {(w.deskPool || []).length > 0 || w.desks > 0 ? (
                         <>
                           <input
                             style={inputStyle(form.deskEnabled, row.desk)}
@@ -309,7 +345,17 @@ export function WilayaRatesTable({
                           />
                           <DeskChoices
                             wilaya={w}
-                            off={row.deskOff || []}
+                            chosen={
+                              Array.isArray(row.deskCommunes)
+                                ? row.deskCommunes
+                                : w.deskNames || []
+                            }
+                            hasPrice={String(row.desk ?? "").trim() !== ""}
+                            defaultLabel={
+                              source.isDefault
+                                ? "Default list"
+                                : "All company desks"
+                            }
                             open={openDesks.has(w.code)}
                             disabled={!form.deskEnabled}
                             onOpen={() => toggleDesks(w.code)}

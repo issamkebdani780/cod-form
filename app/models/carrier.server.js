@@ -55,6 +55,8 @@ export async function getCarrierSummary(shop) {
       communes: w.communes.length,
       desks: w.desk.length,
       deskNames: w.desk,
+      // with a company: only its own stop desks can be chosen
+      deskPool: w.desk,
     })),
   };
 }
@@ -103,7 +105,7 @@ async function seedPrices(shop, fees, overwrite) {
       prisma.shippingRate.upsert({
         where: { shop_wilayaCode: { shop, wilayaCode } },
         // a new company has its own stop desks: the old choice no longer applies
-        update: { homePrice, deskPrice, deskOff: "" },
+        update: { homePrice, deskPrice, deskOff: "", deskCommunes: "" },
         create: { shop, wilayaCode, homePrice, deskPrice },
       }),
     );

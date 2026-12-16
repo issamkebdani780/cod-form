@@ -6,7 +6,7 @@ import {
   DEFAULT_SETTINGS,
   NOT_OFFERED,
   applyDeskChoices,
-  cleanDeskOff,
+  cleanDeskList,
   compileShipping,
   parsePrice,
 } from "../lib/shippingRules";
@@ -28,6 +28,8 @@ export function getDefaultShippingSource() {
       communes: w.communes.length,
       desks: w.desk.length,
       deskNames: w.desk,
+      // no company: any commune can be chosen as a stop desk
+      deskPool: w.communes,
     })),
   };
 }
@@ -76,19 +78,25 @@ function ratesFromRows(rows) {
     rates[row.wilayaCode] = {
       home: row.homePrice < 0 ? null : row.homePrice,
       desk: row.deskPrice < 0 ? null : row.deskPrice,
-      deskOff: cleanDeskOff(safeParse(row.deskOff || "[]", [])),
+      // the stop desk communes chosen (null: the company's or built-in list)
+      deskCommunes: row.deskCommunes
+        ? cleanDeskList(safeParse(row.deskCommunes, []))
+        : null,
+      // older pages saved the desks switched off instead
+      deskOff: cleanDeskList(safeParse(row.deskOff || "[]", [])),
     };
   }
   return rates;
 }
 
-// { "16": { home: 450, desk: 300 | null, deskOff: ["Kouba"] } }
-//   null = not offered; deskOff = the stop desks switched off
+// { "16": { home: 450, desk: 300 | null, deskCommunes: ["Kouba"] | null, deskOff: [] } }
+//   null price = not offered
 export async function getRates(shop) {
   return ratesFromRows(await prisma.shippingRate.findMany({ where: { shop } }));
 }
 
-// rows: { "16": { home: "450", desk: "", deskOff: ["Kouba"] } }   blank = not offered
+// rows: { "16": { home: "450", desk: "", deskCommunes: ["Kouba"] | null } }
+//   blank price = not offered; deskCommunes null = the company's or built-in desks
 export async function saveRates(shop, rows) {
   const operations = [];
   for (const [codeText, row] of Object.entries(rows)) {
@@ -96,13 +104,19 @@ export async function saveRates(shop, rows) {
     if (!Number.isInteger(wilayaCode) || wilayaCode <= 0) continue;
     const homePrice = parsePrice(row?.home) ?? NOT_OFFERED;
     const deskPrice = parsePrice(row?.desk) ?? NOT_OFFERED;
-    const off = cleanDeskOff(row?.deskOff);
+    const chosen = Array.isArray(row?.deskCommunes);
+    const deskCommunes = chosen
+      ? JSON.stringify(cleanDeskList(row.deskCommunes))
+      : "";
+    // a choice replaces the older "switched off" list
+    const off = chosen ? [] : cleanDeskList(row?.deskOff);
     const deskOff = off.length ? JSON.stringify(off) : "";
+    const values = { homePrice, deskPrice, deskCommunes, deskOff };
     operations.push(
       prisma.shippingRate.upsert({
         where: { shop_wilayaCode: { shop, wilayaCode } },
-        update: { homePrice, deskPrice, deskOff },
-        create: { shop, wilayaCode, homePrice, deskPrice, deskOff },
+        update: values,
+        create: { shop, wilayaCode, ...values },
       }),
     );
   }
@@ -125,13 +139,11 @@ export async function loadShippingContext(shop) {
     // nothing saved at all: the app has not been set up yet
     configured: Boolean(settingsRow || dataRow || rateRows.length),
     hasCarrierData,
-    settings: settingsRow
-      ? pickSettings(settingsRow)
-      : { ...DEFAULT_SETTINGS },
+    settings: settingsRow ? pickSettings(settingsRow) : { ...DEFAULT_SETTINGS },
     rates,
     // only the stop desks the merchant kept: the form, the order checks and
     // the order editor all use this list
-    locations: applyDeskChoices(allLocations, rates),
+    locations: applyDeskChoices(allLocations, rates, !hasCarrierData),
   };
 }
 

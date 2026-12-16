@@ -27,6 +27,7 @@ import {
 } from "../models/shipping.server";
 import {
   DEFAULT_SETTINGS,
+  chosenDesks,
   deskChoiceProblem,
   parsePrice,
   ratesProblem,
@@ -251,17 +252,32 @@ function startingRows(wilayas, rates, defaultFees) {
       rows[w.code] = {
         home: rate && rate.home !== null ? String(rate.home) : "",
         desk: rate && rate.desk !== null ? String(rate.desk) : "",
-        deskOff: rate?.deskOff || [],
+        // null: the company's (or built-in) stop desks as they are
+        deskCommunes: startingDeskChoice(w, rate),
       };
     } else {
       rows[w.code] = {
         home: fee && fee.home > 0 ? String(fee.home) : "",
         desk: fee && fee.desk > 0 && w.desks > 0 ? String(fee.desk) : "",
-        deskOff: [],
+        deskCommunes: null,
       };
     }
   }
   return rows;
+}
+
+// the merchant's choice of stop desks (an older "switched off" list becomes
+// the list of the desks kept)
+function startingDeskChoice(w, rate) {
+  if (Array.isArray(rate?.deskCommunes)) return rate.deskCommunes;
+  if (rate?.deskOff?.length) {
+    return chosenDesks(
+      rate,
+      w.deskPool || w.deskNames || [],
+      w.deskNames || [],
+    );
+  }
+  return null;
 }
 
 function DeliveryOptions({
@@ -399,24 +415,35 @@ function DeliveryOptions({
       return { ...f, rows };
     });
 
-  // the stop desks offered in one wilaya (deskOff lists those switched off)
+  // the communes chosen as stop desks in one wilaya (deskCommunes; null =
+  // the company's or the built-in desks as they are)
   const setDeskOn = (code, commune, on) =>
     setForm((f) => {
-      const row = f.rows[code] || { home: "", desk: "", deskOff: [] };
-      const off = (row.deskOff || []).filter((c) => c !== commune);
-      if (!on) off.push(commune);
-      const names = source.wilayas.find((w) => w.code === code)?.deskNames || [];
+      const w = source.wilayas.find((x) => x.code === code);
+      const pool = w?.deskPool || w?.deskNames || [];
+      const row = f.rows[code] || { home: "", desk: "", deskCommunes: null };
+      const current = Array.isArray(row.deskCommunes)
+        ? row.deskCommunes
+        : w?.deskNames || [];
+      const next = current.filter((c) => c !== commune);
+      if (on) next.push(commune);
       // in the list's order, so the same choice always gives the same data
-      const ordered = names.filter((c) => off.includes(c));
-      return { ...f, rows: { ...f.rows, [code]: { ...row, deskOff: ordered } } };
-    });
-  const setAllDesks = (code, on) =>
-    setForm((f) => {
-      const row = f.rows[code] || { home: "", desk: "", deskOff: [] };
-      const names = source.wilayas.find((w) => w.code === code)?.deskNames || [];
+      const ordered = pool.filter((c) => next.includes(c));
       return {
         ...f,
-        rows: { ...f.rows, [code]: { ...row, deskOff: on ? [] : [...names] } },
+        rows: { ...f.rows, [code]: { ...row, deskCommunes: ordered } },
+      };
+    });
+  // reset: the company's (or built-in) desks; none: no stop desk there
+  const setAllDesks = (code, reset) =>
+    setForm((f) => {
+      const row = f.rows[code] || { home: "", desk: "", deskCommunes: null };
+      return {
+        ...f,
+        rows: {
+          ...f.rows,
+          [code]: { ...row, deskCommunes: reset ? null : [] },
+        },
       };
     });
 
@@ -464,8 +491,8 @@ function DeliveryOptions({
             tone="warning"
             heading="Your storefront shows older shipping settings"
           >
-            The last publish didn&apos;t reach your storefront, so customers
-            may see other delivery prices. Press Save shipping to update it.
+            The last publish didn&apos;t reach your storefront, so customers may
+            see other delivery prices. Press Save shipping to update it.
           </s-banner>
         </s-section>
       )}
@@ -582,10 +609,10 @@ export default function ShippingPage() {
             tone="info"
             heading="Free shipping override active in Smart Offers"
           >
-            Your Quantity Breaks currently unlock{" "}
-            <strong>Free Shipping</strong> for tier(s):{" "}
-            <strong>{freeShippingTiers.join(", ")}</strong>. Customers picking
-            those tiers will see Free Shipping instead of the wilaya rate below.
+            Your Quantity Breaks currently unlock <strong>Free Shipping</strong>{" "}
+            for tier(s): <strong>{freeShippingTiers.join(", ")}</strong>.
+            Customers picking those tiers will see Free Shipping instead of the
+            wilaya rate below.
             <s-button slot="secondary-action" href="/app/offers">
               Edit Smart Offers
             </s-button>

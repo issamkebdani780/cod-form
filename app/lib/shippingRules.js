@@ -64,44 +64,71 @@ export function ratesProblem(settings, rows, wilayaName = () => "") {
   return "";
 }
 
-// The stop desk communes the merchant switched off in one wilaya, cleaned
-// (strings, trimmed, no duplicates, bounded).
-export function cleanDeskOff(value) {
+// A list of commune names from the page, cleaned (strings, trimmed, no
+// duplicates, bounded).
+export function cleanDeskList(value) {
   if (!Array.isArray(value)) return [];
   const out = [];
   for (const item of value) {
-    const name = String(item ?? "").trim().slice(0, 80);
+    const name = String(item ?? "")
+      .trim()
+      .slice(0, 80);
     if (name && !out.includes(name)) out.push(name);
     if (out.length >= 300) break;
   }
   return out;
 }
 
-// The locations with only the stop desks the merchant kept
-// (rates[code].deskOff lists the desk communes switched off).
-export function applyDeskChoices(locations, rates) {
+// The stop desk communes of one wilaya, as the merchant chose them:
+//   rate.deskCommunes: the communes they chose (null: not chosen, the
+//     company's or the built-in list is used as it is)
+//   rate.deskOff: older pages saved the desks switched off instead
+//   pool: the communes that may have a stop desk (every commune of the wilaya
+//     without a company, the company's desks with one)
+//   defaults: the stop desks before any choice
+export function chosenDesks(rate, pool, defaults) {
+  if (Array.isArray(rate?.deskCommunes)) {
+    return pool.filter((c) => rate.deskCommunes.includes(c));
+  }
+  const off = Array.isArray(rate?.deskOff) ? rate.deskOff : [];
+  return defaults.filter((c) => !off.includes(c));
+}
+
+// The locations with the stop desks the merchant chose.
+//   anyCommune: no company connected, so any commune of the wilaya can be
+//   chosen as a stop desk (with a company: only its own desks)
+export function applyDeskChoices(locations, rates, anyCommune = false) {
   return locations.map((w) => {
-    const off = rates?.[w.code]?.deskOff;
-    if (!Array.isArray(off) || off.length === 0) return w;
-    return { ...w, desk: (w.desk || []).filter((c) => !off.includes(c)) };
+    const rate = rates?.[w.code];
+    if (!Array.isArray(rate?.deskCommunes) && !rate?.deskOff?.length) return w;
+    const pool = anyCommune ? w.communes || [] : w.desk || [];
+    return { ...w, desk: chosenDesks(rate, pool, w.desk || []) };
   });
 }
 
-// A stop desk price in a wilaya where the merchant switched every desk off:
-// customers could never pick one, so it is refused ("" when fine).
-//   wilayas: [{ code, name, deskNames: [...] }] (all the desks, before the choice)
+// A stop desk price in a wilaya without any stop desk chosen: customers could
+// never pick one, so it is refused ("" when fine).
+//   wilayas: [{ code, name, deskPool: [...], deskNames: [...] }]
 export function deskChoiceProblem(settings, rows, wilayas) {
   if (!settings || settings.mode !== "province" || !settings.deskEnabled) {
     return "";
   }
   for (const w of wilayas || []) {
     const row = rows?.[w.code];
-    const names = w.deskNames || [];
-    if (!row || names.length === 0) continue;
+    if (!row) continue;
     if (String(row.desk ?? "").trim() === "") continue;
-    const off = cleanDeskOff(row.deskOff);
-    if (names.every((c) => off.includes(c))) {
-      return `Wilaya ${String(w.code).padStart(2, "0")} ${w.name}: every stop desk is switched off. Switch one on, or leave the stop desk price empty.`;
+    const desks = chosenDesks(
+      {
+        deskCommunes: Array.isArray(row.deskCommunes)
+          ? cleanDeskList(row.deskCommunes)
+          : null,
+        deskOff: cleanDeskList(row.deskOff),
+      },
+      w.deskPool || w.deskNames || [],
+      w.deskNames || [],
+    );
+    if (desks.length === 0) {
+      return `Wilaya ${String(w.code).padStart(2, "0")} ${w.name}: no stop desk is chosen. Choose at least one commune, or leave the stop desk price empty.`;
     }
   }
   return "";
@@ -133,7 +160,14 @@ export function compileShipping({ settings, rates, locations }) {
         if (home !== null || desk !== null) out[code] = { home, desk };
       }
     }
-    return { mode: settings.mode, labels, rates: out, desks: {}, open: free, knownDesks: false };
+    return {
+      mode: settings.mode,
+      labels,
+      rates: out,
+      desks: {},
+      open: free,
+      knownDesks: false,
+    };
   }
 
   const desks = {};
@@ -147,13 +181,19 @@ export function compileShipping({ settings, rates, locations }) {
       desk = settings.deskEnabled && hasDeskCommune ? 0 : null;
     } else if (row) {
       home = settings.homeEnabled ? (row.home ?? null) : null;
-      desk =
-        settings.deskEnabled && hasDeskCommune ? (row.desk ?? null) : null;
+      desk = settings.deskEnabled && hasDeskCommune ? (row.desk ?? null) : null;
     }
     if (home !== null || desk !== null) out[wilaya.code] = { home, desk };
     if (desk !== null) desks[wilaya.code] = [...wilaya.desk];
   }
-  return { mode: settings.mode, labels, rates: out, desks, open: false, knownDesks: true };
+  return {
+    mode: settings.mode,
+    labels,
+    rates: out,
+    desks,
+    open: false,
+    knownDesks: true,
+  };
 }
 
 export function findWilaya(locations, code) {
@@ -186,13 +226,19 @@ export function shippingPriceFor(setup, { wilayaCode, commune, deliveryType }) {
   }
   const entry = compiled.rates[code];
   if (!entry) return { error: "area" };
-  if (commune && locations.length > 0 && !communeAllowed(locations, code, commune)) {
+  if (
+    commune &&
+    locations.length > 0 &&
+    !communeAllowed(locations, code, commune)
+  ) {
     return { error: "area" };
   }
   if (deliveryType === "desk") {
     if (
       entry.desk === null ||
-      (commune && compiled.knownDesks && !communeHasDesk(locations, code, commune))
+      (commune &&
+        compiled.knownDesks &&
+        !communeHasDesk(locations, code, commune))
     ) {
       return { error: "desk" };
     }

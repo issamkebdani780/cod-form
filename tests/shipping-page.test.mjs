@@ -30,7 +30,8 @@ globalThis.prismaGlobal = new Proxy(
 const {
   MAX_SHIPPING_PRICE,
   applyDeskChoices,
-  cleanDeskOff,
+  chosenDesks,
+  cleanDeskList,
   communeHasDesk,
   compileShipping,
   deskChoiceProblem,
@@ -209,65 +210,95 @@ describe("storefront publish status of the delivery settings", () => {
 
 describe("stop desks chosen by the merchant", () => {
   const ALGER = getDefaultShippingSource().wilayas.find((w) => w.code === 16);
+  const NO_DESK = ALGER.deskPool.find((c) => !ALGER.deskNames.includes(c));
 
-  it("the built-in list knows the stop desks of each wilaya", () => {
+  it("without a company, any commune of the wilaya can be chosen", () => {
     assert.ok(ALGER.deskNames.length > 2);
-    assert.equal(ALGER.desks, ALGER.deskNames.length);
+    assert.equal(ALGER.deskPool.length, ALGER.communes);
+    assert.ok(NO_DESK, "a commune not in the built-in desk list");
   });
 
-  it("desks switched off are saved, read back, and cleaned", async () => {
+  it("the choice is saved, read back and cleaned; not chosen stays null", async () => {
     db.settings = province();
-    const [a, b] = ALGER.deskNames;
+    const [a] = ALGER.deskNames;
     await saveRates("s.myshopify.com", {
-      16: { home: "500", desk: "300", deskOff: [a, ` ${b} `, a, 7, ""] },
+      16: { home: "500", desk: "300", deskCommunes: [a, ` ${NO_DESK} `, a, ""] },
       9: { home: "600", desk: "" },
     });
     const rates = await getRates("s.myshopify.com");
-    assert.deepEqual(rates[16].deskOff, [a, b, "7"]);
-    assert.deepEqual(rates[9].deskOff, []);
-    assert.equal(db.rates.find((r) => r.wilayaCode === 9).deskOff, "", "nothing stored when none is off");
-    assert.deepEqual(cleanDeskOff("nope"), []);
+    assert.deepEqual(rates[16].deskCommunes, [a, NO_DESK]);
+    assert.equal(rates[9].deskCommunes, null);
+    assert.equal(db.rates.find((r) => r.wilayaCode === 9).deskCommunes, "");
+    assert.deepEqual(cleanDeskList("nope"), []);
   });
 
-  it("only the kept desks are offered: published list, order check and price", async () => {
+  it("only the chosen communes are stop desks: published list, order check and price", async () => {
     db.settings = province();
-    const [off, kept] = ALGER.deskNames;
-    db.rates = [{ wilayaCode: 16, homePrice: 500, deskPrice: 300, deskOff: JSON.stringify([off]) }];
+    const [kept, dropped] = ALGER.deskNames;
+    db.rates = [{ wilayaCode: 16, homePrice: 500, deskPrice: 300, deskCommunes: JSON.stringify([kept, NO_DESK]) }];
     const context = await loadShippingContext("s.myshopify.com");
-    assert.equal(communeHasDesk(context.locations, 16, off), false);
+    assert.equal(communeHasDesk(context.locations, 16, dropped), false);
     assert.equal(communeHasDesk(context.locations, 16, kept), true);
+    assert.equal(communeHasDesk(context.locations, 16, NO_DESK), true, "a commune the merchant added");
 
     const admin = fakeAdmin();
     await publishShippingData(admin, "s.myshopify.com");
     const published = JSON.parse(admin.metafields.shipping);
-    assert.ok(!published.desks[16].includes(off));
-    assert.ok(published.desks[16].includes(kept));
-    assert.equal(published.desks[16].length, ALGER.deskNames.length - 1);
+    assert.deepEqual([...published.desks[16]].sort(), [kept, NO_DESK].sort());
 
     const compiled = compileShipping(context);
     const setup = { configured: true, compiled, locations: context.locations };
-    assert.deepEqual(shippingPriceFor(setup, { wilayaCode: 16, commune: off, deliveryType: "desk" }), { error: "desk" });
-    assert.deepEqual(shippingPriceFor(setup, { wilayaCode: 16, commune: kept, deliveryType: "desk" }), { price: 300 });
-    assert.deepEqual(shippingPriceFor(setup, { wilayaCode: 16, commune: off, deliveryType: "home" }), { price: 500 }, "home delivery there still works");
+    assert.deepEqual(shippingPriceFor(setup, { wilayaCode: 16, commune: dropped, deliveryType: "desk" }), { error: "desk" });
+    assert.deepEqual(shippingPriceFor(setup, { wilayaCode: 16, commune: NO_DESK, deliveryType: "desk" }), { price: 300 });
+    assert.deepEqual(shippingPriceFor(setup, { wilayaCode: 16, commune: dropped, deliveryType: "home" }), { price: 500 });
   });
 
-  it("every desk switched off: no stop desk in that wilaya", () => {
+  it("a wilaya without built-in desks gets stop desk once the merchant chooses a commune", async () => {
+    db.settings = province();
+    const empty = getDefaultShippingSource().wilayas.find((w) => w.desks === 0);
+    const commune = empty.deskPool[0];
+    db.rates = [{ wilayaCode: empty.code, homePrice: 900, deskPrice: 600, deskCommunes: "" }];
+    let compiled = compileShipping(await loadShippingContext("s.myshopify.com"));
+    assert.equal(compiled.rates[empty.code].desk, null, "no desk before a choice");
+    db.rates[0].deskCommunes = JSON.stringify([commune]);
+    compiled = compileShipping(await loadShippingContext("s.myshopify.com"));
+    assert.equal(compiled.rates[empty.code].desk, 600);
+    assert.deepEqual(compiled.desks[empty.code], [commune]);
+  });
+
+  it("with a company only its own desks count", () => {
+    const locations = [{ code: 16, name: "Alger", communes: ["A", "B", "C"], desk: ["A", "B"] }];
+    const rates = { 16: { home: 500, desk: 300, deskCommunes: ["B", "C"] } };
+    assert.deepEqual(applyDeskChoices(locations, rates, false)[0].desk, ["B"]);
+    assert.deepEqual(applyDeskChoices(locations, rates, true)[0].desk, ["B", "C"]);
+  });
+
+  it("an older 'switched off' list still works", () => {
+    const locations = [{ code: 16, name: "Alger", communes: ["A", "B", "C"], desk: ["A", "B"] }];
+    const rates = { 16: { home: 500, desk: 300, deskCommunes: null, deskOff: ["A"] } };
+    assert.deepEqual(applyDeskChoices(locations, rates, true)[0].desk, ["B"]);
+    assert.deepEqual(chosenDesks(rates[16], ["A", "B", "C"], ["A", "B"]), ["B"]);
+  });
+
+  it("every desk removed: no stop desk in that wilaya", () => {
     const locations = [{ code: 16, name: "Alger", communes: ["A", "B"], desk: ["A", "B"] }];
-    const rates = { 16: { home: 500, desk: 300, deskOff: ["A", "B"] } };
-    const compiled = compileShipping({ settings: { ...province() }, rates, locations: applyDeskChoices(locations, rates) });
+    const rates = { 16: { home: 500, desk: 300, deskCommunes: [] } };
+    const compiled = compileShipping({ settings: { ...province() }, rates, locations: applyDeskChoices(locations, rates, true) });
     assert.equal(compiled.rates[16].desk, null);
     assert.equal(compiled.desks[16], undefined);
   });
 
-  it("a stop desk price with every desk switched off is refused", () => {
+  it("a stop desk price without any stop desk chosen is refused", () => {
     const settings = { mode: "province", homeEnabled: true, deskEnabled: true };
-    const wilayas = [{ code: 16, name: "Alger", deskNames: ["A", "B"] }];
+    const wilayas = [{ code: 16, name: "Alger", deskNames: ["A", "B"], deskPool: ["A", "B", "C"] }];
     assert.match(
-      deskChoiceProblem(settings, { 16: { home: "500", desk: "300", deskOff: ["A", "B"] } }, wilayas),
-      /Wilaya 16 Alger: every stop desk is switched off/,
+      deskChoiceProblem(settings, { 16: { home: "500", desk: "300", deskCommunes: [] } }, wilayas),
+      /Wilaya 16 Alger: no stop desk is chosen/,
     );
-    assert.equal(deskChoiceProblem(settings, { 16: { home: "500", desk: "300", deskOff: ["A"] } }, wilayas), "");
-    assert.equal(deskChoiceProblem(settings, { 16: { home: "500", desk: "", deskOff: ["A", "B"] } }, wilayas), "", "no desk price: fine");
-    assert.equal(deskChoiceProblem({ ...settings, deskEnabled: false }, { 16: { desk: "300", deskOff: ["A", "B"] } }, wilayas), "");
+    assert.equal(deskChoiceProblem(settings, { 16: { home: "500", desk: "300", deskCommunes: ["C"] } }, wilayas), "");
+    assert.equal(deskChoiceProblem(settings, { 16: { home: "500", desk: "300", deskCommunes: null } }, wilayas), "", "the default list");
+    assert.equal(deskChoiceProblem(settings, { 16: { home: "500", desk: "", deskCommunes: [] } }, wilayas), "", "no desk price: fine");
+    const none = [{ code: 52, name: "Beni Abbes", deskNames: [], deskPool: ["X"] }];
+    assert.match(deskChoiceProblem(settings, { 52: { desk: "500", deskCommunes: null } }, none), /no stop desk is chosen/);
   });
 });
