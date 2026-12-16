@@ -232,7 +232,7 @@ function FieldPicker({ columns, index, formFields, onPick, onClose, onMove }) {
                 <div style={{ fontSize: 12, fontWeight: 700, color: "#616161", textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 6 }}>
                   {g.label}
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 190px), 1fr))", gap: 6 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 6 }}>
                   {shown
                     .filter((o) => o.group === g.id)
                     .map((o) => (
@@ -319,45 +319,66 @@ function ColumnsEditor({ kind, sheet, formFields, fetcher }) {
         Click a column to choose what it shows. Row 1 of the sheet holds the
         column names; each {kind === "abandoned" ? "abandoned order" : "new order"} gets a row below.
       </s-text>
-      <div className="ct-cols">
-        {columns.map((key, i) => (
-          <div key={i} data-column={columnLetter(i)} className="ct-col">
-            <div className="ct-col__head">
-              <span>Column {columnLetter(i)}</span>
+      <div style={{ overflowX: "auto", paddingBottom: 6 }}>
+        <div style={{ display: "flex", gap: 8, minWidth: "min-content" }}>
+          {columns.map((key, i) => (
+            <div
+              key={i}
+              data-column={columnLetter(i)}
+              style={{ width: 150, flex: "0 0 150px", border: "1px solid #e3e3e3", borderRadius: 10, background: "#fff", overflow: "hidden" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px", background: "#f6f6f7", fontWeight: 600, fontSize: 13 }}>
+                <span>Column {columnLetter(i)}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove column ${columnLetter(i)}`}
+                  onClick={() => remove(i)}
+                  disabled={columns.length <= 1}
+                  style={{ border: 0, background: "none", color: "#8a8a8a", cursor: "pointer", fontSize: 16, lineHeight: 1 }}
+                >
+                  ×
+                </button>
+              </div>
               <button
                 type="button"
-                className="ct-col__remove"
-                aria-label={`Remove column ${columnLetter(i)}`}
-                onClick={() => remove(i)}
-                disabled={columns.length <= 1}
+                onClick={() => setEditing(i)}
+                aria-label={`Column ${columnLetter(i)}: ${fieldLabel(key)}. Change`}
+                style={{
+                  display: "block",
+                  width: "calc(100% - 16px)",
+                  margin: 8,
+                  padding: "8px 6px",
+                  borderRadius: 8,
+                  border: "1px solid #c9cccf",
+                  background: key === "empty" ? "#fafafa" : "#fff",
+                  color: key === "empty" ? "#8a8a8a" : "#202223",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
               >
-                ×
+                {fieldLabel(key)}
               </button>
             </div>
+          ))}
+          {columns.length < MAX_SHEET_COLUMNS && (
             <button
               type="button"
-              className={`ct-col__field${key === "empty" ? " ct-col__field--empty" : ""}`}
-              onClick={() => setEditing(i)}
-              aria-label={`Column ${columnLetter(i)}: ${fieldLabel(key)}. Change`}
+              onClick={() => {
+                setColumns((cols) => [...cols, "empty"]);
+                setEditing(columns.length);
+              }}
+              style={{ flex: "0 0 120px", border: "1px dashed #b5b5b5", borderRadius: 10, background: "#fafafa", color: "#303030", fontWeight: 600, cursor: "pointer" }}
             >
-              {fieldLabel(key)}
+              + Add column
             </button>
-          </div>
-        ))}
-        {columns.length < MAX_SHEET_COLUMNS && (
-          <button
-            type="button"
-            className="ct-col-add"
-            onClick={() => {
-              setColumns((cols) => [...cols, "empty"]);
-              setEditing(columns.length);
-            }}
-          >
-            + Add column
-          </button>
-        )}
+          )}
+        </div>
       </div>
-      <div className="ct-cluster">
+      <s-stack direction="inline" gap="small-200">
         <s-button
           variant="primary"
           disabled={!changed || busy || undefined}
@@ -381,7 +402,7 @@ function ColumnsEditor({ kind, sheet, formFields, fetcher }) {
             Use the default columns
           </s-button>
         )}
-      </div>
+      </s-stack>
       {editing !== null && editing < columns.length && (
         <FieldPicker
           columns={columns}
@@ -523,12 +544,12 @@ function ChooseSheet({ kind, pickerUrl, pickerReady, fetcher }) {
 
   return (
     <s-stack direction="block" gap="base">
-      <div role="radiogroup" aria-label="Spreadsheet" className="ct-choices">
+      <div role="radiogroup" aria-label="Spreadsheet" style={{ display: "flex", gap: 20 }}>
         {[
           { id: "new", label: "Create new" },
           { id: "existing", label: "Use existing" },
         ].map((o) => (
-          <label key={o.id}>
+          <label key={o.id} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
             <input type="radio" name={`mode-${kind}`} checked={mode === o.id} onChange={() => setMode(o.id)} />
             {o.label}
           </label>
@@ -540,9 +561,9 @@ function ChooseSheet({ kind, pickerUrl, pickerReady, fetcher }) {
             e.preventDefault();
             fetcher.submit({ intent: "create_sheet", kind, title }, { method: "POST" });
           }}
-          className="ct-inline-form"
+          style={{ display: "flex", gap: 8, alignItems: "flex-end" }}
         >
-          <div>
+          <div style={{ flex: 1 }}>
             <PTextField
               label="Spreadsheet name"
               labelAccessibilityVisibility="exclusive"
@@ -633,30 +654,28 @@ export default function GoogleSheetsPage() {
       )}
 
       <s-section>
-        <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+        <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
           <GoogleIcon />
-          <div className="ct-tile__body">
-            <div className="ct-tile__title">
-              Google account
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <s-stack direction="inline" gap="small-200" alignItems="center">
+              <s-text fontWeight="semibold">Google account</s-text>
               {data.connected ? <s-badge tone="success">Connected</s-badge> : <s-badge>Not connected</s-badge>}
-            </div>
-            <div className="ct-tile__sub">
+            </s-stack>
+            <s-text color="subdued">
               {data.connected
                 ? `Signed in as ${data.email || "your Google account"}. CODTrack only sees the spreadsheets it creates or you pick.`
                 : "Sign in with Google to send your orders to Google Sheets."}
-            </div>
-            <div className="ct-tile__actions">
-              {data.connected ? (
-                <s-button tone="critical" variant="secondary" disabled={busy || undefined} onClick={() => setConfirm("disconnect")}>
-                  Disconnect
-                </s-button>
-              ) : (
-                <s-button variant="primary" disabled={!data.ready || undefined} onClick={() => openPopup(data.connectUrl)}>
-                  Sign in with Google
-                </s-button>
-              )}
-            </div>
+            </s-text>
           </div>
+          {data.connected ? (
+            <s-button tone="critical" variant="secondary" disabled={busy || undefined} onClick={() => setConfirm("disconnect")}>
+              Disconnect
+            </s-button>
+          ) : (
+            <s-button variant="primary" disabled={!data.ready || undefined} onClick={() => openPopup(data.connectUrl)}>
+              Sign in with Google
+            </s-button>
+          )}
         </div>
         {data.lastError && (
           <s-box paddingBlockStart="base">
@@ -690,30 +709,30 @@ export default function GoogleSheetsPage() {
 
           {sheet ? (
             <s-stack direction="block" gap="large">
-              <div className="ct-tile">
+              <div className="ct-tile" style={{ flexWrap: "wrap", alignItems: "center" }}>
                 <SheetIcon size={34} />
-                <div className="ct-tile__body">
-                  <div className="ct-tile__title">{sheet.title || "Spreadsheet"}</div>
-                  <div className="ct-tile__sub">
-                    Tab: {sheet.tab}
-                    {sheet.adopted ? " (your tab)" : ""}
-                  </div>
-                  <div className="ct-tile__actions">
-                    <s-button
-                      variant="secondary"
-                      href={`https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheet.spreadsheetId)}/edit#gid=${sheet.sheetId}`}
-                      target="_blank"
-                    >
-                      Open
-                    </s-button>
-                    <s-button variant="secondary" disabled={busy || undefined} onClick={() => setChoosingTab(true)}>
-                      Change tab
-                    </s-button>
-                    <s-button tone="critical" variant="tertiary" disabled={busy || undefined} onClick={() => setConfirm("unlink")}>
-                      Unlink
-                    </s-button>
+                <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                  <s-text fontWeight="semibold">{sheet.title || "Spreadsheet"}</s-text>
+                  <div>
+                    <s-text color="subdued">
+                      Tab: {sheet.tab}
+                      {sheet.adopted ? " (your tab)" : ""}
+                    </s-text>
                   </div>
                 </div>
+                <s-button variant="tertiary" disabled={busy || undefined} onClick={() => setChoosingTab(true)}>
+                  Change tab
+                </s-button>
+                <s-button
+                  variant="secondary"
+                  href={`https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheet.spreadsheetId)}/edit#gid=${sheet.sheetId}`}
+                  target="_blank"
+                >
+                  Open
+                </s-button>
+                <s-button tone="critical" variant="tertiary" disabled={busy || undefined} onClick={() => setConfirm("unlink")}>
+                  Unlink
+                </s-button>
               </div>
               <ColumnsEditor key={`${kind}:${sheet.spreadsheetId}:${sheet.sheetId}`} kind={kind} sheet={sheet} formFields={data.formFields} fetcher={fetcher} />
               {choosingTab && (

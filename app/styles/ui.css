@@ -235,84 +235,6 @@ body {
   border-top: 1px solid var(--ct-border);
 }
 
-/* the spreadsheet columns: a grid that wraps instead of scrolling sideways */
-.ct-cols {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-}
-.ct-col {
-  border: 1px solid var(--ct-border);
-  border-radius: var(--ct-radius-sm);
-  background: var(--ct-surface);
-  overflow: hidden;
-  min-width: 0;
-}
-.ct-col__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px 6px 10px;
-  background: var(--ct-subtle);
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--ct-subdued);
-}
-.ct-col__remove {
-  border: 0;
-  background: none;
-  color: var(--ct-faint);
-  cursor: pointer;
-  font-size: 16px;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 6px;
-}
-.ct-col__remove:hover:not(:disabled) { background: var(--ct-hover); color: var(--ct-ink); }
-.ct-col__remove:disabled { opacity: 0.35; cursor: default; }
-.ct-col__field {
-  display: block;
-  width: calc(100% - 16px);
-  margin: 8px;
-  padding: 8px;
-  border-radius: 8px;
-  border: 1px solid var(--ct-border-strong);
-  background: var(--ct-surface);
-  color: var(--ct-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ct-col__field:hover { background: var(--ct-hover); }
-.ct-col__field:focus-visible, .ct-col__remove:focus-visible, .ct-col-add:focus-visible { outline: none; box-shadow: var(--ct-focus); }
-.ct-col__field--empty { background: #fafafa; color: var(--ct-faint); }
-.ct-col-add {
-  min-height: 82px;
-  border: 1px dashed #b5b5b5;
-  border-radius: var(--ct-radius-sm);
-  background: #fafafa;
-  color: var(--ct-ink);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ct-col-add:hover { background: var(--ct-hover); }
-
-/* a small form: the field grows, the button keeps its size (under it on a phone) */
-.ct-inline-form {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.ct-inline-form > :first-child { flex: 1 1 220px; min-width: 0; }
-
 /* a row of choices (radio buttons) */
 .ct-choices { display: flex; gap: 8px 20px; flex-wrap: wrap; }
 .ct-choices > label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
@@ -402,11 +324,21 @@ body {
   /* one background for the whole page: Polaris draws no page colour, so the
      admin's grey showed between the white sections */
   html, body { background: var(--ct-surface) !important; }
+  /* no box around the sections: the content runs the full width of the
+     screen. These are the variables Polaris' s-section reads for its card;
+     their "-f4125" ending comes from the Polaris build (shopifycloud/polaris.js)
+     and changes when Shopify ships a new one: if the boxes come back on
+     phones, look the new names up there. */
+  s-section {
+    --s-section-shadow-f4125: none;
+    --s-section-border-f4125: none;
+    --s-section-border-radius-f4125: 0;
+    --s-container-shadow-mobile-f4125: none;
+    --s-container-radius-mobile-f4125: 0;
+  }
   .ct-head { gap: 12px; margin-bottom: 14px; }
   .ct-head__actions { width: 100%; }
   .ct-tile, .ct-card-row { padding: 12px; }
-  .ct-cols { grid-template-columns: 1fr 1fr; }
-  .ct-inline-form > s-button { width: 100%; }
   .ct-stats { grid-template-columns: 1fr 1fr; gap: 10px; }
   .ct-stat { padding: 12px; }
   .ct-stat__value { font-size: 20px; line-height: 26px; }
