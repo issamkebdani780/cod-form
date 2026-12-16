@@ -54,6 +54,7 @@ import {
 import { CarrierDetailsModal } from "../components/orders/CarrierDetailsModal";
 import { EditOrderModal } from "../components/orders/EditOrderModal";
 import { MobileOrderList } from "../components/orders/MobileOrderList";
+import { Segmented } from "../components/ui";
 import {
   OrderOfferBadges,
   getOrderOfferFlags,
@@ -584,28 +585,21 @@ export default function OrdersPage() {
 
       <s-section>
         {/* Status tabs */}
-        <s-stack
-          direction="inline"
-          gap="small-200"
-          alignItems="center"
-          paddingBlockEnd="base"
-        >
-          <s-button
-            variant={!filters.status ? "primary" : "secondary"}
-            onClick={() => setFilter({ status: "" })}
-          >
-            All ({allCount})
-          </s-button>
-          {ORDER_STATUSES.map((s) => (
-            <s-button
-              key={s.value}
-              variant={filters.status === s.value ? "primary" : "secondary"}
-              onClick={() => setFilter({ status: s.value })}
-            >
-              {s.label} ({statusCounts[s.value] || 0})
-            </s-button>
-          ))}
-        </s-stack>
+        <div style={{ marginBottom: 16 }}>
+          <Segmented
+            label="Order status"
+            value={filters.status || ""}
+            onChange={(value) => setFilter({ status: value })}
+            options={[
+              { value: "", label: "All", count: allCount },
+              ...ORDER_STATUSES.map((s) => ({
+                value: s.value,
+                label: s.label,
+                count: statusCounts[s.value] || 0,
+              })),
+            ]}
+          />
+        </div>
 
         {filters.status === ABANDONED_STATUS && (
           <s-box paddingBlockEnd="base">
@@ -703,23 +697,11 @@ export default function OrdersPage() {
         {/* Contextual bulk selection bar */}
         {/* s-box has no margin props: the wrapper gives the spacing */}
         {selectedIds.length > 0 && (
-          <div style={{ marginBlockStart: 16 }}>
-          <s-box
-            padding="small-100"
-            border="base"
-            borderRadius="base"
-            background="subdued"
-          >
-            <s-stack
-              direction="inline"
-              justifyContent="space-between"
-              alignItems="center"
-              gap="small"
-            >
+          <div className="ct-bar" style={{ marginBlockStart: 16 }}>
               <s-text fontWeight="semibold">
                 {selectedIds.length} order(s) selected
               </s-text>
-              <s-stack direction="inline" gap="small">
+              <div className="ct-cluster">
                 {selectedConfirmedIds.length > 0 && carrierConnected && (
                   <s-button
                     variant="primary"
@@ -808,9 +790,7 @@ export default function OrdersPage() {
                 >
                   Clear selection
                 </s-button>
-              </s-stack>
-            </s-stack>
-          </s-box>
+              </div>
           </div>
         )}
 

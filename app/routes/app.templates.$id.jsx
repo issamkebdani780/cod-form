@@ -42,6 +42,7 @@ import {
   PTextField,
   PUrlField,
 } from "../components/PolarisControls";
+import { SectionHeader, Segmented } from "../components/ui";
 
 /* ---------- server: load and save ---------- */
 
@@ -458,22 +459,19 @@ export default function TemplateBuilder() {
         {/* Left column: Visual builder controls */}
         <s-stack direction="block" gap="base">
           <s-section>
-            <s-stack direction="inline" gap="small-200">
-              {tabs.map(([key, label]) => (
-                <s-button
-                  key={key}
-                  variant={tab === key ? "primary" : "secondary"}
-                  onClick={() => setTab(key)}
-                >
-                  {label}
-                </s-button>
-              ))}
-            </s-stack>
+            <Segmented
+              fill
+              label="Builder"
+              value={tab}
+              onChange={setTab}
+              options={tabs.map(([key, label]) => ({ value: key, label }))}
+            />
           </s-section>
 
           {tab === "presets" && (
             <>
-              <s-section heading="1-click design presets">
+              <s-section>
+                <SectionHeader icon="sparkles" tone="purple" title="1-click design presets" subtitle="Start from a ready-made look." />
                 <s-box paddingBlockEnd="small">
                   <s-text color="subdued" fontSize="small">
                     Start from a proven high-converting style, then fine-tune
@@ -486,7 +484,8 @@ export default function TemplateBuilder() {
                 />
               </s-section>
 
-              <s-section heading="Layout & language">
+              <s-section>
+                <SectionHeader icon="layout" tone="blue" title="Layout &amp; language" subtitle="How the form is laid out and the language it speaks." />
                 <s-stack direction="block" gap="base">
                   <s-grid
                     gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 200px), 1fr))"
@@ -549,7 +548,8 @@ export default function TemplateBuilder() {
           )}
 
           {tab === "fields" && (
-            <s-section heading="Form fields & order">
+            <s-section>
+              <SectionHeader icon="form" tone="green" title="Form fields &amp; order" subtitle="The fields the customer fills, in order." />
               <s-stack
                 direction="inline"
                 justifyContent="space-between"
@@ -596,7 +596,8 @@ export default function TemplateBuilder() {
 
           {tab === "design" && (
             <>
-              <s-section heading="Colors & surface">
+              <s-section>
+                <SectionHeader icon="palette" tone="pink" title="Colors &amp; surface" subtitle="Your brand colours." />
                 <s-stack
                   direction="inline"
                   justifyContent="space-between"
@@ -658,7 +659,8 @@ export default function TemplateBuilder() {
                 </s-grid>
               </s-section>
 
-              <s-section heading="Shape & visual polish">
+              <s-section>
+                <SectionHeader icon="sparkles" tone="orange" title="Shape &amp; visual polish" subtitle="Corners, shadows and spacing." />
                 <s-stack direction="block" gap="base">
                   <RangeControl
                     label="Card corner radius"
@@ -709,7 +711,8 @@ export default function TemplateBuilder() {
 
           {tab === "conversion" && (
             <>
-              <s-section heading="Order summary card">
+              <s-section>
+                <SectionHeader icon="list" tone="teal" title="Order summary card" subtitle="The price summary above the button." />
                 <s-stack
                   direction="inline"
                   justifyContent="space-between"
@@ -757,7 +760,8 @@ export default function TemplateBuilder() {
                 </s-stack>
               </s-section>
 
-              <s-section heading="Sticky mobile buy bar">
+              <s-section>
+                <SectionHeader icon="cart" tone="green" title="Sticky mobile buy bar" subtitle="A buy button that stays visible on phones." />
                 <s-stack direction="block" gap="small">
                   <PSwitch
                     label="Enable floating bottom CTA bar on mobile"
@@ -782,7 +786,8 @@ export default function TemplateBuilder() {
                 </s-stack>
               </s-section>
 
-              <s-section heading="Trust badges">
+              <s-section>
+                <SectionHeader icon="shield" tone="green" title="Trust badges" subtitle="Reassurance under the button." />
                 <s-stack direction="block" gap="small">
                   <PSwitch
                     label="Show trust badges under CTA button"
@@ -816,7 +821,8 @@ export default function TemplateBuilder() {
           )}
 
           {tab === "thanks" && (
-            <s-section heading="After order submission">
+            <s-section>
+              <SectionHeader icon="check" tone="green" title="After order submission" subtitle="What the customer sees once they ordered." />
               <s-stack
                 direction="inline"
                 justifyContent="space-between"

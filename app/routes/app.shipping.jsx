@@ -36,6 +36,7 @@ import { getOfferSettings } from "../models/offers.server";
 import { CarrierCard } from "../components/shipping/CarrierCard";
 import { WilayaRatesTable } from "../components/shipping/WilayaRatesTable";
 import { PSelect, PSwitch, PTextField } from "../components/PolarisControls";
+import { PageIntro, SectionHeader } from "../components/ui";
 
 /* ------------------------------------------------------------------ server */
 
@@ -509,7 +510,8 @@ function DeliveryOptions({
         </s-section>
       )}
 
-      <s-section heading="Delivery pricing & methods">
+      <s-section>
+        <SectionHeader icon="sliders" tone="blue" title="Delivery pricing &amp; methods" subtitle="How the delivery price is calculated, and the methods offered." />
         <s-grid
           gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 280px), 1fr))"
           gap="base"
@@ -610,6 +612,13 @@ export default function ShippingPage() {
 
   return (
     <s-page heading="Shipping & delivery">
+      <s-section>
+        <PageIntro icon="truck" tone="orange" title="Delivery across Algeria">
+          Connect your delivery company, then choose the delivery methods and
+          the price of each wilaya. Your COD form shows the right price as soon
+          as the customer picks their wilaya.
+        </PageIntro>
+      </s-section>
       {freeShippingTiers.length > 0 && (
         <s-section>
           <s-banner

@@ -38,6 +38,7 @@ import {
   getOrderOfferFlags,
 } from "../components/orders/OrderOfferBadges";
 import { PhoneIcon } from "../components/orders/MobileOrderList";
+import { SectionHeader } from "../components/ui";
 import { ConfirmModal } from "../components/ConfirmModal";
 import {
   confirmLabel,
@@ -226,7 +227,6 @@ function OrderDetails({
   useEffect(() => {
     if (syncFetcher.data?.message) shopify.toast.show(syncFetcher.data.message);
   }, [syncFetcher.data, shopify]);
-  const syncing = syncFetcher.state !== "idle";
 
   useEffect(() => {
     const data = fetcher.data;
@@ -300,7 +300,13 @@ function OrderDetails({
       )}
 
       {/* Customer: who to call, and the order status */}
-      <s-section heading="Customer">
+      <s-section>
+        <SectionHeader
+          icon="user"
+          tone="blue"
+          title="Customer"
+          subtitle="Who to call, and the order status."
+        />
         <s-stack direction="block" gap="base">
           <s-stack direction="block" gap="small-300">
             <s-text fontWeight="semibold">{order.customerName || "—"}</s-text>
@@ -391,7 +397,8 @@ function OrderDetails({
         </s-stack>
       </s-section>
 
-      <s-section heading="Product">
+      <s-section>
+        <SectionHeader icon="package" tone="purple" title="Product" />
         <s-stack direction="block" gap="small-200">
           <s-text fontWeight="semibold">
             {order.productTitle} ×{order.quantity}
@@ -412,7 +419,8 @@ function OrderDetails({
         </s-stack>
       </s-section>
 
-      <s-section heading="Delivery address">
+      <s-section>
+        <SectionHeader icon="pin" tone="orange" title="Delivery address" />
         <s-stack direction="block" gap="small-200">
           <InfoRow label="Wilaya">
             <s-text>
@@ -433,7 +441,8 @@ function OrderDetails({
         </s-stack>
       </s-section>
 
-      <s-section heading="Payment">
+      <s-section>
+        <SectionHeader icon="money" tone="green" title="Payment" subtitle="Cash on delivery." />
         <s-stack direction="block" gap="small-200">
           <InfoRow label="Shipping">
             {order.shipping === 0 ? (
@@ -461,15 +470,15 @@ function OrderDetails({
       </s-section>
 
       {order.trackingNumber && (
-        <s-section heading={carrierName || "Delivery company"}>
+        <s-section>
+          <SectionHeader
+            icon="truck"
+            tone="teal"
+            title={carrierName || "Delivery company"}
+            badge={carrierMeta ? <s-badge tone={carrierMeta.tone}>{carrierMeta.label}</s-badge> : null}
+          />
           <s-stack direction="block" gap="base">
             <s-stack direction="block" gap="small-200">
-              {syncing && (
-                <s-stack direction="inline" gap="small-200" alignItems="center">
-                  <s-spinner size="base" accessibilityLabel="Syncing" />
-                  <s-text color="subdued">Getting the latest status…</s-text>
-                </s-stack>
-              )}
               <InfoRow label="Tracking">
                 <s-text fontWeight="semibold">{order.trackingNumber}</s-text>
               </InfoRow>
@@ -503,20 +512,21 @@ function OrderDetails({
             {order.driverPhone && (
               <CallButton phone={order.driverPhone} label="Call driver" />
             )}
-            <s-stack direction="inline" gap="small-200">
+            <div className="ct-cluster">
               <s-button variant="secondary" onClick={() => setModal("parcel")}>
                 Parcel details
               </s-button>
               <s-button variant="secondary" onClick={printLabel}>
                 Print label
               </s-button>
-            </s-stack>
+            </div>
           </s-stack>
         </s-section>
       )}
 
-      <s-section heading="More actions">
-        <s-stack direction="inline" gap="small-200">
+      <s-section>
+        <SectionHeader icon="sliders" tone="gray" title="More actions" />
+        <div className="ct-cluster">
           {canEdit && (
             <s-button onClick={() => setModal("edit")}>Edit order</s-button>
           )}
@@ -536,7 +546,7 @@ function OrderDetails({
               Delete order
             </s-button>
           )}
-        </s-stack>
+        </div>
       </s-section>
 
       {modal === "edit" && (

@@ -24,6 +24,7 @@ import {
   PSwitch,
   PTextField,
 } from "../components/PolarisControls";
+import { SectionHeader } from "../components/ui";
 
 const PLATFORMS = {
   meta: {
@@ -266,7 +267,13 @@ export default function PixelsPage() {
 
   return (
     <s-page heading="Pixels" inlineSize="base">
-      <s-section heading={editing ? "Edit pixel" : "Add a pixel"}>
+      <s-section>
+        <SectionHeader
+          icon="target"
+          tone="pink"
+          title={editing ? "Edit pixel" : "Add a pixel"}
+          subtitle="Meta, TikTok or Snapchat: the events of your COD form, sent from the browser and the server."
+        />
         <s-box paddingBlockEnd="base">
           <s-paragraph color="subdued">
             Paste your Pixel ID and save. Page views, form views, checkouts and
@@ -374,7 +381,8 @@ export default function PixelsPage() {
         </form>
       </s-section>
 
-      <s-section heading="Your pixels">
+      <s-section>
+        <SectionHeader icon="list" tone="blue" title="Your pixels" subtitle="Every pixel receives the form events, without duplicates." />
         {rowResult?.intent === "test" && (
           <s-box paddingBlockEnd="base">
             {rowResult.ok ? (

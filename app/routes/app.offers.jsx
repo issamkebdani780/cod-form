@@ -38,6 +38,7 @@ import {
   PTextArea,
   PTextField,
 } from "../components/PolarisControls";
+import { PageIntro, SectionHeader, Segmented } from "../components/ui";
 
 const FIELD_ADMIN_NAMES = {
   name: "Full name",
@@ -458,6 +459,13 @@ export default function OffersPage() {
         Save &amp; Publish
       </s-button>
 
+      <s-section>
+        <PageIntro icon="gift" tone="pink" title="Raise the value of every order">
+          Bundle prices, a 1-click upsell and promo codes, right inside your COD
+          form. Changes reach your storefront when you Save &amp; Publish.
+        </PageIntro>
+      </s-section>
+
       {needsPublish && (
         <s-section>
           <s-banner
@@ -482,36 +490,23 @@ export default function OffersPage() {
       >
         <s-stack direction="block" gap="base">
           <s-section>
-            <s-stack direction="inline" gap="small-200">
-              <s-button
-                variant={tab === "quantity" ? "primary" : "secondary"}
-                onClick={() => setTab("quantity")}
-              >
-                Quantity Breaks {offers.quantityOffers.enabled ? "●" : ""}
-              </s-button>
-              <s-button
-                variant={tab === "upsell" ? "primary" : "secondary"}
-                onClick={() => setTab("upsell")}
-              >
-                1-Click Upsell {offers.upsell.enabled ? "●" : ""}
-              </s-button>
-              <s-button
-                variant={tab === "promos" ? "primary" : "secondary"}
-                onClick={() => setTab("promos")}
-              >
-                Promo Codes ({offers.promos.codes.length})
-              </s-button>
-              <s-button
-                variant={tab === "position" ? "primary" : "secondary"}
-                onClick={() => setTab("position")}
-              >
-                Form Position
-              </s-button>
-            </s-stack>
+            <Segmented
+              fill
+              label="Offers"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "quantity", label: "Quantity Breaks", count: offers.quantityOffers.enabled ? "On" : null },
+                { value: "upsell", label: "1-Click Upsell", count: offers.upsell.enabled ? "On" : null },
+                { value: "promos", label: "Promo Codes", count: offers.promos.codes.length },
+                { value: "position", label: "Form Position" },
+              ]}
+            />
           </s-section>
 
           {tab === "quantity" && (
-            <s-section heading="Quantity Breaks (Smart Bundles)">
+            <s-section>
+              <SectionHeader icon="percent" tone="purple" title="Quantity Breaks (Smart Bundles)" subtitle="Better prices when the customer buys more." />
               <s-stack direction="block" gap="base">
                 <PSwitch
                   label="Enable quantity break cards inside COD form"
@@ -691,7 +686,8 @@ export default function OffersPage() {
           )}
 
           {tab === "upsell" && (
-            <s-section heading="1-Click In-Form Order Bump (Upsell)">
+            <s-section>
+              <SectionHeader icon="gift" tone="pink" title="1-Click In-Form Order Bump (Upsell)" subtitle="One more product, added with a single tick." />
               <s-stack direction="block" gap="base">
                 <PSwitch
                   label="Enable 1-click upsell offer inside COD form"
@@ -831,7 +827,8 @@ export default function OffersPage() {
           )}
 
           {tab === "promos" && (
-            <s-section heading="COD Promo Codes">
+            <s-section>
+              <SectionHeader icon="tag" tone="orange" title="COD Promo Codes" subtitle="Codes the customer types in the form." />
               <s-stack direction="block" gap="base">
                 <PSwitch
                   label="Show promo code field on COD form"
@@ -976,7 +973,8 @@ export default function OffersPage() {
           )}
 
           {tab === "position" && (
-            <s-section heading="Form field & offer order">
+            <s-section>
+              <SectionHeader icon="layout" tone="blue" title="Form field &amp; offer order" subtitle="Where the offers sit in the form." />
               <s-stack direction="block" gap="base">
                 <s-stack
                   direction="inline"

@@ -15,6 +15,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import prisma from "../db.server";
 import { decryptSecret, encryptSecret } from "./crypto.server";
+import { popupHtml } from "../lib/popupStyle";
 import {
   DEFAULT_SHEET_COLUMNS,
   SHEET_KINDS,
@@ -868,24 +869,23 @@ export function flushSheetRefresh(shop) {
 }
 
 /* ------------------------------------------------------------ popup page */
-const escapeHtml = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /** The page shown in a popup at the end: tells the app page, then closes. */
 export function popupPage({ ok, message }) {
   const payload = JSON.stringify({ type: "cod-google", ok: Boolean(ok), message }).replace(/</g, "\\u003c");
   const origin = JSON.stringify(appOrigin()).replace(/</g, "\\u003c");
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CODTrack · Google Sheets</title>
-<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#202223;display:flex;min-height:90vh;align-items:center;justify-content:center;margin:0;padding:24px;text-align:center}
-.box{max-width:360px}.icon{font-size:40px;margin-bottom:8px}p{line-height:1.5}button{margin-top:12px;padding:8px 16px;border-radius:8px;border:1px solid #c9cccf;background:#fff;cursor:pointer}</style></head>
-<body><div class="box"><div class="icon">${ok ? "✅" : "⚠️"}</div><p>${escapeHtml(message)}</p>
-<button type="button" onclick="window.close()">Close this window</button></div>
-<script>
+  const html = popupHtml({
+    pageTitle: "CODTrack · Google Sheets",
+    state: ok ? "ok" : "error",
+    icon: ok ? "check" : "alert",
+    title: ok ? "All set" : "Something went wrong",
+    message,
+    actions: `<button type="button" class="btn${ok ? " btn--ghost" : ""}" onclick="window.close()">Close this window</button>`,
+    script: `<script>
 try { if (window.opener) window.opener.postMessage(${payload}, ${origin}); } catch (e) {}
 ${ok ? "setTimeout(function () { window.close(); }, 1500);" : ""}
-</script></body></html>`;
+</script>`,
+  });
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",

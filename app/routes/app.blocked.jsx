@@ -20,6 +20,7 @@ import {
   PSelect,
   PTextField,
 } from "../components/PolarisControls";
+import { PageIntro, SectionHeader } from "../components/ui";
 
 function formatDate(date) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -147,15 +148,16 @@ export default function BlockedPage() {
   return (
     <s-page heading="Anti-fraud & Blocklist">
       <s-section>
-        <s-banner heading="Built-in storefront protection is active" tone="info">
+        <PageIntro icon="shield" tone="green" title="Built-in storefront protection is active">
           Your COD form automatically blocks duplicate orders from the same
           phone within 10 minutes, filters bot submissions with a hidden
           honeypot, and enforces rate limits per IP and shop. Add repeat fake
           buyers below to stop them permanently.
-        </s-banner>
+        </PageIntro>
       </s-section>
 
-      <s-section heading="Block a phone number or IP">
+      <s-section>
+        <SectionHeader icon="ban" tone="red" title="Block a phone number or IP" subtitle="Orders from it are refused on your storefront." />
         {addFetcher.data && !addFetcher.data.ok && (
           <s-box paddingBlockEnd="base">
             <s-banner tone="critical">{addFetcher.data.error}</s-banner>
@@ -205,7 +207,8 @@ export default function BlockedPage() {
         </form>
       </s-section>
 
-      <s-section heading="Blocked entries">
+      <s-section>
+        <SectionHeader icon="shield" tone="gray" title="Blocked entries" subtitle="Phones and IPs that cannot order." />
         <s-stack
           direction="inline"
           gap="small"

@@ -8,6 +8,7 @@ import {
   PTextField,
   PUrlField,
 } from "../PolarisControls";
+import { SectionHeader } from "../ui";
 
 export function CarrierCard({ carrier, knownCarriers, firstTime, locked }) {
   const fetcher = useFetcher();
@@ -52,7 +53,8 @@ export function CarrierCard({ carrier, knownCarriers, firstTime, locked }) {
   };
 
   return (
-    <s-section heading="Delivery company (Ecotrack)">
+    <s-section>
+      <SectionHeader icon="truck" tone="orange" title="Delivery company (Ecotrack)" subtitle="Connect your account: real prices, stop desks and parcel tracking." />
       {firstTime && (
         <s-box paddingBlockEnd="base">
           <s-banner tone="info" heading="Step 1: Connect your delivery company">

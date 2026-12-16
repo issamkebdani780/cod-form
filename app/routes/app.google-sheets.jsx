@@ -39,6 +39,7 @@ import {
 } from "../lib/sheetFields";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PTextField } from "../components/PolarisControls";
+import { PageIntro, SectionHeader, Segmented } from "../components/ui";
 
 // the merchant's own form fields (custom fields of the default form)
 async function formFieldsOf(shop) {
@@ -125,8 +126,14 @@ export const action = async ({ request }) => {
   return { ok: false, error: "Unsupported action" };
 };
 
-const openPopup = (url) =>
-  window.open(url, "cod-google", "popup,width=560,height=720");
+// the sign-in fits a small window; Google's file picker needs a wide one
+const openPopup = (url, { width = 560, height = 720 } = {}) => {
+  const w = Math.min(width, window.screen.availWidth || width);
+  const h = Math.min(height, window.screen.availHeight || height);
+  const left = Math.max(0, Math.round(((window.screen.availWidth || w) - w) / 2));
+  const top = Math.max(0, Math.round(((window.screen.availHeight || h) - h) / 2));
+  return window.open(url, "cod-google", `popup,width=${w},height=${h},left=${left},top=${top}`);
+};
 
 function GoogleIcon() {
   return (
@@ -576,7 +583,7 @@ function ChooseSheet({ kind, pickerUrl, pickerReady, fetcher }) {
             in it, so nothing already there is changed.
           </s-text>
           <div>
-            <s-button variant="primary" onClick={() => openPopup(pickerUrl)}>
+            <s-button variant="primary" onClick={() => openPopup(pickerUrl, { width: 1100, height: 720 })}>
               Choose from Google Drive
             </s-button>
           </div>
@@ -630,10 +637,10 @@ export default function GoogleSheetsPage() {
   return (
     <s-page heading="Google Sheets">
       <s-section>
-        <s-paragraph>
+        <PageIntro picture={<SheetIcon size={26} />} tone="green" title="Your orders in Google Sheets">
           Every new order is added to your Google Sheet as it arrives, with the
           columns you choose. Abandoned orders can go to a sheet of their own.
-        </s-paragraph>
+        </PageIntro>
       </s-section>
 
       {!data.ready && (
@@ -681,44 +688,31 @@ export default function GoogleSheetsPage() {
 
       {data.connected && (
         <s-section>
-          <div style={{ display: "flex", gap: 14, alignItems: "center", marginBottom: 14 }}>
-            <SheetIcon />
-            <div>
-              <s-text fontWeight="semibold">Your spreadsheets</s-text>
-              <div>
-                <s-text color="subdued">One for placed orders, one for abandoned orders.</s-text>
-              </div>
-            </div>
-          </div>
-          <div role="tablist" aria-label="Orders" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 16 }}>
-            {SHEET_KINDS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                role="tab"
-                aria-selected={kind === k}
-                onClick={() => setKind(k)}
-                style={{
-                  padding: "9px 12px",
-                  borderRadius: 10,
-                  border: `1px solid ${kind === k ? "#303030" : "#d4d4d4"}`,
-                  background: kind === k ? "#303030" : "#fff",
-                  color: kind === k ? "#fff" : "#303030",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                {SHEET_KIND_LABELS[k]}
-                {data.sheets?.[k] ? " ✓" : ""}
-              </button>
-            ))}
+          <SectionHeader
+            picture={<SheetIcon size={22} />}
+            tone="green"
+            title="Your spreadsheets"
+            subtitle="One for placed orders, one for abandoned orders."
+          />
+          <div style={{ marginBottom: 16 }}>
+            <Segmented
+              fill
+              label="Orders"
+              value={kind}
+              onChange={setKind}
+              options={SHEET_KINDS.map((k) => ({
+                value: k,
+                label: SHEET_KIND_LABELS[k],
+                count: data.sheets?.[k] ? "✓" : null,
+              }))}
+            />
           </div>
 
           {sheet ? (
             <s-stack direction="block" gap="large">
-              <div style={{ display: "flex", gap: 12, alignItems: "center", padding: 14, border: "1px solid #e3e3e3", borderRadius: 12 }}>
+              <div className="ct-tile" style={{ flexWrap: "wrap" }}>
                 <SheetIcon size={34} />
-                <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ flex: "1 1 200px", minWidth: 0 }}>
                   <s-text fontWeight="semibold">{sheet.title || "Spreadsheet"}</s-text>
                   <div>
                     <s-text color="subdued">

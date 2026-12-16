@@ -1,0 +1,300 @@
+/*
+ * CODTrack admin design: the look of the Google Sheets page, shared by every
+ * page. Polaris web components (s-page, s-section, s-button...) keep their own
+ * style; these classes dress what the app adds around them (section headers,
+ * tabs, rows, metric cards) and make it fit a phone.
+ */
+:root {
+  --ct-text: #202223;
+  --ct-ink: #303030;
+  --ct-subdued: #616161;
+  --ct-faint: #8a8a8a;
+  --ct-border: #e3e3e3;
+  --ct-border-strong: #d4d4d4;
+  --ct-surface: #ffffff;
+  --ct-subtle: #f6f6f7;
+  --ct-hover: #f1f1f1;
+  --ct-radius: 12px;
+  --ct-radius-sm: 10px;
+  --ct-shadow: 0 1px 0 rgba(0, 0, 0, 0.03);
+  --ct-focus: 0 0 0 2px #fff, 0 0 0 4px #005bd3;
+}
+
+body {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  color: var(--ct-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ------------------------------------------------------------ icon tiles */
+.ct-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--ct-radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--ct-hover);
+  color: #4a4a4a;
+}
+.ct-icon svg { width: 20px; height: 20px; }
+.ct-icon--sm { width: 30px; height: 30px; border-radius: 8px; }
+.ct-icon--sm svg { width: 16px; height: 16px; }
+.ct-icon--lg { width: 44px; height: 44px; border-radius: 12px; }
+.ct-icon--lg svg { width: 24px; height: 24px; }
+.ct-tone-green { background: #e6f4ea; color: #137333; }
+.ct-tone-blue { background: #e8f0fe; color: #1a56db; }
+.ct-tone-purple { background: #f3e8ff; color: #7e22ce; }
+.ct-tone-orange { background: #fff4e5; color: #b45309; }
+.ct-tone-red { background: #fdecea; color: #c5221f; }
+.ct-tone-teal { background: #e0f5f3; color: #0f766e; }
+.ct-tone-pink { background: #fce7f3; color: #be185d; }
+.ct-tone-gray { background: #f1f1f1; color: #4a4a4a; }
+
+/* -------------------------------------------------------- section header */
+.ct-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.ct-head__text { flex: 1 1 220px; min-width: 0; }
+.ct-head__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+  color: var(--ct-text);
+  margin: 0;
+}
+.ct-head__sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ct-subdued);
+  margin: 2px 0 0;
+}
+.ct-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ct-head--flush { margin-bottom: 0; }
+
+/* ---------------------------------------------------------- page intro */
+.ct-intro {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ct-intro__text { flex: 1 1 260px; min-width: 0; }
+.ct-intro__title { font-size: 16px; font-weight: 650; line-height: 22px; margin: 0; }
+.ct-intro__sub { font-size: 13px; line-height: 19px; color: var(--ct-subdued); margin: 2px 0 0; }
+
+/* ------------------------------------------------------- segmented tabs */
+.ct-seg {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 1px 1px 3px;
+  margin: -1px -1px -3px;
+}
+.ct-seg::-webkit-scrollbar { display: none; }
+.ct-seg--fill {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  overflow: visible;
+}
+.ct-seg__btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: var(--ct-radius-sm);
+  border: 1px solid var(--ct-border-strong);
+  background: var(--ct-surface);
+  color: var(--ct-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+.ct-seg__btn:hover { background: var(--ct-hover); }
+.ct-seg__btn:focus-visible { outline: none; box-shadow: var(--ct-focus); }
+.ct-seg__btn[aria-selected="true"],
+.ct-seg__btn[aria-pressed="true"] {
+  background: var(--ct-ink);
+  border-color: var(--ct-ink);
+  color: #fff;
+}
+.ct-seg__btn:disabled { opacity: 0.6; cursor: default; }
+.ct-seg__count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ct-hover);
+  color: var(--ct-subdued);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+.ct-seg__btn[aria-selected="true"] .ct-seg__count,
+.ct-seg__btn[aria-pressed="true"] .ct-seg__count {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+/* ------------------------------------------------------------------ rows */
+.ct-list { display: flex; flex-direction: column; gap: 10px; }
+.ct-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--ct-border);
+  border-radius: var(--ct-radius);
+  background: var(--ct-surface);
+  box-shadow: var(--ct-shadow);
+}
+.ct-tile--muted { background: #fafafa; }
+.ct-tile--done { background: #fafafa; }
+.ct-tile--done .ct-tile__title { color: var(--ct-subdued); }
+.ct-tile__body { flex: 1 1 auto; min-width: 0; }
+.ct-tile__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ct-text);
+}
+.ct-tile__sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ct-subdued);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.ct-tile__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+/* --------------------------------------------------------------- metrics */
+.ct-stats {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+.ct-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--ct-border);
+  border-radius: var(--ct-radius);
+  background: var(--ct-surface);
+  box-shadow: var(--ct-shadow);
+  min-width: 0;
+}
+.ct-stat__label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ct-subdued);
+}
+.ct-stat__value {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+  color: var(--ct-text);
+  overflow-wrap: anywhere;
+}
+.ct-stat__sub { font-size: 12px; line-height: 17px; color: var(--ct-subdued); }
+.ct-stat--success .ct-stat__value { color: #137333; }
+.ct-stat--critical .ct-stat__value { color: #c5221f; }
+
+/* --------------------------------------------------------------- helpers */
+.ct-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ct-cluster { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ct-grid-2 {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+}
+.ct-scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.ct-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ct-hover);
+  overflow: hidden;
+}
+.ct-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #137333;
+  transition: width 0.3s;
+}
+.ct-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--ct-border);
+  border-radius: var(--ct-radius);
+  background: var(--ct-subtle);
+}
+.ct-muted { color: var(--ct-subdued); }
+.ct-show-phone { display: none; }
+
+/* ------------------------------------------------------------------ phone */
+@media (max-width: 640px) {
+  .ct-head { gap: 12px; margin-bottom: 14px; }
+  .ct-head__actions { width: 100%; }
+  .ct-tile { flex-wrap: wrap; padding: 12px; }
+  .ct-tile__actions { width: 100%; padding-left: 48px; }
+  .ct-tile--no-icon .ct-tile__actions { padding-left: 0; }
+  .ct-stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ct-stat { padding: 12px; }
+  .ct-stat__value { font-size: 20px; line-height: 26px; }
+  .ct-seg--fill { grid-template-columns: 1fr 1fr; }
+  .ct-hide-phone { display: none !important; }
+  .ct-show-phone { display: block; }
+}

@@ -11,6 +11,7 @@ import {
   readState,
 } from "../models/googleSheets.server";
 import { SHEET_KINDS } from "../lib/sheetFields";
+import { POPUP_ICONS, popupHtml } from "../lib/popupStyle";
 
 const json = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
 
@@ -45,27 +46,46 @@ export const loader = async ({ request }) => {
     state: stateToken,
     origin: appOrigin(),
   });
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Choose a Google Sheet</title>
-<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#202223;margin:0;padding:32px 24px;text-align:center}
-button{margin-top:12px;padding:8px 16px;border-radius:8px;border:1px solid #c9cccf;background:#fff;cursor:pointer}</style></head>
-<body><p id="msg">Opening Google Drive…</p><button type="button" id="again" hidden>Choose again</button>
-<script>
+  const icons = json({ check: POPUP_ICONS.check, alert: POPUP_ICONS.alert, sheet: POPUP_ICONS.sheet, spinner: POPUP_ICONS.spinner });
+  const html = popupHtml({
+    pageTitle: "Choose a Google Sheet",
+    state: "loading",
+    icon: "spinner",
+    title: "Opening Google Drive…",
+    message: "Your spreadsheets will show in a moment.",
+    actions: '<button type="button" class="btn" id="again" hidden>Choose a spreadsheet</button>',
+    script: `<script>
 var CONFIG = ${config};
+var ICONS = ${icons};
+var card = document.getElementById("card");
+var icon = document.getElementById("icon");
+var title = document.getElementById("title");
 var msg = document.getElementById("msg");
 var again = document.getElementById("again");
-function tell(ok, text) {
+// one look per step: loading, waiting for the choice, done, error
+function show(state, iconName, heading, text) {
+  card.setAttribute("data-state", state);
+  icon.innerHTML = ICONS[iconName] || "";
+  title.textContent = heading;
   msg.textContent = text;
+}
+function tell(ok, text) {
+  if (ok) show("ok", "check", "Spreadsheet linked", text);
+  else show("error", "alert", "The sheet could not be linked", text);
   try { if (window.opener) window.opener.postMessage({ type: "cod-google", ok: ok, message: text }, CONFIG.origin); } catch (e) {}
   if (ok) setTimeout(function () { window.close(); }, 1500);
 }
 function picked(data) {
   var P = google.picker;
-  if (data[P.Response.ACTION] === P.Action.CANCEL) { window.close(); msg.textContent = "No sheet chosen."; again.hidden = false; return; }
+  if (data[P.Response.ACTION] === P.Action.CANCEL) {
+    window.close();
+    show("ok", "sheet", "No spreadsheet chosen", "Choose one to send your orders to it, or close this window.");
+    again.hidden = false;
+    return;
+  }
   if (data[P.Response.ACTION] !== P.Action.PICKED) return;
   var doc = data[P.Response.DOCUMENTS][0];
-  msg.textContent = "Linking " + (doc[P.Document.NAME] || "the sheet") + "…";
+  show("loading", "spinner", "Linking " + (doc[P.Document.NAME] || "the sheet") + "…", "CODTrack is adding its tab to your spreadsheet.");
   fetch(window.location.pathname, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -78,26 +98,28 @@ function picked(data) {
 function open() {
   again.hidden = true;
   var P = google.picker;
-  // Google Sheets files only (an Excel file can't be written to)
+  // Google Sheets files only (an Excel file can't be written to), as tiles
   var view = new P.DocsView(P.ViewId.SPREADSHEETS)
     .setMimeTypes("application/vnd.google-apps.spreadsheet")
-    .setMode(P.DocsViewMode.LIST);
+    .setMode(P.DocsViewMode.GRID);
   new P.PickerBuilder()
     .addView(view)
+    .enableFeature(P.Feature.NAV_HIDDEN)
     .setOAuthToken(CONFIG.token)
     .setDeveloperKey(CONFIG.apiKey)
     .setAppId(CONFIG.appId)
-    .setTitle("Choose a Google Sheet")
+    .setTitle("Choose the spreadsheet for your orders")
+    .setSize(Math.max(566, window.innerWidth - 32), Math.max(350, window.innerHeight - 32))
     .setCallback(picked)
     .build()
     .setVisible(true);
-  msg.textContent = "Choose a spreadsheet in the Google window.";
+  show("ok", "sheet", "Choose a spreadsheet", "Pick it in the Google window. CODTrack adds its own tab: nothing in your sheet is changed.");
 }
 again.onclick = open;
 function start() { gapi.load("picker", { callback: open }); }
-</script>
-<script src="https://apis.google.com/js/api.js" onload="start()" async defer></script>
-</body></html>`;
+</script>`,
+    tail: '<script src="https://apis.google.com/js/api.js" onload="start()" async defer></script>',
+  });
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",

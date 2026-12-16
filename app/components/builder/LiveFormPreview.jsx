@@ -5,6 +5,7 @@ import {
   computeQuantityOffer,
   computeUpsellPrice,
 } from "../../lib/offers";
+import { SectionHeader } from "../ui";
 
 function hexToRgba(hex, opacity) {
   const h = String(hex || "#ffffff").replace("#", "");
@@ -995,7 +996,8 @@ export function LiveFormPreview({
         : undefined;
 
   return (
-    <s-section heading="Live storefront preview">
+    <s-section>
+      <SectionHeader icon="eye" tone="blue" title="Live storefront preview" subtitle="What your customers see." />
       <style>{`
         @keyframes cod-preview-pulse {
           0%, 100% { box-shadow: 0 4px 12px rgba(0,0,0,0.12), 0 0 0 0 color-mix(in srgb, ${safeBtnColor} 38%, transparent); }
