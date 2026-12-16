@@ -452,8 +452,15 @@ function DeliveryOptions({
       const rows = {};
       for (const w of source.wilayas) {
         const row = { ...f.rows[w.code] };
-        if (home !== "") row.home = home;
-        if (desk !== "" && w.desks > 0) row.desk = desk;
+        if (home !== undefined && home !== "") row.home = home;
+        // stop desk: wherever the wilaya has a stop desk (the merchant's
+        // choice, or the company's / built-in desks)
+        const desks = Array.isArray(row.deskCommunes)
+          ? row.deskCommunes
+          : w.deskNames || [];
+        if (desk !== undefined && desk !== "" && desks.length > 0) {
+          row.desk = desk;
+        }
         rows[w.code] = row;
       }
       return { ...f, rows };

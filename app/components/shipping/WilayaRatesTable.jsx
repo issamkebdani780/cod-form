@@ -1,28 +1,11 @@
 /* eslint-disable react/prop-types */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { PNumberField, PSearchField } from "../PolarisControls";
 import { priceProblem } from "../../lib/shippingRules";
 
-/** @type {import("react").CSSProperties} */
-const numInputStyle = {
-  width: 98,
-  padding: "6px 8px",
-  border: "1px solid #c9cccf",
-  borderRadius: 8,
-  fontSize: 13,
-  background: "#fff",
-  boxSizing: "border-box",
-};
-
-// red border on a price that can't be used (Save refuses it)
-function inputStyle(enabled, value) {
-  const bad = enabled && priceProblem(value) !== "";
-  return {
-    ...numInputStyle,
-    opacity: enabled ? 1 : 0.45,
-    ...(bad ? { border: "2px solid #d72c0d", background: "#fff4f4" } : {}),
-  };
-}
+// wilaya | home delivery | stop desk
+const COLUMNS =
+  "minmax(190px, 1.1fr) minmax(230px, 1.3fr) minmax(290px, 1.6fr)";
 
 /** @type {import("react").CSSProperties} */
 const linkStyle = {
@@ -31,119 +14,121 @@ const linkStyle = {
   padding: 0,
   color: "#005bd3",
   cursor: "pointer",
-  fontSize: 12,
-  textAlign: "start",
+  fontSize: 14,
+  whiteSpace: "nowrap",
 };
 
-// The stop desks of one wilaya: the merchant chooses the communes where
-// customers can pick up their parcel (without a company: any commune of the
-// wilaya; with one: among its desks). Customers choose one in the form.
-function DeskChoices({
-  wilaya,
-  chosen,
-  hasPrice,
-  open,
-  disabled,
-  defaultLabel,
-  onOpen,
-  onSetDeskOn,
-  onSetAllDesks,
-}) {
-  const [filter, setFilter] = useState("");
-  const pool = wilaya.deskPool || wilaya.deskNames || [];
-  const q = filter.trim().toLowerCase();
-  const shown = q ? pool.filter((c) => c.toLowerCase().includes(q)) : pool;
-  const count = chosen.length;
+/** @type {import("react").CSSProperties} */
+const rowStyle = {
+  display: "grid",
+  gridTemplateColumns: COLUMNS,
+  gap: 16,
+  alignItems: "center",
+  padding: "10px 16px",
+  borderBottom: "1px solid #ebebeb",
+};
+
+// on/off switch (dark when on)
+function Toggle({ checked, disabled, label, onChange }) {
   return (
-    <div style={{ marginTop: 4, maxWidth: 260 }}>
-      <button
-        type="button"
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      style={{
+        position: "relative",
+        width: 40,
+        height: 24,
+        flexShrink: 0,
+        borderRadius: 12,
+        border: "none",
+        padding: 0,
+        background: checked ? "#303030" : "#c9cccf",
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.45 : 1,
+        transition: "background .15s",
+      }}
+    >
+      <span
         style={{
-          ...linkStyle,
-          color: count === 0 && hasPrice ? "#d72c0d" : linkStyle.color,
+          position: "absolute",
+          top: 3,
+          left: checked ? 19 : 3,
+          width: 18,
+          height: 18,
+          borderRadius: "50%",
+          background: "#fff",
+          boxShadow: "0 1px 2px rgba(0,0,0,.25)",
+          transition: "left .15s",
         }}
-        aria-expanded={open}
-        onClick={onOpen}
+      />
+    </button>
+  );
+}
+
+// "DZD [ 450 ]"; red when the price can't be used (Save refuses it)
+function PriceBox({ value, enabled, label, hint, onChange }) {
+  const bad = enabled && priceProblem(value) !== "";
+  return (
+    <div style={{ flex: 1, minWidth: 110 }}>
+      <label
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          height: 38,
+          padding: "0 12px",
+          borderRadius: 8,
+          border: bad ? "2px solid #d72c0d" : "1px solid #8a8a8a",
+          background: !enabled ? "#f7f7f7" : bad ? "#fff4f4" : "#fdfdfd",
+          opacity: enabled ? 1 : 0.6,
+          boxSizing: "border-box",
+        }}
       >
-        {count} stop desk{count === 1 ? "" : "s"} {open ? "▴" : "▾"}
-      </button>
-      {!open && count > 0 && (
-        <div style={{ fontSize: 12, color: "#616161", marginTop: 2 }}>
-          {chosen.slice(0, 3).join(", ")}
-          {count > 3 ? ` +${count - 3}` : ""}
-        </div>
-      )}
-      {open && (
-        <div
+        <span style={{ color: "#616161", fontSize: 14 }}>DZD</span>
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={label}
+          aria-invalid={bad}
+          placeholder="Off"
+          disabled={!enabled}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
           style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
-            marginTop: 6,
+            flex: 1,
+            minWidth: 0,
+            border: "none",
+            outline: "none",
+            background: "transparent",
+            fontSize: 14,
+            color: "#303030",
           }}
-        >
-          <div style={{ display: "flex", gap: 10 }}>
-            <button
-              type="button"
-              style={linkStyle}
-              disabled={disabled}
-              onClick={() => onSetAllDesks(wilaya.code, true)}
-            >
-              {defaultLabel}
-            </button>
-            <button
-              type="button"
-              style={linkStyle}
-              disabled={disabled}
-              onClick={() => onSetAllDesks(wilaya.code, false)}
-            >
-              None
-            </button>
-          </div>
-          {pool.length > 10 && (
-            <input
-              type="search"
-              style={{ ...numInputStyle, width: "100%" }}
-              placeholder="Search a commune"
-              aria-label={`Search a commune, ${wilaya.name}`}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-          )}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-              maxHeight: 220,
-              overflow: "auto",
-            }}
-          >
-            {shown.map((c) => (
-              <label
-                key={c}
-                style={{
-                  display: "flex",
-                  gap: 6,
-                  alignItems: "center",
-                  fontSize: 13,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(c)}
-                  disabled={disabled}
-                  onChange={(e) =>
-                    onSetDeskOn(wilaya.code, c, e.target.checked)
-                  }
-                />
-                {c}
-              </label>
-            ))}
-          </div>
+        />
+      </label>
+      {hint && (
+        <div style={{ fontSize: 11, color: "#8a8a8a", marginTop: 3 }}>
+          {hint}
         </div>
       )}
     </div>
+  );
+}
+
+function ApplyAll({ disabled, label, onClick }) {
+  return (
+    <button
+      type="button"
+      style={{ ...linkStyle, opacity: disabled ? 0.4 : 1 }}
+      disabled={disabled}
+      aria-label={label}
+      onClick={onClick}
+    >
+      Apply All
+    </button>
   );
 }
 
@@ -158,18 +143,30 @@ export function WilayaRatesTable({
   onSetAllDesks,
 }) {
   const [search, setSearch] = useState("");
-  // wilayas whose list of stop desks is open
-  const [openDesks, setOpenDesks] = useState(() => new Set());
-  const toggleDesks = (code) =>
-    setOpenDesks((prev) => {
+  const [margin, setMargin] = useState("100");
+  // wilayas whose communes are shown
+  const [open, setOpen] = useState(() => new Set());
+  // stop desk switched on but no price typed yet
+  const [deskWanted, setDeskWanted] = useState(() => new Set());
+  // the stop desk price before it was switched off, to put it back
+  const lastDesk = useRef({});
+  const feeLabel = source.isDefault ? "Default" : "Company";
+
+  const toggleOpen = (code, value) =>
+    setOpen((prev) => {
       const next = new Set(prev);
-      if (next.has(code)) next.delete(code);
-      else next.add(code);
+      const show = value ?? !next.has(code);
+      if (show) next.add(code);
+      else next.delete(code);
       return next;
     });
-  const [bulkHome, setBulkHome] = useState("");
-  const [bulkDesk, setBulkDesk] = useState("");
-  const [margin, setMargin] = useState("100");
+  const setWanted = (code, on) =>
+    setDeskWanted((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(code);
+      else next.delete(code);
+      return next;
+    });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -181,215 +178,307 @@ export function WilayaRatesTable({
     );
   }, [source.wilayas, search]);
 
+  const usable = (value) =>
+    String(value ?? "").trim() !== "" && priceProblem(value) === "";
+
   return (
-    <s-section
-      heading={`Shipping rates by wilaya (${source.wilayas.length} wilayas)`}
-    >
+    <s-section>
       <s-stack direction="block" gap="base">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            gap: 12,
+          }}
+        >
+          <s-heading>Manage pricing</s-heading>
+          <s-text color="subdued">{source.wilayas.length} wilayas</s-text>
+        </div>
+
         <s-text color="subdued" fontSize="small">
-          Leave a field empty to disable that method in a wilaya. Enter{" "}
-          <strong>0</strong> to offer free delivery for that wilaya. Under each
-          stop desk price, choose the communes where customers can pick up their
-          parcel
+          Leave a price empty to turn that method off in a wilaya; enter{" "}
+          <strong>0</strong> for free delivery. Open a wilaya to choose the
+          communes where customers can pick up their parcel
           {source.isDefault
-            ? " (any commune of the wilaya, since no delivery company is connected)"
+            ? " (any commune, since no delivery company is connected)"
             : " (among your delivery company's stop desks)"}
           : customers choose one of them in the form.
         </s-text>
 
-        <s-box
-          padding="base"
-          border="base"
-          borderRadius="base"
-          background="subdued"
+        <s-grid
+          gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 260px), 1fr))"
+          gap="base"
+          alignItems="end"
         >
-          <s-stack direction="block" gap="small">
-            <s-text fontWeight="semibold" fontSize="small">
-              Quick bulk pricing tools
-            </s-text>
-            <s-stack
-              direction="inline"
-              gap="small"
-              alignItems="end"
-              justifyContent="space-between"
-            >
-              <s-stack direction="inline" gap="small" alignItems="end">
-                <s-button variant="secondary" onClick={onUseCompanyPrices}>
-                  {source.isDefault ? "Reset to default" : "Copy carrier rates"}
-                </s-button>
-
-                <div
-                  style={{ display: "flex", alignItems: "flex-end", gap: 6 }}
-                >
-                  <PNumberField
-                    label="Margin over carrier (DZD)"
-                    value={margin}
-                    min={-1000}
-                    max={5000}
-                    step={50}
-                    onChange={(val) => setMargin(val)}
-                  />
-                  <s-button
-                    variant="secondary"
-                    onClick={() => onAddMargin(Number(margin) || 0)}
-                  >
-                    Apply margin
-                  </s-button>
-                </div>
-              </s-stack>
-
-              <s-stack direction="inline" gap="small" alignItems="end">
-                <PNumberField
-                  label="Flat Home"
-                  value={bulkHome}
-                  placeholder="600"
-                  min={0}
-                  onChange={(val) => setBulkHome(val)}
-                />
-                <PNumberField
-                  label="Flat Desk"
-                  value={bulkDesk}
-                  placeholder="400"
-                  min={0}
-                  onChange={(val) => setBulkDesk(val)}
-                />
-                <s-button
-                  variant="secondary"
-                  onClick={() =>
-                    onApplyBulk({ home: bulkHome, desk: bulkDesk })
-                  }
-                >
-                  Apply flat
-                </s-button>
-              </s-stack>
-            </s-stack>
+          <PSearchField
+            label="Filter wilayas"
+            labelAccessibilityVisibility="exclusive"
+            placeholder="Search by wilaya code or name (e.g. 16, Alger, Oran)..."
+            value={search}
+            onChange={(val) => setSearch(val)}
+          />
+          <s-stack direction="inline" gap="small" alignItems="end">
+            <s-button variant="secondary" onClick={onUseCompanyPrices}>
+              {source.isDefault ? "Reset to default" : "Copy carrier rates"}
+            </s-button>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
+              <PNumberField
+                label="Margin over carrier (DZD)"
+                value={margin}
+                min={-1000}
+                max={5000}
+                step={50}
+                onChange={(val) => setMargin(val)}
+              />
+              <s-button
+                variant="secondary"
+                onClick={() => onAddMargin(Number(margin) || 0)}
+              >
+                Apply margin
+              </s-button>
+            </div>
           </s-stack>
-        </s-box>
+        </s-grid>
 
-        <PSearchField
-          label="Filter wilayas"
-          labelAccessibilityVisibility="exclusive"
-          placeholder="Search by wilaya code or name (e.g. 16, Alger, Oran)..."
-          value={search}
-          onChange={(val) => setSearch(val)}
-        />
+        <div
+          style={{
+            border: "1px solid #e3e3e3",
+            borderRadius: 12,
+            maxHeight: 620,
+            overflow: "auto",
+            background: "#fff",
+          }}
+        >
+          <div style={{ minWidth: 760 }}>
+            <div
+              style={{
+                ...rowStyle,
+                position: "sticky",
+                top: 0,
+                zIndex: 1,
+                background: "#f7f7f7",
+                fontSize: 13,
+                fontWeight: 600,
+                color: "#616161",
+                padding: "8px 16px",
+              }}
+            >
+              <span>Wilaya</span>
+              <span>Home delivery</span>
+              <span>Stop desk</span>
+            </div>
 
-        <div style={{ maxHeight: 540, overflow: "auto" }}>
-          <s-table>
-            <s-table-header-row slot="header">
-              <s-table-header>Wilaya</s-table-header>
-              <s-table-header>Home delivery (DZD)</s-table-header>
-              <s-table-header>Stop desk (DZD)</s-table-header>
-              <s-table-header>Carrier fee (Home / Desk)</s-table-header>
-              <s-table-header>Diff (Home)</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {filtered.map((w) => {
-                const row = form.rows[w.code] || { home: "", desk: "" };
-                const fee = source.fees[w.code];
-                const homeVal = row.home === "" ? null : Number(row.home);
-                const diff =
-                  homeVal !== null &&
-                  Number.isFinite(homeVal) &&
-                  fee &&
-                  fee.home > 0
-                    ? homeVal - fee.home
-                    : null;
+            {filtered.map((w) => {
+              const row = form.rows[w.code] || {
+                home: "",
+                desk: "",
+                deskCommunes: null,
+              };
+              const fee = source.fees[w.code];
+              const pool = w.deskPool || w.deskNames || [];
+              const chosen = Array.isArray(row.deskCommunes)
+                ? row.deskCommunes
+                : w.deskNames || [];
+              const isOpen = open.has(w.code);
+              const deskOn =
+                String(row.desk ?? "").trim() !== "" || deskWanted.has(w.code);
+              const canDesk = pool.length > 0;
 
-                return (
-                  <s-table-row key={w.code}>
-                    <s-table-cell>
-                      <s-stack direction="block" gap="none">
-                        <s-text fontWeight="semibold">
-                          {String(w.code).padStart(2, "0")} — {w.name}
-                        </s-text>
-                        <s-text color="subdued" fontSize="small">
+              const switchDesk = (on) => {
+                if (on) {
+                  const back =
+                    lastDesk.current[w.code] ||
+                    (fee && fee.desk > 0 ? String(fee.desk) : "");
+                  setWanted(w.code, true);
+                  onSetRow(w.code, { desk: back });
+                  // no stop desk chosen yet: show the communes to choose from
+                  if (chosen.length === 0) toggleOpen(w.code, true);
+                } else {
+                  lastDesk.current[w.code] = row.desk;
+                  setWanted(w.code, false);
+                  onSetRow(w.code, { desk: "" });
+                }
+              };
+
+              return (
+                <div key={w.code} data-wilaya={w.code}>
+                  <div style={rowStyle}>
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, color: "#303030" }}>
+                          <span style={{ color: "#8a8a8a", fontWeight: 400 }}>
+                            {String(w.code).padStart(2, "0")}
+                          </span>{" "}
+                          {w.name}
+                        </div>
+                        <div style={{ fontSize: 12, color: "#8a8a8a" }}>
                           {w.communes} communes
-                        </s-text>
-                      </s-stack>
-                    </s-table-cell>
-                    <s-table-cell>
-                      <input
-                        style={inputStyle(form.homeEnabled, row.home)}
-                        type="text"
-                        inputMode="numeric"
-                        aria-label={`Home delivery price, ${w.name}`}
-                        aria-invalid={
-                          form.homeEnabled && priceProblem(row.home) !== ""
-                        }
-                        placeholder="Off"
-                        disabled={!form.homeEnabled}
+                          {canDesk
+                            ? ` · ${chosen.length} stop desk${chosen.length === 1 ? "" : "s"}`
+                            : ""}
+                        </div>
+                      </div>
+                      {canDesk && (
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-label={`${isOpen ? "Hide" : "Show"} the communes of ${w.name}`}
+                          onClick={() => toggleOpen(w.code)}
+                          style={{
+                            marginInlineStart: "auto",
+                            width: 32,
+                            height: 32,
+                            flexShrink: 0,
+                            borderRadius: 8,
+                            border: "1px solid #c9cccf",
+                            background: "#fff",
+                            cursor: "pointer",
+                            fontSize: 12,
+                            color: "#303030",
+                          }}
+                        >
+                          {isOpen ? "▲" : "▼"}
+                        </button>
+                      )}
+                    </div>
+
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 12 }}
+                    >
+                      <PriceBox
                         value={row.home}
-                        onChange={(e) =>
-                          onSetRow(w.code, { home: e.target.value })
+                        enabled={form.homeEnabled}
+                        label={`Home delivery price, ${w.name}`}
+                        hint={
+                          fee && fee.home > 0 ? `${feeLabel}: ${fee.home}` : ""
                         }
+                        onChange={(v) => onSetRow(w.code, { home: v })}
                       />
-                    </s-table-cell>
-                    <s-table-cell>
-                      {(w.deskPool || []).length > 0 || w.desks > 0 ? (
+                      <ApplyAll
+                        label={`Apply the home delivery price of ${w.name} to all wilayas`}
+                        disabled={!form.homeEnabled || !usable(row.home)}
+                        onClick={() => onApplyBulk({ home: row.home })}
+                      />
+                    </div>
+
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 12 }}
+                    >
+                      {canDesk ? (
                         <>
-                          <input
-                            style={inputStyle(form.deskEnabled, row.desk)}
-                            type="text"
-                            inputMode="numeric"
-                            aria-label={`Stop desk price, ${w.name}`}
-                            aria-invalid={
-                              form.deskEnabled && priceProblem(row.desk) !== ""
-                            }
-                            placeholder="Off"
+                          <Toggle
+                            checked={deskOn}
                             disabled={!form.deskEnabled}
-                            value={row.desk}
-                            onChange={(e) =>
-                              onSetRow(w.code, { desk: e.target.value })
-                            }
+                            label={`Stop desk in ${w.name}`}
+                            onChange={switchDesk}
                           />
-                          <DeskChoices
-                            wilaya={w}
-                            chosen={
-                              Array.isArray(row.deskCommunes)
-                                ? row.deskCommunes
-                                : w.deskNames || []
+                          <PriceBox
+                            value={row.desk}
+                            enabled={form.deskEnabled && deskOn}
+                            label={`Stop desk price, ${w.name}`}
+                            hint={
+                              fee && fee.desk > 0
+                                ? `${feeLabel}: ${fee.desk}`
+                                : ""
                             }
-                            hasPrice={String(row.desk ?? "").trim() !== ""}
-                            defaultLabel={
-                              source.isDefault
-                                ? "Default list"
-                                : "All company desks"
-                            }
-                            open={openDesks.has(w.code)}
-                            disabled={!form.deskEnabled}
-                            onOpen={() => toggleDesks(w.code)}
-                            onSetDeskOn={onSetDeskOn}
-                            onSetAllDesks={onSetAllDesks}
+                            onChange={(v) => onSetRow(w.code, { desk: v })}
+                          />
+                          <ApplyAll
+                            label={`Apply the stop desk price of ${w.name} to all wilayas`}
+                            disabled={!form.deskEnabled || !usable(row.desk)}
+                            onClick={() => onApplyBulk({ desk: row.desk })}
                           />
                         </>
                       ) : (
                         <s-badge tone="neutral">No stop desk</s-badge>
                       )}
-                    </s-table-cell>
-                    <s-table-cell>
-                      <s-text color="subdued">
-                        {fee
-                          ? `${fee.home > 0 ? fee.home : "—"} / ${fee.desk > 0 ? fee.desk : "—"}`
-                          : "—"}
-                      </s-text>
-                    </s-table-cell>
-                    <s-table-cell>
-                      {diff === null ? (
-                        <s-text color="subdued">—</s-text>
-                      ) : diff > 0 ? (
-                        <s-badge tone="success">+{diff} DZD</s-badge>
-                      ) : diff < 0 ? (
-                        <s-badge tone="warning">{diff} DZD</s-badge>
-                      ) : (
-                        <s-badge tone="neutral">Exact</s-badge>
-                      )}
-                    </s-table-cell>
-                  </s-table-row>
-                );
-              })}
-            </s-table-body>
-          </s-table>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div style={{ background: "#fbfbfb" }}>
+                      <div
+                        style={{
+                          ...rowStyle,
+                          padding: "8px 16px 8px 40px",
+                          fontSize: 13,
+                          color: "#616161",
+                        }}
+                      >
+                        <span>
+                          {chosen.length} of {pool.length}{" "}
+                          {source.isDefault ? "communes" : "company desks"} are
+                          stop desks
+                        </span>
+                        <span />
+                        <span style={{ display: "flex", gap: 16 }}>
+                          <button
+                            type="button"
+                            style={linkStyle}
+                            disabled={!form.deskEnabled}
+                            onClick={() => onSetAllDesks(w.code, true)}
+                          >
+                            {source.isDefault
+                              ? "Default list"
+                              : "All company desks"}
+                          </button>
+                          <button
+                            type="button"
+                            style={linkStyle}
+                            disabled={!form.deskEnabled}
+                            onClick={() => onSetAllDesks(w.code, false)}
+                          >
+                            None
+                          </button>
+                        </span>
+                      </div>
+                      {pool.map((c) => (
+                        <div
+                          key={c}
+                          data-commune={c}
+                          style={{
+                            ...rowStyle,
+                            padding: "8px 16px 8px 40px",
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 13,
+                              color: "#303030",
+                              textTransform: "uppercase",
+                            }}
+                          >
+                            <span style={{ color: "#8a8a8a" }}>↳</span> {c}
+                          </span>
+                          <span />
+                          <span
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 10,
+                              fontSize: 13,
+                              color: "#616161",
+                            }}
+                          >
+                            <Toggle
+                              checked={chosen.includes(c)}
+                              disabled={!form.deskEnabled}
+                              label={`Stop desk in ${c}`}
+                              onChange={(on) => onSetDeskOn(w.code, c, on)}
+                            />
+                            Stop desk
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </s-stack>
     </s-section>
