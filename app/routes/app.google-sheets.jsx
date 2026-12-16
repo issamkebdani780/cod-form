@@ -454,8 +454,8 @@ function ChooseSheet({ kind, pickerUrl, pickerReady, fetcher }) {
         </s-stack>
       ) : (
         <s-banner tone="warning">
-          Choosing an existing sheet needs GOOGLE_API_KEY and GOOGLE_APP_ID on
-          the server. You can create a new spreadsheet meanwhile.
+          Choosing an existing sheet needs GOOGLE_API_KEY on the server. You
+          can create a new spreadsheet meanwhile.
         </s-banner>
       )}
     </s-stack>

@@ -511,3 +511,36 @@ describe("the popups", () => {
     assert.equal(bad.status, 403);
   });
 });
+
+describe("a picked sheet Google did not share with the app", () => {
+  it("explained as an access problem, not a deleted file", async () => {
+    connected();
+    google.meta = { error: { message: "Requested entity was not found." } };
+    google.metaStatus = 404;
+    await assert.rejects(
+      sheets.linkSheet(SHOP, "placed", "PICKED_0123456789abcdefgh"),
+      /did not give CODTrack access/,
+    );
+    assert.equal(db.googleSheets[0].placedJson, "");
+  });
+
+  it("the picker's app id is the project number taken from the client id", () => {
+    const before = { id: process.env.GOOGLE_CLIENT_ID, app: process.env.GOOGLE_APP_ID };
+    try {
+      // a wrong GOOGLE_APP_ID (the end of the project ID) is not used
+      process.env.GOOGLE_CLIENT_ID = "987654321098-abc123.apps.googleusercontent.com";
+      process.env.GOOGLE_APP_ID = "517912";
+      assert.equal(sheets.googleSetup().appId, "987654321098");
+      assert.equal(sheets.googleSetup().pickerReady, true);
+      // a client id without it: GOOGLE_APP_ID, digits only
+      process.env.GOOGLE_CLIENT_ID = "client-id.apps.googleusercontent.com";
+      process.env.GOOGLE_APP_ID = "codtrack-517912";
+      assert.equal(sheets.googleSetup().pickerReady, false);
+      process.env.GOOGLE_APP_ID = " '123456789012' ";
+      assert.equal(sheets.googleSetup().appId, "123456789012");
+    } finally {
+      process.env.GOOGLE_CLIENT_ID = before.id;
+      process.env.GOOGLE_APP_ID = before.app;
+    }
+  });
+});

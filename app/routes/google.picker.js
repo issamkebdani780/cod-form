@@ -78,7 +78,10 @@ function picked(data) {
 function open() {
   again.hidden = true;
   var P = google.picker;
-  var view = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST);
+  // Google Sheets files only (an Excel file can't be written to)
+  var view = new P.DocsView(P.ViewId.SPREADSHEETS)
+    .setMimeTypes("application/vnd.google-apps.spreadsheet")
+    .setMode(P.DocsViewMode.LIST);
   new P.PickerBuilder()
     .addView(view)
     .setOAuthToken(CONFIG.token)

@@ -9,8 +9,9 @@
 // Server settings (Google Cloud console):
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  OAuth client (web application),
 //       redirect URI: <SHOPIFY_APP_URL>/google/callback
-//   GOOGLE_API_KEY, GOOGLE_APP_ID           for "Use existing" (Google Picker):
-//       an API key and the project number
+//   GOOGLE_API_KEY                          for "Use existing" (Google Picker),
+//       an API key of the same project (the project number is read from
+//       the client id; GOOGLE_APP_ID is only needed if it can't be)
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import prisma from "../db.server";
 import { decryptSecret, encryptSecret } from "./crypto.server";
@@ -59,14 +60,19 @@ export function googleSetup() {
   const clientId = env("GOOGLE_CLIENT_ID");
   const clientSecret = env("GOOGLE_CLIENT_SECRET");
   const apiKey = env("GOOGLE_API_KEY");
-  const appId = env("GOOGLE_APP_ID");
+  // The picker's app id is the Cloud project NUMBER of the OAuth client, which
+  // starts its client id ("123456789012-abc.apps.googleusercontent.com"):
+  // taken from there, so it always matches. GOOGLE_APP_ID is only a fallback.
+  const appId = /^(\d+)-/.exec(clientId)?.[1] || env("GOOGLE_APP_ID");
   return {
     clientId,
     clientSecret,
     apiKey,
     appId,
     ready: Boolean(clientId && clientSecret && appUrl()),
-    pickerReady: Boolean(clientId && clientSecret && apiKey && appId),
+    // the app id is the Cloud project NUMBER (digits): with anything else the
+    // picker opens, but the file picked is not shared with the app
+    pickerReady: Boolean(clientId && clientSecret && apiKey && /^\d+$/.test(appId)),
   };
 }
 
@@ -237,6 +243,10 @@ async function google(shop, method, url, body) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401) tokenCache.delete(shop);
+    // Google's own words, for the server log
+    if (res.status >= 400) {
+      console.error(`Google API ${method} ${res.status}:`, json.error?.message || "");
+    }
     const message =
       res.status === 404
         ? "The spreadsheet was not found: it may have been deleted."
@@ -396,11 +406,26 @@ export async function linkSheet(shop, kind, spreadsheetId) {
   const id = String(spreadsheetId || "").trim();
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(id)) throw new SheetsError("Not a Google Sheet.");
   const row = await prisma.googleSheets.findUnique({ where: { shop } });
-  const meta = await google(
-    shop,
-    "GET",
-    `${SHEETS_URL}/${encodeURIComponent(id)}?fields=spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(sheetId,title)`,
-  );
+  let meta;
+  try {
+    meta = await google(
+      shop,
+      "GET",
+      `${SHEETS_URL}/${encodeURIComponent(id)}?fields=spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(sheetId,title)`,
+    );
+  } catch (error) {
+    // the file exists (it was just picked): Google did not share it with the app
+    if (error instanceof SheetsError && (error.status === 404 || error.status === 403)) {
+      console.error(
+        "A picked spreadsheet was not shared with the app: check that GOOGLE_API_KEY belongs to the same Cloud project as GOOGLE_CLIENT_ID.",
+      );
+      throw new SheetsError(
+        "Google did not give CODTrack access to this spreadsheet. Choose it again; if it keeps happening, create a new spreadsheet instead.",
+        error.status,
+      );
+    }
+    throw error;
+  }
   const tabTitle = LINKED_TAB_TITLES[kind];
   let tab = (meta.sheets || []).map((s) => s.properties).find((p) => p?.title === tabTitle);
   if (!tab) {
