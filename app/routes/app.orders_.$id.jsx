@@ -22,9 +22,7 @@ import { loadShippingContext } from "../models/shipping.server";
 import {
   ABANDONED_STATUS,
   DELIVERY_TYPE_LABELS,
-  MANUAL_ORDER_STATUSES,
   ORDER_STATUS_MAP,
-  STATUS_SELECT_STYLES,
   formatAlgiersDate,
   formatCarrierStatus,
   formatMoney,
@@ -38,6 +36,7 @@ import {
   getOrderOfferFlags,
 } from "../components/orders/OrderOfferBadges";
 import { PhoneIcon } from "../components/orders/MobileOrderList";
+import { StatusSelect } from "../components/orders/StatusSelect";
 import { SectionHeader } from "../components/ui";
 import { ConfirmModal } from "../components/ConfirmModal";
 import {
@@ -103,7 +102,7 @@ export const shouldRevalidate = ({ formData, actionResult, defaultShouldRevalida
   return defaultShouldRevalidate;
 };
 
-function CallButton({ phone, label }) {
+function CallButton({ phone, label, secondary = false }) {
   const href = telHrefFor(phone);
   if (!href) return null;
   return (
@@ -111,25 +110,9 @@ function CallButton({ phone, label }) {
       href={href}
       target="_top"
       aria-label={`${label} ${phone}`}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 8,
-        minHeight: 44,
-        padding: "10px 16px",
-        borderRadius: 10,
-        background: "#047857",
-        color: "#ffffff",
-        fontSize: 15,
-        fontWeight: 650,
-        textDecoration: "none",
-        WebkitTapHighlightColor: "transparent",
-      }}
+      className={`ct-call${secondary ? " ct-call--secondary" : ""}`}
     >
-      <span style={{ display: "inline-flex", width: 18, height: 18 }}>
-        <PhoneIcon />
-      </span>
+      <PhoneIcon />
       {label} {phone}
     </a>
   );
@@ -259,11 +242,6 @@ function OrderDetails({
   const carrierMeta = order.trackingNumber
     ? formatCarrierStatus(order.carrierStatus)
     : null;
-  const selectColors = STATUS_SELECT_STYLES[order.status] || {
-    background: "#ffffff",
-    borderColor: "#d1d5db",
-    color: "#111827",
-  };
   const { freeShipByOffer } = getOrderOfferFlags(order);
   // an abandoned order is not in Shopify: it can only be created or deleted
   const abandoned = order.status === ABANDONED_STATUS;
@@ -287,8 +265,8 @@ function OrderDetails({
       {/* Customer: who to call, and the order status */}
       <s-section>
         <SectionHeader
-          title="Customer"
-          subtitle="Who to call, and the order status."
+          title={order.customerName || "—"}
+          subtitle={`${abandoned ? "Left the form" : "Ordered"} ${order.createdAt}`}
           actions={
             canEdit || order.shopifyOrderNumericId ? (
               <>
@@ -308,55 +286,39 @@ function OrderDetails({
           }
         />
         <s-stack direction="block" gap="base">
-          <s-stack direction="block" gap="small-300">
-            <s-text fontWeight="semibold">{order.customerName || "—"}</s-text>
-            <s-text color="subdued">
-              {abandoned ? "Left the form" : "Ordered"} {order.createdAt}
-            </s-text>
-          </s-stack>
-
-          <CallButton phone={order.phone} label="Call" />
-          {order.phone2 && order.phone2 !== order.phone && (
-            <CallButton phone={order.phone2} label="Call 2nd number" />
-          )}
-
-          <s-stack direction="block" gap="small-300">
+          <div className="ct-split">
             <s-text color="subdued">Status</s-text>
             {order.trackingNumber || abandoned ? (
-              <s-stack direction="inline" gap="small-200">
+              <div className="ct-cluster">
                 <s-badge tone={statusMeta.tone}>{statusMeta.label}</s-badge>
                 {carrierMeta && (
                   <s-badge tone={carrierMeta.tone}>{carrierMeta.label}</s-badge>
                 )}
-              </s-stack>
+              </div>
             ) : (
-              <select
-                aria-label={`Status for ${order.orderName}`}
+              <StatusSelect
+                size="lg"
+                label={`Status for ${order.orderName}`}
                 value={order.status}
                 disabled={busy}
-                style={{
-                  width: "100%",
-                  height: 44,
-                  padding: "0 12px",
-                  borderRadius: 10,
-                  border: `1px solid ${selectColors.borderColor}`,
-                  fontSize: 15,
-                  fontWeight: 600,
-                  background: selectColors.background,
-                  color: selectColors.color,
-                }}
-                onChange={(e) =>
-                  send({ intent: "status", id: order.id, status: e.target.value })
+                onChange={(status) =>
+                  send({ intent: "status", id: order.id, status })
                 }
-              >
-                {MANUAL_ORDER_STATUSES.map((code) => (
-                  <option key={code} value={code}>
-                    {ORDER_STATUS_MAP[code]?.label || code}
-                  </option>
-                ))}
-              </select>
+              />
             )}
-          </s-stack>
+          </div>
+
+          <div className="ct-split">
+            <s-text color="subdued">To collect</s-text>
+            <s-text fontWeight="semibold">
+              {formatMoney(order.total, currencyCode)}
+            </s-text>
+          </div>
+
+          <CallButton phone={order.phone} label="Call" />
+          {order.phone2 && order.phone2 !== order.phone && (
+            <CallButton phone={order.phone2} label="Call 2nd number" secondary />
+          )}
 
           {abandoned && (
             <s-stack direction="block" gap="small-200">
@@ -508,7 +470,7 @@ function OrderDetails({
               )}
             </s-stack>
             {order.driverPhone && (
-              <CallButton phone={order.driverPhone} label="Call driver" />
+              <CallButton phone={order.driverPhone} label="Call driver" secondary />
             )}
             <div className="ct-cluster">
               <s-button variant="secondary" onClick={() => setModal("parcel")}>

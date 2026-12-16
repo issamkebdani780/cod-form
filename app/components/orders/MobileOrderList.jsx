@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import {
   ORDER_STATUS_MAP,
   formatCarrierStatus,
+  formatMoney,
   telHrefFor,
 } from "../../lib/orders";
 
@@ -16,38 +17,37 @@ const STYLES = `
   .cod-orders-desktop { display: none; }
   .cod-orders-mobile { display: block; }
 }
+/* plain rows, full width, hairlines between them */
 .cod-m-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  background: #fff;
-  border: 1px solid #e3e3e3;
-  border-radius: 12px;
-  overflow: hidden;
+  border-top: 1px solid #ebebeb;
+  border-bottom: 1px solid #ebebeb;
 }
 .cod-m-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
   border-top: 1px solid #ebebeb;
 }
 .cod-m-row:first-child { border-top: 0; }
-.cod-m-row:active { background: #f7f7f7; }
 .cod-m-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   color: inherit;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
+.cod-m-main:active { opacity: 0.6; }
 .cod-m-top {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 12px;
 }
 .cod-m-name {
   flex: 1;
@@ -59,39 +59,45 @@ const STYLES = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cod-m-num {
+.cod-m-total {
   flex-shrink: 0;
-  font-size: 12px;
-  color: #616161;
+  font-size: 14px;
+  font-weight: 650;
+  color: #303030;
+  font-variant-numeric: tabular-nums;
 }
+.cod-m-meta,
 .cod-m-product {
   font-size: 13px;
-  color: #303030;
+  line-height: 18px;
+  color: #616161;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cod-m-variant { color: #616161; }
+.cod-m-product { color: #303030; }
 .cod-m-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  margin-top: 4px;
 }
 .cod-m-call {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  color: #047857;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  width: 40px;
+  height: 40px;
+  margin-top: 2px;
+  border-radius: 10px;
+  color: #303030;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #d4d4d4, inset 0 -1px 0 rgba(0, 0, 0, 0.08);
   -webkit-tap-highlight-color: transparent;
 }
-.cod-m-call:active { background: #d1fae5; }
-.cod-m-call svg { width: 20px; height: 20px; }
+.cod-m-call:active { background: #f1f1f1; }
+.cod-m-call svg { width: 18px; height: 18px; }
 .cod-m-pager {
   display: flex;
   align-items: center;
@@ -119,7 +125,7 @@ export function PhoneIcon() {
   );
 }
 
-function MobileOrderRow({ order, listSearch }) {
+function MobileOrderRow({ order, listSearch, currencyCode }) {
   const statusMeta = ORDER_STATUS_MAP[order.status] || {
     label: order.status,
     tone: "neutral",
@@ -138,13 +144,20 @@ function MobileOrderRow({ order, listSearch }) {
       >
         <span className="cod-m-top">
           <span className="cod-m-name">{order.customerName || "—"}</span>
-          <span className="cod-m-num">{order.orderName}</span>
+          {order.total != null && (
+            <span className="cod-m-total">
+              {formatMoney(order.total, currencyCode)}
+            </span>
+          )}
+        </span>
+        <span className="cod-m-meta">
+          {[order.orderName, order.createdAt, order.wilayaName]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         <span className="cod-m-product">
           {order.productTitle} ×{order.quantity}
-          {order.variantTitle && (
-            <span className="cod-m-variant"> · {order.variantTitle}</span>
-          )}
+          {order.variantTitle ? ` · ${order.variantTitle}` : ""}
         </span>
         <span className="cod-m-badges">
           <s-badge tone={statusMeta.tone}>{statusMeta.label}</s-badge>
@@ -168,7 +181,7 @@ function MobileOrderRow({ order, listSearch }) {
 }
 
 /** The Orders list on phones: one compact row per order. */
-export function MobileOrderList({ orders, page, totalPages, onPage }) {
+export function MobileOrderList({ orders, page, totalPages, onPage, currencyCode }) {
   // the order page's back link returns to this same filtered page
   const { search } = useLocation();
   return (
@@ -176,7 +189,12 @@ export function MobileOrderList({ orders, page, totalPages, onPage }) {
       <style>{STYLES}</style>
       <ul className="cod-m-list">
         {orders.map((order) => (
-          <MobileOrderRow key={order.id} order={order} listSearch={search} />
+          <MobileOrderRow
+            key={order.id}
+            order={order}
+            listSearch={search}
+            currencyCode={currencyCode}
+          />
         ))}
       </ul>
       {totalPages > 1 && (

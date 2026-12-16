@@ -239,6 +239,107 @@ body {
 .ct-choices { display: flex; gap: 8px 20px; flex-wrap: wrap; }
 .ct-choices > label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 
+/* ------------------------------------------------- order status picker */
+/* components/orders/StatusSelect.jsx: a pill in the status colour, the real
+   <select> invisible on top of it */
+.ct-status {
+  --st-bg: #f1f1f1;
+  --st-bg-hover: #e8e8e8;
+  --st-fg: #303030;
+  --st-dot: #8a8a8a;
+  --st-ring: rgba(0, 0, 0, 0.08);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 28px 0 10px;
+  border-radius: 8px;
+  background: var(--st-bg);
+  color: var(--st-fg);
+  box-shadow: inset 0 0 0 1px var(--st-ring);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+.ct-status:hover { background: var(--st-bg-hover); }
+.ct-status:focus-within { box-shadow: inset 0 0 0 1px var(--st-ring), var(--ct-focus); }
+.ct-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--st-dot);
+  flex-shrink: 0;
+}
+.ct-status__chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.ct-status select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px; /* no zoom on iPhone when it opens */
+}
+.ct-status.is-disabled { opacity: 0.55; cursor: default; }
+.ct-status.is-disabled select { cursor: default; }
+.ct-status--lg {
+  height: 40px;
+  padding: 0 38px 0 14px;
+  gap: 8px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.ct-status--lg .ct-status__dot { width: 8px; height: 8px; }
+.ct-status--lg .ct-status__chevron { right: 12px; width: 16px; height: 16px; }
+.ct-status--info { --st-bg: #eaf4ff; --st-bg-hover: #dcecff; --st-fg: #00527c; --st-dot: #0094d5; --st-ring: rgba(0, 82, 124, 0.14); }
+.ct-status--success { --st-bg: #e6f6ec; --st-bg-hover: #d6f0e0; --st-fg: #0c5132; --st-dot: #29845a; --st-ring: rgba(12, 81, 50, 0.14); }
+.ct-status--warning { --st-bg: #fff4d6; --st-bg-hover: #ffecbd; --st-fg: #5e4200; --st-dot: #d4a000; --st-ring: rgba(94, 66, 0, 0.14); }
+.ct-status--critical { --st-bg: #fdecec; --st-bg-hover: #fbdede; --st-fg: #8e0b21; --st-dot: #e22c38; --st-ring: rgba(142, 11, 33, 0.14); }
+
+/* ------------------------------------------------------- call buttons */
+.ct-call {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--ct-ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  -webkit-tap-highlight-color: transparent;
+}
+.ct-call:hover { background: #1a1a1a; }
+.ct-call:focus-visible { outline: none; box-shadow: var(--ct-focus); }
+.ct-call svg { width: 16px; height: 16px; flex-shrink: 0; }
+.ct-call--secondary {
+  background: var(--ct-surface);
+  color: var(--ct-ink);
+  box-shadow: inset 0 0 0 1px var(--ct-border-strong), inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+}
+.ct-call--secondary:hover { background: var(--ct-hover); }
+
+/* the Orders filters: only the search on a phone, the rest behind "Filters" */
+.cod-filters-toggle { display: none; }
+
 /* --------------------------------------------------------------- metrics */
 .ct-stats {
   display: grid;
@@ -357,4 +458,6 @@ body {
   }
   .ct-hide-phone { display: none !important; }
   .ct-show-phone { display: block; }
+  .cod-filters:not(.is-open) s-grid > :not(:first-child) { display: none; }
+  .cod-filters-toggle { display: inline-flex; }
 }

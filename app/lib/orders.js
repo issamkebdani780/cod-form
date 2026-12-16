@@ -266,14 +266,6 @@ export function formatPromoBenefit(offerMeta, currencyCode) {
   return "";
 }
 
-// colours of the status picker, per order status
-export const STATUS_SELECT_STYLES = {
-  new: { background: "#eff6ff", borderColor: "#bfdbfe", color: "#1d4ed8" },
-  confirmed: { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#047857" },
-  no_answer: { background: "#fffbeb", borderColor: "#fde68a", color: "#b45309" },
-  cancelled: { background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c" },
-};
-
 /**
  * The fields of a CodOrder row that the admin UI shows, ready to send to the
  * browser. `wilayaNames` maps a wilaya code to its name (for old orders).

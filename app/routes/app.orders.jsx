@@ -41,11 +41,9 @@ import {
   CARRIER_STATUS_GROUPS,
   DELIVERY_TYPE_LABELS,
   ABANDONED_STATUS,
-  MANUAL_ORDER_STATUSES,
   ORDER_STATUSES,
   ORDER_STATUS_MAP,
   canConfirmCarrierReturn,
-  STATUS_SELECT_STYLES,
   formatCarrierStatus,
   formatMoney,
   telHrefFor,
@@ -54,6 +52,7 @@ import {
 import { CarrierDetailsModal } from "../components/orders/CarrierDetailsModal";
 import { EditOrderModal } from "../components/orders/EditOrderModal";
 import { MobileOrderList } from "../components/orders/MobileOrderList";
+import { StatusSelect } from "../components/orders/StatusSelect";
 import { Segmented } from "../components/ui";
 import {
   OrderOfferBadges,
@@ -542,6 +541,9 @@ export default function OrdersPage() {
     orders.find((o) => o.id === carrierModalId) || null;
   const editModalOrder = orders.find((o) => o.id === editModalId) || null;
   const allCount = Number(statusCounts.all || 0);
+  // phones: the filters other than the search open on demand
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilters = [filters.wilaya, filters.delivery, filters.carrier].filter(Boolean).length;
 
   return (
     <s-page heading="COD Orders" inlineSize="large">
@@ -614,7 +616,8 @@ export default function OrdersPage() {
           </s-box>
         )}
 
-        {/* Search & filters */}
+        {/* Search & filters (on a phone: the search, the rest behind "Filters") */}
+        <div className={`cod-filters${filtersOpen ? " is-open" : ""}`}>
         <s-grid
           gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 180px), 1fr))"
           gap="small"
@@ -625,14 +628,26 @@ export default function OrdersPage() {
               e.preventDefault();
               setFilter({ q: searchInput.trim() });
             }}
+            style={{ display: "flex", gap: 8, alignItems: "flex-end" }}
           >
-            <PSearchField
-              label="Search orders"
-              labelAccessibilityVisibility="exclusive"
-              placeholder="Search order #, customer, phone, tracking..."
-              value={searchInput}
-              onChange={(val) => setSearchInput(val)}
-            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <PSearchField
+                label="Search orders"
+                labelAccessibilityVisibility="exclusive"
+                placeholder="Search order #, customer, phone, tracking..."
+                value={searchInput}
+                onChange={(val) => setSearchInput(val)}
+              />
+            </div>
+            <span className="cod-filters-toggle">
+              <s-button
+                variant={filtersOpen ? "primary" : "secondary"}
+                accessibilityLabel={filtersOpen ? "Hide filters" : "Show filters"}
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                Filters{activeFilters ? ` (${activeFilters})` : ""}
+              </s-button>
+            </span>
           </form>
 
           <PSelect
@@ -695,6 +710,7 @@ export default function OrdersPage() {
             )}
           </s-stack>
         </s-grid>
+        </div>
 
         {/* Contextual bulk selection bar */}
         {/* s-box has no margin props: the wrapper gives the spacing */}
@@ -846,11 +862,6 @@ export default function OrdersPage() {
                   const telHref = telHrefFor(order.phone);
                   const { freeShipByOffer } = getOrderOfferFlags(order);
                   const abandoned = order.status === ABANDONED_STATUS;
-                  const selectColors = STATUS_SELECT_STYLES[order.status] || {
-                    background: "#ffffff",
-                    borderColor: "#d1d5db",
-                    color: "#111827",
-                  };
 
                   return (
                     <s-table-row key={order.id}>
@@ -901,7 +912,7 @@ export default function OrdersPage() {
                               title={`Call ${order.phone}`}
                               style={{
                                 fontSize: 12,
-                                color: "#2563eb",
+                                color: "#005bd3",
                                 fontWeight: 500,
                                 textDecoration: "none",
                                 whiteSpace: "nowrap",
@@ -978,10 +989,10 @@ export default function OrdersPage() {
                           <s-text fontWeight="semibold">
                             {formatMoney(order.total, currencyCode)}
                           </s-text>
-                          <span style={{ fontSize: 12, color: "#6b7280" }}>
+                          <span style={{ fontSize: 12, color: "#616161" }}>
                             {order.shipping === 0 ? (
                               <span
-                                style={{ color: "#059669", fontWeight: 600 }}
+                                style={{ color: "#0c5132", fontWeight: 600 }}
                               >
                                 Free shipping
                                 {freeShipByOffer ? " (Offer)" : ""}
@@ -994,7 +1005,7 @@ export default function OrdersPage() {
                             <span
                               style={{
                                 fontSize: 11,
-                                color: "#059669",
+                                color: "#0c5132",
                                 fontWeight: 600,
                               }}
                             >
@@ -1010,38 +1021,16 @@ export default function OrdersPage() {
                             {statusMeta.label}
                           </s-badge>
                         ) : (
-                          <select
-                            aria-label={`Status for ${order.orderName}`}
+                          <StatusSelect
+                            label={`Status for ${order.orderName}`}
                             value={order.status}
-                            style={{
-                              minWidth: 108,
-                              height: 30,
-                              padding: "0 8px",
-                              borderRadius: 8,
-                              border: `1px solid ${selectColors.borderColor}`,
-                              fontSize: 12,
-                              fontWeight: 600,
-                              background: selectColors.background,
-                              color: selectColors.color,
-                              cursor: "pointer",
-                            }}
-                            onChange={(e) =>
+                            onChange={(status) =>
                               rowFetcher.submit(
-                                {
-                                  intent: "status",
-                                  id: order.id,
-                                  status: e.target.value,
-                                },
+                                { intent: "status", id: order.id, status },
                                 { method: "POST" },
                               )
                             }
-                          >
-                            {MANUAL_ORDER_STATUSES.map((code) => (
-                              <option key={code} value={code}>
-                                {ORDER_STATUS_MAP[code]?.label || code}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         )}
                       </s-table-cell>
 
@@ -1201,6 +1190,7 @@ export default function OrdersPage() {
               page={page}
               totalPages={totalPages}
               onPage={(p) => setFilter({ page: p })}
+              currencyCode={currencyCode}
             />
             </>
           )}

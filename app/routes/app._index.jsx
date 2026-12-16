@@ -437,7 +437,7 @@ export default function DashboardPage() {
                 </s-table-body>
               </s-table>
             </div>
-            <MobileOrderList orders={recentOrders} page={1} totalPages={1} onPage={() => {}} />
+            <MobileOrderList orders={recentOrders} page={1} totalPages={1} onPage={() => {}} currencyCode={currencyCode} />
           </>
         )}
       </s-section>
