@@ -1,6 +1,7 @@
 // What a Google Sheet column can hold, and how an order fills it. Shared by the
 // Google Sheets page (the column editor) and the export (googleSheets.server).
 // Keep this file free of server-only imports.
+import { ORDER_STATUS_MAP, formatCarrierStatus } from "./orders";
 
 /** The two sheets a merchant can link. */
 export const SHEET_KINDS = ["placed", "abandoned"];
@@ -10,7 +11,8 @@ export const SHEET_KIND_LABELS = {
   abandoned: "Abandoned orders",
 };
 
-export const MAX_SHEET_COLUMNS = 30;
+// A new spreadsheet has 26 columns (A to Z)
+export const MAX_SHEET_COLUMNS = 26;
 
 export const SHEET_FIELD_GROUPS = [
   { id: "order", label: "Order" },
@@ -26,6 +28,7 @@ export const SHEET_FIELDS = [
   { key: "empty", label: "Empty column", group: "order", hint: "Left blank, for your own notes" },
   { key: "date", label: "Date & time", group: "order" },
   { key: "order_number", label: "Order number", group: "order" },
+  { key: "status", label: "Status", group: "order", hint: "Updated when it changes" },
   { key: "shopify_id", label: "Shopify order ID", group: "order" },
   { key: "source_url", label: "Page URL", group: "order" },
   { key: "full_name", label: "Full name", group: "customer" },
@@ -39,6 +42,9 @@ export const SHEET_FIELDS = [
   { key: "commune", label: "Commune", group: "delivery" },
   { key: "address", label: "Address", group: "delivery" },
   { key: "delivery_type", label: "Delivery method", group: "delivery" },
+  { key: "tracking", label: "Tracking number", group: "delivery" },
+  { key: "carrier_status", label: "Delivery status", group: "delivery", hint: "From the delivery company" },
+  { key: "carrier", label: "Delivery company", group: "delivery" },
   { key: "product", label: "Product", group: "product" },
   { key: "variant", label: "Variant", group: "product" },
   { key: "product_variant", label: "Product + variant", group: "product" },
@@ -66,6 +72,7 @@ export const DEFAULT_SHEET_COLUMNS = {
   placed: [
     "date",
     "order_number",
+    "status",
     "full_name",
     "phone",
     "wilaya",
@@ -183,6 +190,10 @@ export function sheetRowFor(columns, order) {
     empty: "",
     date: sheetDate(order.createdAt),
     order_number: order.orderName || "",
+    status: ORDER_STATUS_MAP[order.status]?.label || String(order.status || ""),
+    tracking: order.trackingNumber || "",
+    carrier_status: formatCarrierStatus(order.carrierStatus)?.label || "",
+    carrier: order.carrier || "",
     shopify_id: String(order.shopifyOrderId || "").replace(/\D/g, ""),
     source_url: attr.sourceUrl || "",
     full_name: name,

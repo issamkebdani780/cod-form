@@ -1,4 +1,5 @@
 import prisma from "../db.server";
+import { queueSheetRefresh } from "./googleSheets.server";
 import { createCarrierClient } from "../carriers/index.server";
 import { carrierProductLabel } from "../carriers/ecotrack.server";
 import {
@@ -262,6 +263,7 @@ export async function uploadOrderToCarrier({ shop, orderId }) {
       sentToCarrierAt: new Date(),
     },
   });
+  queueSheetRefresh(shop, order.id);
 
   return { ok: true, tracking: created.tracking };
 }
@@ -332,6 +334,7 @@ export async function uploadConfirmedOrdersBulk({ shop, orderIds = null }) {
         sentToCarrierAt: new Date(),
       },
     });
+    queueSheetRefresh(shop, order.id);
     sent += 1;
   }
 
@@ -471,6 +474,7 @@ export async function syncCarrierOrderStatuses({
         lastSyncedAt: new Date(),
       },
     });
+    queueSheetRefresh(shop, order.id);
     if (changed) {
       updated += 1;
       await syncStatusEventToShopify(admin, {
@@ -735,6 +739,7 @@ export async function validCarrierOrder({
     where: { id: ctx.order.id },
     data: { carrierValidated: true, carrierStatus: "expedie" },
   });
+  queueSheetRefresh(shop, ctx.order.id);
 
   const shopifySync = await syncTrackingToShopify(admin, {
     shopifyOrderId: ctx.order.shopifyOrderId,
@@ -784,7 +789,8 @@ function sentWithConnectedCompany(order, carrier) {
 }
 
 async function freeOrder(orderId) {
-  await prisma.codOrder.update({ where: { id: orderId }, data: FREED_ORDER });
+  const row = await prisma.codOrder.update({ where: { id: orderId }, data: FREED_ORDER });
+  if (row?.shop) queueSheetRefresh(row.shop, orderId);
 }
 
 export const PARCEL_GONE_MESSAGE =
@@ -829,6 +835,7 @@ export async function askCarrierReturn({ shop, orderId }) {
     where: { id: ctx.order.id },
     data: { carrierStatus: "retour_demande" },
   });
+  queueSheetRefresh(shop, ctx.order.id);
   return { ok: true, message: res.message };
 }
 
@@ -843,6 +850,7 @@ export async function validCarrierReturn({ shop, orderId }) {
     where: { id: ctx.order.id },
     data: { carrierStatus: "retour_recu" },
   });
+  queueSheetRefresh(shop, ctx.order.id);
   return { ok: true, message: res.message };
 }
 
@@ -922,6 +930,7 @@ export async function getCarrierOrderDetails({ shop, orderId }) {
         lastSyncedAt: new Date(),
       },
     });
+    queueSheetRefresh(shop, ctx.order.id);
   }
 
   return {
@@ -1101,6 +1110,7 @@ export async function validCarrierOrdersBulk({
       where: { id: order.id },
       data: { carrierValidated: true, carrierStatus: "expedie" },
     });
+    queueSheetRefresh(shop, order.id);
     await syncTrackingToShopify(admin, {
       shopifyOrderId: order.shopifyOrderId,
       carrierName: conn.carrier.name,

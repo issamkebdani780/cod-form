@@ -439,6 +439,29 @@ export async function saveColumns(shop, kind, columns) {
 }
 
 /* --------------------------------------------------------------- export */
+// New orders go at the top (row 2, under the column names). Each order's row
+// carries a hidden marker (developer metadata) that moves with it when rows
+// are added above or deleted, so the row can be found again to update it.
+const ROW_KEY = "codtrack_order";
+const REFRESH_DELAY_MS = 2000;
+const BATCH_SIZE = 100;
+
+const rowFilter = (orderId) => ({
+  developerMetadataLookup: {
+    metadataKey: ROW_KEY,
+    metadataValue: String(orderId),
+    locationType: "ROW",
+  },
+});
+const batchUrl = (id) => `${SHEETS_URL}/${encodeURIComponent(id)}:batchUpdate`;
+// "<spreadsheet id>|row": the order has a marked row in that spreadsheet
+const MARKED = "row";
+const markedIn = (order, target) => order.sheetRange === `${target.spreadsheetId}|${MARKED}`;
+// an empty column is the merchant's: never written over (null = left as is)
+const cellsForUpdate = (columns, values) =>
+  values.map((v, i) => (columns[i] === "empty" ? null : v));
+const kindOf = (order) => (order.status === "abandoned" ? "abandoned" : "placed");
+
 async function recordError(shop, message) {
   await prisma.googleSheets
     .updateMany({
@@ -448,82 +471,210 @@ async function recordError(shop, message) {
     .catch(() => {});
 }
 
-// "'Orders'!A12:K12" -> 12
-const rowOfRange = (range) => {
-  const m = /![A-Z]+(\d+)/.exec(String(range || ""));
-  return m ? Number(m[1]) : 0;
-};
+async function recordSuccess(shop) {
+  await prisma.googleSheets.updateMany({
+    where: { shop },
+    data: { lastSyncAt: new Date(), lastError: "", lastErrorAt: null },
+  });
+}
+
+async function linkedTarget(shop, kind) {
+  const row = await prisma.googleSheets.findUnique({ where: { shop } });
+  if (!row?.refreshToken) return null;
+  return parseTarget(row[targetField(kind)], kind);
+}
+
+async function insertTopRow(shop, target, orderId, values) {
+  const sheetId = target.sheetId;
+  const rows = { startIndex: 1, endIndex: 2 };
+  await google(shop, "POST", batchUrl(target.spreadsheetId), {
+    requests: [
+      {
+        insertDimension: {
+          range: { sheetId, dimension: "ROWS", ...rows },
+          // like the rows below it, not like the bold column names
+          inheritFromBefore: false,
+        },
+      },
+      {
+        updateCells: {
+          start: { sheetId, rowIndex: 1, columnIndex: 0 },
+          rows: [
+            {
+              values: values.map((v) =>
+                typeof v === "number"
+                  ? { userEnteredValue: { numberValue: v } }
+                  : { userEnteredValue: { stringValue: String(v ?? "") } },
+              ),
+            },
+          ],
+          fields: "userEnteredValue",
+        },
+      },
+      {
+        createDeveloperMetadata: {
+          developerMetadata: {
+            metadataKey: ROW_KEY,
+            metadataValue: String(orderId),
+            location: { dimensionRange: { sheetId, dimension: "ROWS", ...rows } },
+            visibility: "PROJECT",
+          },
+        },
+      },
+    ],
+  });
+}
+
+/** Rewrites the marked rows of these orders; returns how many were found. */
+async function updateMarkedRows(shop, target, orders) {
+  let updated = 0;
+  for (let i = 0; i < orders.length; i += BATCH_SIZE) {
+    const res = await google(
+      shop,
+      "POST",
+      `${SHEETS_URL}/${encodeURIComponent(target.spreadsheetId)}/values:batchUpdateByDataFilter`,
+      {
+        valueInputOption: "RAW",
+        data: orders.slice(i, i + BATCH_SIZE).map((order) => ({
+          dataFilter: rowFilter(order.id),
+          majorDimension: "ROWS",
+          values: [cellsForUpdate(target.columns, sheetRowFor(target.columns, order))],
+        })),
+      },
+    );
+    updated += Number(res.totalUpdatedRows) || 0;
+  }
+  return updated;
+}
 
 /**
- * Writes one order to its sheet. A placed order is added once at the bottom;
- * an abandoned order keeps its row, which is rewritten as the customer goes on.
- * Returns what happened ("off" when no sheet is linked).
+ * Writes one order to its sheet: a new row at the top the first time, then
+ * the same row is rewritten (an abandoned order while the customer types).
+ * A row the merchant deleted is not added back.
  */
 export async function syncOrderToSheet(shop, orderId, kind) {
-  const row = await prisma.googleSheets.findUnique({ where: { shop } });
-  if (!row?.refreshToken) return "off";
-  const target = parseTarget(row[targetField(kind)], kind);
+  const target = await linkedTarget(shop, kind);
   if (!target) return "off";
   const order = await prisma.codOrder.findFirst({ where: { id: orderId, shop } });
   if (!order) return "gone";
 
-  const values = [sheetRowFor(target.columns, order)];
-  const [savedSheet, savedRow] = String(order.sheetRange || "").split("|");
-  const rowNumber = savedSheet === target.spreadsheetId ? Number(savedRow) || 0 : 0;
-
-  if (rowNumber > 1) {
-    if (kind === "placed") return "done";
-    await google(
-      shop,
-      "PUT",
-      valuesUrl(target.spreadsheetId, `${quoteTab(target.tab)}!A${rowNumber}`, "?valueInputOption=RAW"),
-      { values },
-    );
+  let result;
+  if (markedIn(order, target)) {
+    result = (await updateMarkedRows(shop, target, [order])) > 0 ? "updated" : "deleted";
   } else {
-    const res = await google(
-      shop,
-      "POST",
-      valuesUrl(
-        target.spreadsheetId,
-        `${quoteTab(target.tab)}!A1`,
-        ":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
-      ),
-      { values },
-    );
-    const added = rowOfRange(res.updates?.updatedRange);
-    if (added > 0) {
-      await prisma.codOrder.updateMany({
-        where: { id: order.id },
-        data: { sheetRange: `${target.spreadsheetId}|${added}` },
-      });
-    }
+    await insertTopRow(shop, target, order.id, sheetRowFor(target.columns, order));
+    await prisma.codOrder.updateMany({
+      where: { id: order.id },
+      data: { sheetRange: `${target.spreadsheetId}|${MARKED}` },
+    });
+    result = "added";
   }
-  await prisma.googleSheets.update({
-    where: { shop },
-    data: { lastSyncAt: new Date(), lastError: "", lastErrorAt: null },
-  });
-  return rowNumber > 1 ? "updated" : "added";
+  await recordSuccess(shop);
+  return result;
 }
 
-// One write at a time per order: an abandoned order saved twice quickly gets
-// one row, not two.
+/**
+ * Brings the rows of these orders up to date (status, delivery, edits).
+ * Only orders already in the linked sheet: none is added.
+ */
+export async function refreshSheetRows(shop, orderIds) {
+  const ids = [...new Set((orderIds || []).map(String))];
+  if (ids.length === 0) return 0;
+  const row = await prisma.googleSheets.findUnique({ where: { shop } });
+  if (!row?.refreshToken) return 0;
+  const orders = await prisma.codOrder.findMany({ where: { shop, id: { in: ids } } });
+  let updated = 0;
+  for (const kind of SHEET_KINDS) {
+    const target = parseTarget(row[targetField(kind)], kind);
+    if (!target) continue;
+    const mine = orders.filter((o) => kindOf(o) === kind && markedIn(o, target));
+    if (mine.length > 0) updated += await updateMarkedRows(shop, target, mine);
+  }
+  if (updated > 0) await recordSuccess(shop);
+  return updated;
+}
+
+/** Deletes the rows of these orders from the sheet (abandoned orders that were ordered). */
+export async function removeSheetRows(shop, orderIds, kind) {
+  const ids = [...new Set((orderIds || []).map(String))];
+  const target = ids.length > 0 ? await linkedTarget(shop, kind) : null;
+  if (!target) return 0;
+  const found = await google(
+    shop,
+    "POST",
+    `${SHEETS_URL}/${encodeURIComponent(target.spreadsheetId)}/developerMetadata:search`,
+    { dataFilters: ids.map(rowFilter) },
+  );
+  const ranges = (found.matchedDeveloperMetadata || [])
+    .map((m) => m.developerMetadata?.location?.dimensionRange)
+    .filter((r) => r && Number.isInteger(r.startIndex))
+    // from the bottom up, so the rows still to delete do not move
+    .sort((a, b) => b.startIndex - a.startIndex);
+  if (ranges.length === 0) return 0;
+  await google(shop, "POST", batchUrl(target.spreadsheetId), {
+    requests: ranges.map((r) => ({
+      deleteDimension: {
+        range: { sheetId: r.sheetId, dimension: "ROWS", startIndex: r.startIndex, endIndex: r.endIndex },
+      },
+    })),
+  });
+  return ranges.length;
+}
+
+// One Google job at a time per shop, in order: a row is added before it is
+// updated, and two quick saves of an abandoned order make one row.
 const queues = new Map();
 
-/** Writes the order to its sheet in the background (never throws). */
-export function queueSheetSync(shop, orderId, kind) {
-  const key = `${shop}:${orderId}`;
-  const next = (queues.get(key) || Promise.resolve())
-    .then(() => syncOrderToSheet(shop, orderId, kind))
+function runQueued(shop, job) {
+  const next = (queues.get(shop) || Promise.resolve())
+    .then(job)
     .catch(async (error) => {
       console.error("Google Sheets export failed:", error?.message || error);
       await recordError(shop, error?.message || "Google Sheets export failed.");
       return "error";
     });
-  queues.set(key, next);
+  queues.set(shop, next);
   next.finally(() => {
-    if (queues.get(key) === next) queues.delete(key);
+    if (queues.get(shop) === next) queues.delete(shop);
   });
   return next;
+}
+
+/** Writes the order to its sheet in the background (never throws). */
+export function queueSheetSync(shop, orderId, kind) {
+  return runQueued(shop, () => syncOrderToSheet(shop, orderId, kind));
+}
+
+/** Removes the rows of these orders in the background (never throws). */
+export function queueSheetRemove(shop, orderIds, kind) {
+  if (!orderIds?.length) return Promise.resolve(0);
+  return runQueued(shop, () => removeSheetRows(shop, orderIds, kind));
+}
+
+// Changes are gathered for a moment and sent together: a delivery sync that
+// changes 30 parcels updates their rows in one request.
+const pendingRefresh = new Map(); // shop -> { ids, timer }
+
+/** The order(s) changed: their rows are updated a moment later (never throws). */
+export function queueSheetRefresh(shop, orderIds) {
+  const list = (Array.isArray(orderIds) ? orderIds : [orderIds]).filter(Boolean).map(String);
+  if (!shop || list.length === 0) return;
+  const pending = pendingRefresh.get(shop) || { ids: new Set(), timer: null };
+  list.forEach((id) => pending.ids.add(id));
+  clearTimeout(pending.timer);
+  pending.timer = setTimeout(() => flushSheetRefresh(shop), REFRESH_DELAY_MS);
+  pending.timer.unref?.();
+  pendingRefresh.set(shop, pending);
+}
+
+/** Sends the waiting updates of this shop now (also used by the tests). */
+export function flushSheetRefresh(shop) {
+  const pending = pendingRefresh.get(shop);
+  if (!pending) return queues.get(shop) || Promise.resolve(0);
+  pendingRefresh.delete(shop);
+  clearTimeout(pending.timer);
+  const ids = [...pending.ids];
+  return runQueued(shop, () => refreshSheetRows(shop, ids));
 }
 
 /* ------------------------------------------------------------ popup page */

@@ -14,8 +14,24 @@ process.env.GOOGLE_APP_ID = "123456789";
 /* ------------------------------------------------------------ fake Prisma */
 const SHOP = "test.myshopify.com";
 let db;
-const matches = (row, where = {}) => Object.entries(where).every(([k, v]) => row[k] === v);
+const holds = (value, cond) => {
+  if (cond && typeof cond === "object") {
+    if ("not" in cond) return value !== cond.not;
+    if ("in" in cond) return cond.in.includes(value);
+  }
+  return value === cond;
+};
+const matches = (row, where = {}) =>
+  Object.entries(where).every(([k, v]) =>
+    k === "OR" ? v.some((w) => matches(row, w)) : holds(row[k], v),
+  );
 const table = (name) => ({
+  findMany: async ({ where }) => (db[name] || []).filter((r) => matches(r, where)),
+  deleteMany: async ({ where }) => {
+    const before = (db[name] || []).length;
+    db[name] = (db[name] || []).filter((r) => !matches(r, where));
+    return { count: before - db[name].length };
+  },
   findUnique: async ({ where }) => (db[name] || []).find((r) => matches(r, where)) || null,
   findFirst: async ({ where }) => (db[name] || []).find((r) => matches(r, where)) || null,
   upsert: async ({ where, create, update }) => {
@@ -65,12 +81,36 @@ globalThis.fetch = async (url, opts = {}) => {
       sheets: [{ properties: { sheetId: 0, title: body.sheets[0].properties.title } }],
     });
   }
-  if (u.includes(":append")) {
-    google.rows += 1;
-    return answer(200, { updates: { updatedRange: `'Orders'!A${google.rows}:K${google.rows}` } });
+  // the sheet's rows under the column names: [{ id, values }], newest first
+  if (u.endsWith(":batchUpdate") && body.requests.some((r) => r.createDeveloperMetadata)) {
+    const cells = body.requests.find((r) => r.updateCells).updateCells.rows[0].values;
+    const id = body.requests.find((r) => r.createDeveloperMetadata).createDeveloperMetadata.developerMetadata.metadataValue;
+    google.sheet.unshift({ id, values: cells.map((c) => c.userEnteredValue.numberValue ?? c.userEnteredValue.stringValue) });
+    return answer(200, {});
+  }
+  if (u.endsWith(":batchUpdate") && body.requests[0].deleteDimension) {
+    for (const r of body.requests) google.sheet.splice(r.deleteDimension.range.startIndex - 1, 1);
+    return answer(200, {});
+  }
+  if (u.includes("values:batchUpdateByDataFilter")) {
+    let totalUpdatedRows = 0;
+    for (const d of body.data) {
+      const row = google.sheet.find((r) => r.id === d.dataFilter.developerMetadataLookup.metadataValue);
+      if (!row) continue;
+      d.values[0].forEach((v, i) => { if (v !== null) row.values[i] = v; });
+      totalUpdatedRows += 1;
+    }
+    return answer(200, { totalUpdatedRows });
+  }
+  if (u.includes("developerMetadata:search")) {
+    const matched = body.dataFilters
+      .map((f) => google.sheet.findIndex((r) => r.id === f.developerMetadataLookup.metadataValue))
+      .filter((i) => i >= 0)
+      .map((i) => ({ developerMetadata: { location: { dimensionRange: { sheetId: 0, dimension: "ROWS", startIndex: i + 1, endIndex: i + 2 } } } }));
+    return answer(200, { matchedDeveloperMetadata: matched });
   }
   if (u.includes("?fields=")) return answer(google.metaStatus || 200, google.meta);
-  if (u.includes(":batchUpdate") && body.requests[0].addSheet) {
+  if (u.endsWith(":batchUpdate") && body.requests[0].addSheet) {
     return answer(200, { replies: [{ addSheet: { properties: { sheetId: 77, title: body.requests[0].addSheet.properties.title } } }] });
   }
   return answer(200, {});
@@ -124,7 +164,7 @@ beforeEach(() => {
   calls = [];
   google = {
     email: "merchant@example.com",
-    rows: 1,
+    sheet: [],
     meta: null,
     refresh: () => answer(200, { access_token: "access-1", expires_in: 3600 }),
     exchange: () =>
@@ -272,27 +312,104 @@ describe("choosing the spreadsheet", () => {
 });
 
 describe("orders written to the sheet", () => {
-  it("a placed order is added once, at the bottom", async () => {
+  const ids = () => google.sheet.map((r) => r.id);
+  const values = (id) => google.sheet.find((r) => r.id === id)?.values;
+
+  it("a new order goes at the top, under the column names, with its marker", async () => {
     connected({ placedJson: linked("placed", ["order_number", "phone", "total"]) });
-    db.codOrder = [order()];
+    db.codOrder = [order(), order({ id: "o2", orderName: "#2002" })];
     assert.equal(await sheets.syncOrderToSheet(SHOP, "o1", "placed"), "added");
-    const append = sheetCalls().find((c) => c.url.includes(":append"));
-    assert.match(append.url, /'Orders'!A1:append\?valueInputOption=RAW&insertDataOption=INSERT_ROWS/);
-    assert.deepEqual(append.body.values, [["#2001", "0550123456", 7420]]);
-    assert.equal(db.codOrder[0].sheetRange, "SHEET_A_0123456789abcdef|2");
-    assert.equal(await sheets.syncOrderToSheet(SHOP, "o1", "placed"), "done");
-    assert.equal(sheetCalls().filter((c) => c.url.includes(":append")).length, 1);
+    assert.equal(await sheets.syncOrderToSheet(SHOP, "o2", "placed"), "added");
+    assert.deepEqual(ids(), ["o2", "o1"], "newest first");
+    assert.deepEqual(values("o1"), ["#2001", "0550123456", 7420]);
+    const insert = sheetCalls().find((c) => c.body?.requests?.[0]?.insertDimension);
+    assert.deepEqual(insert.body.requests[0].insertDimension.range, { sheetId: 0, dimension: "ROWS", startIndex: 1, endIndex: 2 });
+    assert.equal(insert.body.requests[0].insertDimension.inheritFromBefore, false);
+    assert.equal(insert.body.requests[2].createDeveloperMetadata.developerMetadata.visibility, "PROJECT");
+    assert.equal(db.codOrder[0].sheetRange, "SHEET_A_0123456789abcdef|row");
   });
 
-  it("an abandoned order keeps its row: later changes rewrite it", async () => {
-    connected({ abandonedJson: linked("abandoned", ["full_name", "phone"]) });
-    db.codOrder = [order({ status: "abandoned", orderName: "" })];
+  it("an abandoned order keeps its row even when new rows were added above it", async () => {
+    connected({ abandonedJson: linked("abandoned", ["full_name", "variant"]) });
+    db.codOrder = [order({ status: "abandoned", orderName: "" }), order({ id: "o2", status: "abandoned" })];
     await sheets.syncOrderToSheet(SHOP, "o1", "abandoned");
-    db.codOrder[0].customerName = "Amine B";
+    await sheets.syncOrderToSheet(SHOP, "o2", "abandoned");
+    db.codOrder[0].variantTitle = "44";
     assert.equal(await sheets.syncOrderToSheet(SHOP, "o1", "abandoned"), "updated");
-    const put = sheetCalls().filter((c) => c.method === "PUT").pop();
-    assert.match(put.url, /'Orders'!A2\?valueInputOption=RAW$/);
-    assert.deepEqual(put.body.values, [["Amine B", "0550123456"]]);
+    assert.deepEqual(ids(), ["o2", "o1"]);
+    assert.deepEqual(values("o1"), ["Amine Ben Ali", "44"]);
+  });
+
+  it("a status change updates the row; the merchant's own column is kept", async () => {
+    connected({ placedJson: linked("placed", ["order_number", "status", "empty", "carrier_status"]) });
+    db.codOrder = [order(), order({ id: "o2", orderName: "#2002" })];
+    await sheets.syncOrderToSheet(SHOP, "o1", "placed");
+    await sheets.syncOrderToSheet(SHOP, "o2", "placed");
+    assert.deepEqual(values("o1"), ["#2001", "New", "", ""]);
+    google.sheet.find((r) => r.id === "o1").values[2] = "called twice";
+
+    Object.assign(db.codOrder[0], { status: "upload_to_delivery", carrierStatus: "en_livraison" });
+    db.codOrder[1].status = "confirmed";
+    calls = [];
+    sheets.queueSheetRefresh(SHOP, "o1");
+    sheets.queueSheetRefresh(SHOP, ["o2"]);
+    assert.equal(await sheets.flushSheetRefresh(SHOP), 2);
+    assert.deepEqual(values("o1"), ["#2001", "Upload to delivery", "called twice", "En livraison"]);
+    assert.deepEqual(values("o2"), ["#2002", "Confirmed", "", ""]);
+    assert.equal(sheetCalls().length, 1, "both rows in one request");
+  });
+
+  it("a row the merchant deleted is not added back", async () => {
+    connected({ placedJson: linked("placed", ["order_number", "status"]) });
+    db.codOrder = [order()];
+    await sheets.syncOrderToSheet(SHOP, "o1", "placed");
+    google.sheet = [];
+    db.codOrder[0].status = "confirmed";
+    sheets.queueSheetRefresh(SHOP, "o1");
+    assert.equal(await sheets.flushSheetRefresh(SHOP), 0);
+    assert.equal(await sheets.syncOrderToSheet(SHOP, "o1", "placed"), "deleted");
+    assert.deepEqual(ids(), []);
+  });
+
+  it("orders not written to this sheet are never added by a status change", async () => {
+    connected({ placedJson: linked("placed", ["status"]) });
+    // before this sheet was linked, or written by an older version (row number)
+    db.codOrder = [order({ sheetRange: "" }), order({ id: "o2", sheetRange: "SHEET_A_0123456789abcdef|5" })];
+    sheets.queueSheetRefresh(SHOP, ["o1", "o2"]);
+    assert.equal(await sheets.flushSheetRefresh(SHOP), 0);
+    assert.equal(sheetCalls().length, 0);
+  });
+
+  it("an abandoned order that was ordered: its row leaves the abandoned sheet", async () => {
+    connected({ abandonedJson: linked("abandoned", ["full_name"]) });
+    db.codOrder = ["a1", "a2", "a3"].map((id) => order({ id, status: "abandoned" }));
+    for (const id of ["a1", "a2", "a3"]) await sheets.syncOrderToSheet(SHOP, id, "abandoned");
+    assert.deepEqual(ids(), ["a3", "a2", "a1"]);
+    assert.equal(await sheets.removeSheetRows(SHOP, ["a1", "a3"], "abandoned"), 2);
+    assert.deepEqual(ids(), ["a2"]);
+    const del = sheetCalls().find((c) => c.body?.requests?.[0]?.deleteDimension);
+    assert.deepEqual(del.body.requests.map((r) => r.deleteDimension.range.startIndex), [3, 1], "bottom row first");
+  });
+
+  it("a status change in the app reaches the sheet (Orders page)", async () => {
+    const { updateOrderStatus } = await import("../app/models/order.server.js");
+    connected({ placedJson: linked("placed", ["order_number", "status"]) });
+    db.codOrder = [order()];
+    await sheets.syncOrderToSheet(SHOP, "o1", "placed");
+    await updateOrderStatus({ shop: SHOP, id: "o1", status: "no_answer" });
+    await sheets.flushSheetRefresh(SHOP);
+    assert.deepEqual(values("o1"), ["#2001", "No answer"]);
+  });
+
+  it("the customer ordered: their abandoned order and its row are removed", async () => {
+    const { clearAbandonedDrafts } = await import("../app/models/order.server.js");
+    connected({ abandonedJson: linked("abandoned", ["full_name"]) });
+    db.codOrder = [order({ status: "abandoned" })];
+    await sheets.syncOrderToSheet(SHOP, "o1", "abandoned");
+    await clearAbandonedDrafts(SHOP, "0550123456", "");
+    await sheets.flushSheetRefresh(SHOP);
+    assert.equal(db.codOrder.length, 0);
+    assert.deepEqual(ids(), []);
   });
 
   it("nothing linked, or not connected: nothing is sent", async () => {
@@ -301,6 +418,7 @@ describe("orders written to the sheet", () => {
     assert.equal(await sheets.syncOrderToSheet(SHOP, "o1", "placed"), "off");
     db.googleSheets = [];
     assert.equal(await sheets.syncOrderToSheet(SHOP, "o1", "placed"), "off");
+    assert.equal(await sheets.refreshSheetRows(SHOP, ["o1"]), 0);
     assert.equal(sheetCalls().length, 0);
   });
 
@@ -321,7 +439,7 @@ describe("orders written to the sheet", () => {
     db.codOrder = [order()];
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, opts) =>
-      String(url).includes(":append") ? answer(404, { error: { message: "gone" } }) : realFetch(url, opts);
+      String(url).includes(":batchUpdate") ? answer(404, { error: { message: "gone" } }) : realFetch(url, opts);
     try {
       assert.equal(await sheets.queueSheetSync(SHOP, "o1", "placed"), "error");
       assert.match(db.googleSheets[0].lastError, /not found/);

@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import { dispatchPurchaseCapi } from "./capi.server";
-import { queueSheetSync } from "./googleSheets.server";
+import {
+  queueSheetRefresh,
+  queueSheetRemove,
+  queueSheetSync,
+} from "./googleSheets.server";
 import { getOfferSettings } from "./offers.server";
 import {
   computeQuantityOffer,
@@ -145,9 +149,14 @@ export async function clearAbandonedDrafts(shop, phone, draftId) {
   if (phone) or.push({ phone });
   if (DRAFT_ID_RE.test(String(draftId || ""))) or.push(draftIdMatch(draftId));
   if (or.length === 0) return 0;
-  const res = await prisma.codOrder.deleteMany({
-    where: { shop, status: ABANDONED_STATUS, OR: or },
+  const where = { shop, status: ABANDONED_STATUS, OR: or };
+  // their rows in the abandoned orders sheet go too
+  const inSheet = await prisma.codOrder.findMany({
+    where: { ...where, sheetRange: { not: "" } },
+    select: { id: true },
   });
+  const res = await prisma.codOrder.deleteMany({ where });
+  queueSheetRemove(shop, inSheet.map((o) => o.id), "abandoned");
   return res.count;
 }
 
@@ -830,6 +839,7 @@ export async function updateOrderStatus({ shop, id, status }) {
     where: { id: existing.id },
     data: { status },
   });
+  queueSheetRefresh(shop, existing.id);
 
   // Fire server-side CAPI "on_confirm" Purchase events when an order becomes confirmed
   if (status === "confirmed" && existing.status !== "confirmed") {
@@ -1892,6 +1902,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
             : {}),
         },
       });
+      queueSheetRefresh(shop, order.id);
     }
   } else if (!order.shopifyOrderId) {
     shipping = order.shipping;
@@ -2031,6 +2042,7 @@ export async function updateShopifyAndCodOrder({ admin, shop, id, input }) {
       ...(shopifyTotal !== null ? { total: shopifyTotal } : {}),
     },
   });
+  queueSheetRefresh(shop, order.id);
 
   return {
     ok: true,
