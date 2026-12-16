@@ -32,6 +32,8 @@ import {
   shippingPriceFor,
 } from "../lib/shippingRules";
 import {
+  MAX_RAISE_FACTOR,
+  PRICE_ADJUSTMENT_TITLE,
   SHIPPING_LINE_TITLES,
   mergeOrderAttributes,
   splitOrderLines,
@@ -966,6 +968,9 @@ const amountOf = (set) => {
 const isManualDiscount = (application) =>
   /ManualDiscountApplication$/.test(application?.__typename || "");
 
+// a raise given from the Edit window: a custom line (no product)
+const isPriceAdjustment = (li) => !li?.variant && li?.title === PRICE_ADJUSTMENT_TITLE;
+
 /**
  * Loads the current variant, quantity, all available variants and the current
  * prices of an order's product from Shopify, for the Edit order window.
@@ -1075,16 +1080,17 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
     return { ok: false, error: "Could not load product variants from Shopify." };
   }
 
-  // the other items still in the order (the upsell), at the price paid
-  const otherLinesTotal = lines
-    .filter((li) => li !== lineItem && Number(li.currentQuantity) > 0)
-    .reduce(
-      (sum, li) =>
-        sum +
-        (amountOf(li.discountedUnitPriceAfterAllDiscountsSet) ?? 0) *
-          Number(li.currentQuantity),
-      0,
-    );
+  // the other items still in the order (the upsell), at the price paid; a
+  // price adjustment the merchant added is counted apart
+  const paid = (li) =>
+    (amountOf(li.discountedUnitPriceAfterAllDiscountsSet) ?? 0) * Number(li.currentQuantity);
+  const others = lines.filter((li) => li !== lineItem && Number(li.currentQuantity) > 0);
+  const otherLinesTotal = others
+    .filter((li) => !isPriceAdjustment(li))
+    .reduce((sum, li) => sum + paid(li), 0);
+  const extraCharge = others
+    .filter(isPriceAdjustment)
+    .reduce((sum, li) => sum + paid(li), 0);
   const mainDiscount = (lineItem.discountAllocations || [])
     .filter((a) => isManualDiscount(a.discountApplication))
     .reduce((sum, a) => sum + (amountOf(a.allocatedAmountSet) ?? 0), 0);
@@ -1121,6 +1127,7 @@ export async function getOrderVariantOptions({ admin, shop, id }) {
       // the customer's offer discount on one unit, kept on a new size
       offerUnitDiscount: offerUnitDiscount(order),
       otherLinesTotal: Math.round(otherLinesTotal),
+      extraCharge: Math.round(extraCharge),
       shipping: Math.round(amountOf(shopifyOrder.currentShippingPriceSet) ?? 0),
       total: Math.round(amountOf(shopifyOrder.currentTotalPriceSet) ?? 0),
     },
@@ -1146,8 +1153,10 @@ const CALCULATED_TOTAL = `calculatedOrder {
  *   plan.upsell    { variantId }: the upsell's new variant, at the price the
  *                  customer pays for it now (never more)
  *   plan.shipping  { price, title }: the delivery line
- *   plan.targetTotal  the total to collect; the difference with the full price
- *                     is taken off the main product (lowering only)
+ *   plan.targetTotal  the total to collect; lower than the full price: the
+ *                     difference is taken off the main product; higher: it
+ *                     is added as a "Price adjustment" line (replacing an
+ *                     earlier one)
  *   plan.originalVariantId / originalUpsellVariantId / productTitle /
  *   variantTitle / upsellTitle: to find the main product and upsell lines
  * Nothing is committed unless Shopify's new total is the one asked for.
@@ -1612,14 +1621,67 @@ async function runOrderEdit(admin, orderId, plan, { perUnit }) {
         }
       }
 
+      // a raise given earlier is replaced by the new total too
+      for (const li of calcLines) {
+        if (!isPriceAdjustment(li) || !(Number(li.quantity) > 0)) continue;
+        await stage(
+          "orderEditSetQuantity",
+          `#graphql
+          mutation CodOrderEditRemoveRaise($id: ID!, $lineItemId: ID!) {
+            orderEditSetQuantity(id: $id, lineItemId: $lineItemId, quantity: 0) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          { lineItemId: li.id },
+        );
+      }
+
       const cut = Math.round((total - target) * 100) / 100;
       if (cut <= -0.5) {
-        return {
-          ok: false,
-          error: `The total can't be more than ${Math.round(total)} (products + delivery): you can only lower it.`,
-        };
-      }
-      if (cut >= 0.5) {
+        // more than the price: the difference is a line of its own
+        if (target > Math.max(total, 1) * MAX_RAISE_FACTOR) {
+          return {
+            ok: false,
+            error: `The total can't be more than ${Math.round(Math.max(total, 1) * MAX_RAISE_FACTOR)} (${MAX_RAISE_FACTOR} times the price): check the amount.`,
+          };
+        }
+        await stage(
+          "orderEditAddCustomItem",
+          `#graphql
+          mutation CodOrderEditRaise(
+            $id: ID!
+            $title: String!
+            $price: MoneyInput!
+          ) {
+            orderEditAddCustomItem(
+              id: $id
+              title: $title
+              price: $price
+              quantity: 1
+              taxable: false
+              requiresShipping: false
+            ) {
+              ${CALCULATED_TOTAL}
+              userErrors {
+                message
+              }
+            }
+          }`,
+          {
+            title: PRICE_ADJUSTMENT_TITLE,
+            price: { amount: (-cut).toFixed(2), currencyCode },
+          },
+        );
+        if (Math.abs(total - target) >= 1) {
+          return {
+            ok: false,
+            error: `Shopify could not set the total to ${target} (it would be ${Math.round(total)}). Nothing was changed.`,
+          };
+        }
+      } else if (cut >= 0.5) {
         if (!mainLineId || !(mainQuantity > 0)) {
           return { ok: false, error: "Order line item not found in Shopify." };
         }

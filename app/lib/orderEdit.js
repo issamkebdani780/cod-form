@@ -8,10 +8,19 @@ export const SHIPPING_LINE_TITLES = {
   desk: "Stop desk",
 };
 
+// A total raised by the merchant: the difference is a line of its own in the
+// Shopify order (a custom item, no tax, nothing to ship).
+export const PRICE_ADJUSTMENT_TITLE = "Price adjustment (COD Form)";
+// a raised total above this many times the price is a typing mistake
+export const MAX_RAISE_FACTOR = 5;
+
 /**
  * The edited order's prices, before the merchant types a total.
  *   pricing: what Shopify has now (see getOrderVariantOptions):
- *     { mainUnitPrice, mainDiscount, offerUnitDiscount, otherLinesTotal, shipping, total }
+ *     { mainUnitPrice, mainDiscount, offerUnitDiscount, otherLinesTotal,
+ *       extraCharge, shipping, total }
+ *     extraCharge: a price adjustment the merchant added earlier (kept
+ *     unless a new total is typed)
  *   unitPrice / quantity: the main product as picked in the form
  *   shipping: the delivery price for the address in the form
  *   variantChanged: the main product line is replaced (a price cut the
@@ -21,8 +30,10 @@ export const SHIPPING_LINE_TITLES = {
  *   full       products + other items (upsell) + delivery, before any price cut
  *   keptCut    the discount that stays: the price cut the merchant gave
  *              earlier, or with a new variant the customer's offer discount
+ *   extra      the price adjustment added earlier (stays if nothing is typed)
  *   suggested  the total to collect if the merchant types nothing
  *   min        the lowest total possible (only the main product can be cut)
+ *   max        the highest total accepted (a raise is added to the order)
  */
 export function estimateEditedTotal({
   pricing,
@@ -40,20 +51,23 @@ export function estimateEditedTotal({
   const keptCut = variantChanged
     ? Math.min(offerCut, products)
     : Math.min(Math.round(Number(pricing?.mainDiscount || 0)), products);
+  const extra = Math.max(0, Math.round(Number(pricing?.extraCharge || 0)));
   return {
     products,
     full,
     keptCut,
-    suggested: full - keptCut,
+    extra,
+    suggested: full - keptCut + extra,
     min: full - products,
+    max: Math.max(full, 1) * MAX_RAISE_FACTOR,
   };
 }
 
 /** Why a typed total cannot be used, or "" when it can. */
-export function totalProblem(total, { full, min }) {
+export function totalProblem(total, { min, max }) {
   if (total === null) return "Enter the total to collect.";
-  if (total > full) {
-    return `It can't be more than ${full} (products + delivery): you can only lower it.`;
+  if (max && total > max) {
+    return `It can't be more than ${max} (${MAX_RAISE_FACTOR} times the price): check the amount.`;
   }
   if (total < min) {
     return `It can't be less than ${min} (delivery and other items are not discounted).`;

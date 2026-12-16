@@ -60,6 +60,8 @@ const VARIANTS = {
   "gid://shopify/ProductVariant/46": { title: "46", price: 3000, product: "Derby" },
 };
 // the names a line keeps from the order (LineItem / CalculatedLineItem)
+// a custom item keeps its own title
+const namesOf = (l) => (l.custom ? { title: l.title, variantTitle: null } : lineNames(l.variantId));
 const lineNames = (variantId) => ({
   title: VARIANTS[variantId].product,
   variantTitle: VARIANTS[variantId].title === "Default Title" ? null : VARIANTS[variantId].title,
@@ -159,7 +161,7 @@ const admin = {
             lineItems: {
               nodes: shop.lines.map((l) => ({
                 id: l.id,
-                ...lineNames(l.variantId),
+                ...namesOf(l),
                 quantity: l.quantity,
                 currentQuantity: l.currentQuantity,
                 originalUnitPriceSet: money(l.unitPrice),
@@ -170,7 +172,7 @@ const admin = {
                   allocatedAmountSet: money(c.amount),
                   discountApplication: { __typename: "ManualDiscountApplication" },
                 })),
-                variant: variantNode(l.variantId),
+                variant: l.custom ? null : variantNode(l.variantId),
               })),
             },
           },
@@ -187,16 +189,18 @@ const admin = {
                 nodes: shop.draft.lines.map((l) => ({
                   // an edit gives the lines other ids than the order's
                   id: l.id.replace("/LineItem/", "/CalculatedLineItem/"),
-                  ...lineNames(l.variantId),
+                  ...namesOf(l),
                   quantity: l.currentQuantity,
                   discountedUnitPriceSet: money(
                     l.currentQuantity > 0 ? lineAmount(l, l.currentQuantity) / l.currentQuantity : l.unitPrice,
                   ),
-                  variant: {
-                    id: l.variantId,
-                    title: VARIANTS[l.variantId].title,
-                    product: { title: VARIANTS[l.variantId].product },
-                  },
+                  variant: l.custom
+                    ? null
+                    : {
+                        id: l.variantId,
+                        title: VARIANTS[l.variantId].title,
+                        product: { title: VARIANTS[l.variantId].product },
+                      },
                   calculatedDiscountAllocations: l.cuts.map((c) => ({
                     discountApplication: { __typename: "CalculatedManualDiscountApplication", id: c.id },
                   })),
@@ -212,9 +216,10 @@ const admin = {
         });
 
       case "CodOrderEditRemove":
+      case "CodOrderEditRemoveRaise":
       case "CodOrderEditQty": {
         const line = draftLine(draft, variables.lineItemId);
-        const q = op === "CodOrderEditRemove" ? 0 : variables.quantity;
+        const q = op === "CodOrderEditQty" ? variables.quantity : 0;
         if (q > line.quantity) line.quantity = q;
         line.currentQuantity = q;
         if (q === 0) line.cuts = []; // a removed line takes its price cut with it
@@ -238,6 +243,21 @@ const admin = {
             userErrors: [],
           },
         });
+      }
+
+      case "CodOrderEditRaise": {
+        // a custom item (no product)
+        draft.lines.push({
+          id: newId("CalculatedLineItem"),
+          custom: true,
+          title: variables.title,
+          variantId: null,
+          unitPrice: Number(variables.price.amount),
+          quantity: 1,
+          currentQuantity: 1,
+          cuts: [],
+        });
+        return reply({ orderEditAddCustomItem: { calculatedOrder: calculatedOrder(), userErrors: [] } });
       }
 
       case "CodOrderEditShipping": {
@@ -762,15 +782,69 @@ for (const cutMode of ["line", "unit"]) {
   });
 }
 
+describe("the total to collect: raised", () => {
+  const raises = () => shop.lines.filter((l) => l.custom && l.currentQuantity > 0);
+
+  beforeEach(() => {
+    resetShop([["gid://shopify/ProductVariant/1", 1]]);
+    addOrder();
+  });
+
+  it("the difference is added as a Price adjustment line", async () => {
+    await editOrder({ total: 12000 });
+    assert.equal(shop.commits, 1);
+    assert.equal(saved().total, 12000);
+    assert.deepEqual(raises().map((l) => [l.title, l.unitPrice]), [["Price adjustment (COD Form)", 700]]);
+    assert.deepEqual(activeLines()[0], ["gid://shopify/ProductVariant/1", 1], "the product is unchanged");
+  });
+
+  it("the window sees it apart from the products, and keeps it when nothing is typed", async () => {
+    await editOrder({ total: 12000 });
+    const opts = await getOrderVariantOptions({ admin, shop: SHOP, id: "o1" });
+    assert.equal(opts.pricing.otherLinesTotal, 0);
+    assert.equal(opts.pricing.extraCharge, 700);
+    const e = estimateEditedTotal({ pricing: opts.pricing, unitPrice: 10400, quantity: 1, shipping: 900, variantChanged: false });
+    assert.equal(e.full, 11300);
+    assert.equal(e.suggested, 12000);
+    // a new address only: the raise stays
+    await editOrder({ commune: "Laghouat", deliveryType: "desk" });
+    assert.equal(raises().length, 1);
+    assert.equal(saved().total, 10400 + 500 + 700);
+  });
+
+  it("raised again: the earlier raise is replaced, not added to", async () => {
+    await editOrder({ total: 12000 });
+    await editOrder({ total: 12500 });
+    assert.deepEqual(raises().map((l) => l.unitPrice), [1200]);
+    assert.equal(saved().total, 12500);
+  });
+
+  it("lowered after a raise: the raise is removed and the product discounted", async () => {
+    await editOrder({ total: 12000 });
+    await editOrder({ total: 10000 });
+    assert.equal(raises().length, 0);
+    assert.equal(saved().total, 10000);
+    assert.equal(shop.lines[0].cuts.reduce((sum, c) => sum + c.amount, 0), 1300);
+  });
+
+  it("a discount given earlier is replaced by the raise", async () => {
+    await editOrder({ total: 10000 });
+    await editOrder({ total: 11800 });
+    assert.equal(shop.lines[0].cuts.length, 0);
+    assert.deepEqual(raises().map((l) => l.unitPrice), [500]);
+    assert.equal(saved().total, 11800);
+  });
+});
+
 describe("the total to collect: refused", () => {
   beforeEach(() => {
     resetShop([["gid://shopify/ProductVariant/1", 1]]);
     addOrder();
   });
 
-  it("more than products + delivery", async () => {
-    const res = await editOrder({ total: 12000 }, { expectError: true });
-    assert.match(res.error, /can't be more than 11300/);
+  it("more than 5 times the price (a typing mistake)", async () => {
+    const res = await editOrder({ total: 11300 * 5 + 1 }, { expectError: true });
+    assert.match(res.error, /can't be more than 56500/);
     assert.equal(shop.commits, 0);
     assert.equal(saved().total, 11300);
   });
@@ -841,7 +915,7 @@ describe("estimateEditedTotal", () => {
 
   it("keeps the earlier discount when the variant stays", () => {
     const e = estimateEditedTotal({ pricing, unitPrice: 10400, quantity: 1, shipping: 600, variantChanged: false });
-    assert.deepEqual(e, { products: 10400, full: 12500, keptCut: 1300, suggested: 11200, min: 2100 });
+    assert.deepEqual(e, { products: 10400, full: 12500, keptCut: 1300, extra: 0, suggested: 11200, min: 2100, max: 62500 });
   });
 
   it("drops it with a new variant (it left with the old line)", () => {
@@ -861,10 +935,11 @@ describe("estimateEditedTotal", () => {
   });
 
   it("explains a total that can't be used", () => {
-    const e = { full: 11300, min: 900 };
+    const e = { full: 11300, min: 900, max: 56500 };
     assert.equal(totalProblem(11300, e), "");
     assert.equal(totalProblem(900, e), "");
-    assert.match(totalProblem(11301, e), /more than 11300/);
+    assert.equal(totalProblem(12000, e), "", "a higher total is allowed");
+    assert.match(totalProblem(56501, e), /more than 56500/);
     assert.match(totalProblem(899, e), /less than 900/);
     assert.match(totalProblem(null, e), /Enter/);
   });

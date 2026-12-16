@@ -429,7 +429,7 @@ export function EditOrderModal({
                           totalText !== null ? totalText : String(estimate.suggested)
                         }
                         min={estimate.min}
-                        max={estimate.full}
+                        max={estimate.max}
                         suffix={currencyCode === "DZD" ? "DA" : currencyCode}
                         error={totalError || undefined}
                         details={
@@ -439,7 +439,9 @@ export function EditOrderModal({
                             ? `The customer keeps their offer discount (${money(cut)}) on the new variant.`
                             : cut > 0
                               ? `A discount of ${money(cut)} on the product in Shopify.`
-                              : "Lower it to give the customer a discount."
+                              : cut < 0
+                                ? `${money(-cut)} more than the price: added to the order in Shopify as a "Price adjustment" line.`
+                                : "Lower it to give the customer a discount, or raise it to charge more."
                         }
                         onChange={(val) => setTotalText(val)}
                       />
