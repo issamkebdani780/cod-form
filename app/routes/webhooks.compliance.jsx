@@ -75,6 +75,7 @@ export const action = async ({ request }) => {
       prisma.codOrder.deleteMany({ where: { shop } }),
       prisma.blocked.deleteMany({ where: { shop } }),
       prisma.pixelConfig.deleteMany({ where: { shop } }),
+      prisma.googleSheets.deleteMany({ where: { shop } }),
       prisma.offerSettings.deleteMany({ where: { shop } }),
       prisma.shippingRate.deleteMany({ where: { shop } }),
       prisma.shippingSettings.deleteMany({ where: { shop } }),

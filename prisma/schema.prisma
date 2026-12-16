@@ -105,6 +105,8 @@ model CodOrder {
   // the Shopify order was marked as paid after the parcel was delivered
   shopifyMarkedPaid Boolean  @default(false)
   attribution      String    @default("")
+  // the order's row in the merchant's Google Sheet: "<spreadsheet id>|<row>"
+  sheetRange       String    @default("")
   createdAt      DateTime @default(now())
   @@index([shop, createdAt])
   @@index([shop, status])
@@ -195,4 +197,20 @@ model OfferSettings {
   upsellJson         String   @default("{}")
   promoCodesJson     String   @default("{}")
   updatedAt          DateTime @updatedAt
+}
+
+// The merchant's Google account (Google Sheets export) and the sheets linked
+// for placed and abandoned orders (JSON: spreadsheet, tab and columns)
+model GoogleSheets {
+  shop          String    @id
+  email         String    @default("")
+  // encrypted refresh token (drive.file scope only)
+  refreshToken  String    @default("")
+  placedJson    String    @default("")
+  abandonedJson String    @default("")
+  lastError     String    @default("")
+  lastErrorAt   DateTime?
+  lastSyncAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 }

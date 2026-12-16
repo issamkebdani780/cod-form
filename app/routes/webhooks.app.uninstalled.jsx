@@ -14,6 +14,8 @@ export const action = async ({ request }) => {
     db.carrierData.deleteMany({ where: { shop } }),
     db.pixelConfig.deleteMany({ where: { shop } }),
     db.upload.deleteMany({ where: { shop } }),
+    // the Google account (encrypted refresh token) of the Google Sheets export
+    db.googleSheets.deleteMany({ where: { shop } }),
   ]);
 
   return new Response();

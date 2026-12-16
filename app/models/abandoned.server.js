@@ -5,6 +5,7 @@
 // until then, and placing the order removes it (createCodOrder).
 import prisma from "../db.server";
 import { getOfferSettings } from "./offers.server";
+import { queueSheetSync } from "./googleSheets.server";
 import { loadShippingContext } from "./shipping.server";
 import {
   DRAFT_ID_RE,
@@ -262,6 +263,7 @@ export async function saveAbandonedOrder({ admin, shop, input, ip, userAgent = "
       where: { id: existing.id },
       data: { ...data, createdAt: new Date() },
     });
+    queueSheetSync(shop, existing.id, "abandoned");
     return { saved: true, id: existing.id };
   }
   // the old ones are not kept: they were only a reminder to call
@@ -282,6 +284,7 @@ export async function saveAbandonedOrder({ admin, shop, input, ip, userAgent = "
       address: "",
     },
   });
+  queueSheetSync(shop, row.id, "abandoned");
   return { saved: true, id: row.id };
 }
 

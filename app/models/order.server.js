@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import { dispatchPurchaseCapi } from "./capi.server";
+import { queueSheetSync } from "./googleSheets.server";
 import { getOfferSettings } from "./offers.server";
 import {
   computeQuantityOffer,
@@ -680,6 +681,9 @@ async function createCodOrderUnlocked({
   await clearAbandonedDrafts(shop, phone, input.draftId).catch((error) =>
     console.error("Removing the abandoned order failed:", error),
   );
+
+  // 7c. the merchant's Google Sheet, in the background
+  queueSheetSync(shop, codOrder.id, "placed");
 
   // 8. non-blocking Server-Side Conversions API (Meta / TikTok / Snapchat)
   dispatchPurchaseCapi({

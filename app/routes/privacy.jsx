@@ -47,6 +47,22 @@ export default function PrivacyPolicy() {
         30 days.
       </p>
 
+      <p>
+        If the merchant connects Google Sheets, we store the email address of
+        their Google account and an encrypted access token. CODTrack uses the
+        <code>drive.file</code> permission only: it can open the spreadsheets
+        it creates and the ones the merchant picks, and nothing else in their
+        Google Drive. It only writes the merchant&apos;s orders to those
+        sheets. Google data is never sold, shared, or used for advertising,
+        and it is deleted when the merchant disconnects Google or uninstalls
+        the app. Our use of information received from Google APIs adheres to
+        the{" "}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy">
+          Google API Services User Data Policy
+        </a>
+        , including the Limited Use requirements.
+      </p>
+
       <h2>2. How We Use Information</h2>
       <ul>
         <li>
