@@ -745,21 +745,6 @@ export default function GoogleSheetsPage() {
         </s-section>
       )}
 
-      {data.connected && (
-        <s-section heading="How it works">
-          <s-unordered-list>
-            <s-list-item>A new order is added at the top of the Placed orders sheet (under row 1) as soon as it is placed, and its row is updated when its status changes.</s-list-item>
-            <s-list-item>
-              An abandoned order gets one row, updated while the customer keeps
-              filling the form. When they order, it also appears in the Placed
-              orders sheet.
-            </s-list-item>
-            <s-list-item>Saving the columns also rewrites the orders already in the sheet. Empty columns are yours: CODTrack never writes in them.</s-list-item>
-            <s-list-item>With &quot;Change tab&quot; the orders can go to one of your own tabs: CODTrack reads its row 1 and keeps your column names.</s-list-item>
-          </s-unordered-list>
-        </s-section>
-      )}
-
       <ConfirmModal
         open={Boolean(confirm)}
         title={confirm === "disconnect" ? "Disconnect Google?" : "Unlink this spreadsheet?"}
